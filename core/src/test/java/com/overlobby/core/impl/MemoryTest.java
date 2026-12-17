@@ -31,6 +31,7 @@ class MemoryTest {
 
     private record Memory(long heap, long direct, long threads) {}
 
+    private Process program;
     private BufferedReader out;
     private PrintStream in;
 
@@ -57,8 +58,12 @@ class MemoryTest {
     @Timeout(60)
     void ofTwoHundredPlayers() throws Exception {
         BlockingQueue<Socket> joined = new LinkedBlockingQueue<>();
-        Process p = null;
-        try (ServerSocket game = new ServerSocket(0, 300, InetAddress.getByName("127.0.0.1")); FakeNet net = new FakeNet(folder, "fra", "lon")) {
+        try (ServerSocket game = new ServerSocket(0, 300, InetAddress.getByName("127.0.0.1"));
+                FakeNet net = new FakeNet(folder, "fra", "lon");
+                // Ends first, also when a check failed: a TLS socket can't close while its writer is stuck.
+                AutoCloseable end = () -> {
+                    if (program != null) program.destroyForcibly();
+                }) {
             net.sharedBefore();
             Thread t = new Thread(() -> {
                 try {
@@ -76,7 +81,7 @@ class MemoryTest {
                 if (s.startsWith("overlobby.test.")) cmd.add("-D" + s + "=" + System.getProperty(s));
             }
             cmd.addAll(List.of("com.overlobby.cli.OverlobbyCli", "" + game.getLocalPort(), "--folder", folder.resolve("home").toString()));
-            p = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            Process p = program = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start();
             out = new BufferedReader(new InputStreamReader(p.getInputStream()));
             in = new PrintStream(p.getOutputStream(), true);
             line("STATE OPEN");
@@ -117,15 +122,14 @@ class MemoryTest {
                     (quiet.heap - before.heap) / 200 / 1024, (stuck.heap - before.heap) / 200 / 1024, stuck.direct / 1024, stuck.threads);
             assertTrue(quiet.heap - before.heap < 200 * 60 * 1024, "quiet: " + (quiet.heap - before.heap));
             assertTrue(stuck.heap - before.heap < 200 * 170 * 1024, "stuck: " + (stuck.heap - before.heap));
-            assertTrue(stuck.direct < 4 << 20);
+            assertTrue(stuck.direct < 4 << 20, "outside the heap: " + stuck.direct);
             if (Files.exists(Path.of("/proc/self/status"))) {
                 String rss = Files.readAllLines(Path.of("/proc/" + p.pid() + "/status")).stream().filter(l -> l.startsWith("VmRSS")).findFirst().orElse("");
                 System.out.println("the whole program: " + rss);
             }
             in.println("quit");
-            assertTrue(p.waitFor(5, TimeUnit.SECONDS));
+            assertTrue(p.waitFor(5, TimeUnit.SECONDS), "it did not quit");
         } finally {
-            if (p != null) p.destroyForcibly();
             for (Socket s : joined) s.close();
         }
     }
