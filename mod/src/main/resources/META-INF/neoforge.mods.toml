@@ -7,6 +7,9 @@ modId = "overlobby"
 version = "${version}"
 displayName = "Overlobby"
 displayURL = "https://overlobby.com"
+# Newer versions of NeoForge show the first in the list, older ones know only the second.
+iconFile = "overlobby.png"
+logoFile = "overlobby.png"
 description = "Friends join your world or server with one address. They install nothing."
 
 [[mixins]]

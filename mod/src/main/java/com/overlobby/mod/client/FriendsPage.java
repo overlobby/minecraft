@@ -184,15 +184,16 @@ final class FriendsPage extends Page {
         int right = left + WIDTH;
         Person person = row.person();
         if (row.waits()) {
-            String text = fit(person.name() + " " + Words.get("friends.waiting"), WIDTH - 125);
+            String text = fit(person.name() + " " + Words.get("friends.waiting"), WIDTH - 88);
             draw(draw -> draw.text(text, left, y + 6, Ui.WHITE));
-            button(right - 115, y, 60, Words.get("friends.let_in"), () -> world.sharing().door().letIn(person));
-            button(right - 50, y, 50, Words.get("friends.block"), () -> world.block(person));
+            button(right - 83, y, 44, Words.get("friends.let_in"), () -> world.sharing().door().letIn(person));
+            button(right - 36, y, 36, Words.get("friends.block"), () -> world.block(person));
             return;
         }
         boolean commands = world.canGiveCommands();
-        int buttons = commands ? 205 : 115;
-        String name = fit(person.name(), WIDTH - buttons - 50);
+        // Room for 16 of the widest letters, the longest name there is, and for the ping.
+        int buttons = commands ? 171 : 83;
+        String name = fit(person.name(), WIDTH - buttons - 42);
         draw(draw -> {
             draw.text(name, left, y + 6, Ui.WHITE);
             // Nothing until the game has measured it.
@@ -200,16 +201,16 @@ final class FriendsPage extends Page {
                     .filter(guest -> guest.person().id().equals(person.id()) && guest.pingMs() > 0)
                     .findFirst()
                     .ifPresent(guest -> draw.text(Words.get("friends.ping", guest.pingMs()),
-                            right - buttons - 42, y + 6, Ui.GREY));
+                            right - buttons - 40, y + 6, Ui.GREY));
         });
         if (commands) {
-            button(right - 205, y, 85,
+            button(right - 171, y, 85,
                     Words.get("friends.commands", Words.get(row.commands() ? "on" : "off")),
                     Words.get("friends.commands.hint"),
                     () -> world.allowCommands(person.id(), !row.commands()));
         }
-        button(right - 115, y, 60, Words.get("friends.remove"), () -> world.remove(person.id()));
-        button(right - 50, y, 50, Words.get("friends.block"), () -> world.block(person));
+        button(right - 83, y, 44, Words.get("friends.remove"), () -> world.remove(person.id()));
+        button(right - 36, y, 36, Words.get("friends.block"), () -> world.block(person));
     }
 
     private void goOnline() {

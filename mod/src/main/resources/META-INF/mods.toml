@@ -7,6 +7,7 @@ modId = "overlobby"
 version = "${version}"
 displayName = "Overlobby"
 displayURL = "https://overlobby.com"
+logoFile = "overlobby.png"
 description = "Friends join your world or server with one address. They install nothing."
 
 [[mixins]]
