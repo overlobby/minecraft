@@ -19,7 +19,7 @@ import java.util.function.Predicate;
 
 /** Some locations, an API and a signed list of them, with the test settings that lead there. */
 public final class FakeNet implements AutoCloseable {
-    private static final List<String> PROPERTIES = List.of("api", "poplist", "poplistKeys", "trust", "udpPort");
+    private static final List<String> PROPERTIES = List.of("api", "poplist", "poplistUrl", "poplistKeys", "trust", "udpPort");
 
     public final FakeApi api;
     public final List<FakePop> pops = new ArrayList<>();
@@ -42,6 +42,7 @@ public final class FakeNet implements AutoCloseable {
         Files.write(list, signedList(5, pops));
         set("api", api.url());
         set("poplist", list.toString());
+        set("poplistUrl", api.url().replace("/agent/v1/mod", "/poplist.signed"));
         set("poplistKeys", key(listKey));
         set("trust", Certs.root().toString());
         set("udpPort", "" + port);

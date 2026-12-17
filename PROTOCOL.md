@@ -150,8 +150,14 @@ The list is the signed PoP list (`poplist.rs`): one in the jar, newer ones from
 valid signature by our Ed25519 list key, which is in the jar too. The file is the body,
 then 64 bytes of signature over `"overlobby-poplist-v1\n"` and the body. The mod asks up
 to three locations a minute after it went online, then every 6 hours, and keeps the
-newest list in a file. It dials nothing but the hosts and addresses of that list, the
-API below, and this computer.
+newest list in a file.
+
+While no location can be reached for 30 seconds, the same file is asked for at
+`https://dl.overlobby.com/poplist.signed`, then after 2 minutes, 4, 8, up to every 30,
+and accepted on the same terms. So a mod of any age finds locations that have all moved.
+
+The mod dials nothing but the hosts and addresses of that list, that one URL, the API
+below, and this computer.
 
 ## 6. API
 

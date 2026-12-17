@@ -173,6 +173,11 @@ final class Sharing implements Links.Out {
         return up() ? 0 : Loop.now() - lastUp;
     }
 
+    /** Nothing is connected, and nobody who proved to be a location turned us away. */
+    boolean lost() {
+        return links.slots().stream().noneMatch(s -> s.up() || s.refusal != 0);
+    }
+
     /** Whether a connection was turned away for this reason and has not come up since. */
     boolean refused(int code) {
         return links.slots().stream().anyMatch(s -> s.refusal == code);

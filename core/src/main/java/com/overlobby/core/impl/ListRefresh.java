@@ -5,24 +5,31 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.List;
 
-/** Newer lists come from the locations themselves, so they do not depend on the API. */
+/**
+ * Newer lists come from the locations themselves, so they do not depend on the API. While none can
+ * be reached they come from elsewhere, so an old jar finds locations that have all moved.
+ */
 final class ListRefresh {
     private ListRefresh() {}
 
+    static URI at(PopList.Pop p) {
+        return URI.create("https://" + p.host() + ":" + p.port() + "/v1/poplist");
+    }
+
     /** The first newer list that is signed by us, already kept in its file; null if there is none. Waits. */
-    static PopList newer(Http http, List<PopList.Pop> from, long serial, List<byte[]> keys, Store store, Overlobby.Log log)
+    static PopList newer(Http http, List<URI> from, long serial, List<byte[]> keys, Store store, Overlobby.Log log)
             throws IOException {
         IOException last = null;
-        for (PopList.Pop p : from) {
+        for (URI uri : from) {
             try {
-                Http.Answer a = http.request(URI.create("https://" + p.host() + ":" + p.port() + "/v1/poplist"), null, null, PopList.MAX_BYTES);
+                Http.Answer a = http.request(uri, null, null, PopList.MAX_BYTES);
                 if (a.status() != 200) continue;
                 PopList l = PopList.open(a.body(), keys);
                 if (l.serial() <= serial) continue;
                 store.keepList(a.body());
                 return l;
             } catch (Bytes.Malformed e) {
-                log.warn("A location gave a list that isn't signed by us. It is ignored.");
+                log.warn("A list of locations that isn't signed by us was ignored.");
             } catch (IOException e) {
                 last = e;
             }

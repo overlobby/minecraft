@@ -10,8 +10,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * The signed list of locations: the only machines besides the API that are ever dialled. Its format
- * is that of {@code poplist.rs} in github.com/overlobby/agent; fields the mod doesn't need are skipped.
+ * The signed list of locations: besides the API and where a newer list is, the only machines ever
+ * dialled. Its format is that of {@code poplist.rs} in github.com/overlobby/agent; fields the mod doesn't need are skipped.
  */
 record PopList(long serial, long issuedAt, List<Pop> pops) {
     static final int MAX_BYTES = 1 << 20;

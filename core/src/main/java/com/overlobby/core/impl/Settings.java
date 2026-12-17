@@ -22,28 +22,33 @@ import javax.net.ssl.X509TrustManager;
 
 /**
  * Where everything is, and whom to trust. Tests change it with {@code overlobby.test.*} system
- * properties: {@code api} (address), {@code poplist} (file), {@code poplistKeys} (base64, with
- * commas), {@code trust} (PEM file of further roots), {@code udpPort}. They count only where the
+ * properties: {@code api} (address), {@code poplist} (file), {@code poplistUrl} (where to ask while
+ * no location can be reached), {@code poplistKeys} (base64, with commas), {@code trust} (PEM file of
+ * further roots), {@code udpPort}. They count only where the
  * file {@link #MARKER} is on the class path. The build fails if a shipped jar holds it, so a released
  * mod can be pointed elsewhere only by someone who can add a jar to the game, and who could then
  * replace this class as well.
  */
-record Settings(URI api, byte[] list, List<byte[]> listKeys, SSLContext tls, int udpPort, boolean test) {
+record Settings(URI api, byte[] list, URI listElsewhere, List<byte[]> listKeys, SSLContext tls, int udpPort, boolean test) {
     private static final String MARKER = "overlobby-test.marker";
     private static final String PREFIX = "overlobby.test.";
     private static final int UDP_PORT = 7844;
+    /** Old jars ask it for years: it must stay where it is. */
+    private static final String LIST_ELSEWHERE = "https://dl.overlobby.com/poplist.signed";
 
     static Settings load(Overlobby.Log log) throws IOException, GeneralSecurityException {
         String api = property("api");
         String list = property("poplist");
+        String listUrl = property("poplistUrl");
         String keys = property("poplistKeys");
         String trust = property("trust");
         String udp = property("udpPort");
-        boolean test = api != null || list != null || keys != null || trust != null || udp != null;
+        boolean test = api != null || list != null || listUrl != null || keys != null || trust != null || udp != null;
         if (test) log.warn("Test settings (" + PREFIX + "*) are in use. This is not the real Overlobby.");
         return new Settings(
                 URI.create(api != null ? api : "https://api.overlobby.com/agent/v1/mod"),
                 list != null ? Files.readAllBytes(Path.of(list)) : bundledList(),
+                URI.create(listUrl != null ? listUrl : LIST_ELSEWHERE),
                 keys != null
                         ? Arrays.stream(keys.split(",")).map(k -> Base64.getDecoder().decode(k.strip())).toList()
                         : PopList.TRUSTED,

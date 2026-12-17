@@ -399,24 +399,41 @@ class CoreTest extends WholeCore {
         Store store = new Store(folder.resolve("home"), log);
         PopList now = store.list(settings.list(), settings.listKeys());
         assertEquals(5, now.serial());
+        List<URI> from = now.pops().stream().map(ListRefresh::at).toList();
         try (Http http = new Http(settings.tls())) {
             net.pops.get(0).popList = net.signedList(5, net.pops);
             net.pops.get(1).popList = net.signedList(4, net.pops);
-            assertEquals(null, ListRefresh.newer(http, now.pops(), 5, settings.listKeys(), store, log));
+            assertEquals(null, ListRefresh.newer(http, from, 5, settings.listKeys(), store, log));
             byte[] good = net.signedList(7, net.pops.subList(0, 1));
             byte[] bad = good.clone();
             bad[12] ^= 1;
             net.pops.get(0).popList = bad;
-            assertEquals(null, ListRefresh.newer(http, now.pops(), 5, settings.listKeys(), store, log));
+            assertEquals(null, ListRefresh.newer(http, from, 5, settings.listKeys(), store, log));
             assertTrue(net.log.stream().anyMatch(l -> l.contains("isn't signed")));
             net.pops.get(1).popList = good;
-            assertEquals(7, ListRefresh.newer(http, now.pops(), 5, settings.listKeys(), store, log).serial());
+            assertEquals(7, ListRefresh.newer(http, from, 5, settings.listKeys(), store, log).serial());
             assertEquals(7, store.list(settings.list(), settings.listKeys()).serial(), "kept");
             net.pops.get(0).popList = new byte[PopList.MAX_BYTES + 1];
-            assertThrows(IOException.class, () -> ListRefresh.newer(http, now.pops().subList(0, 1), 5, settings.listKeys(), store, log));
+            assertThrows(IOException.class, () -> ListRefresh.newer(http, from.subList(0, 1), 5, settings.listKeys(), store, log));
         }
         Files.write(folder.resolve("home/locations.signed"), new byte[100]);
         assertEquals(5, store.list(settings.list(), settings.listKeys()).serial());
         assertNotEquals(0, net.pops.get(0).listRequests.get());
+    }
+
+    @Test
+    void findsLocationsThatHaveAllMoved() throws Exception {
+        net("fra", "lon");
+        net.sharedBefore();
+        FakePop moved = net.pops.remove(1);
+        net.api.popList = net.signedList(8, List.of(moved));
+        Files.write(folder.resolve("test-list"), net.signedList(5, net.pops));
+        net.pops.get(0).close();
+        net.pops.set(0, moved);
+        Overlobby o = net.core();
+        o.open(game.getLocalPort());
+        State s = await(o, 20, "open", CoreTest::shared);
+        assertEquals(List.of("lon"), s.locations().stream().map(Overlobby.Location::site).toList());
+        assertEquals(1, net.api.listRequests.get());
     }
 }

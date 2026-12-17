@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -56,6 +57,9 @@ public final class FakeApi implements AutoCloseable {
     public volatile Runnable onGuest = () -> {};
     public final List<String> calls = new CopyOnWriteArrayList<>();
     public volatile String lastKey = "";
+    /** What is served beside the API, for when no location can be reached. */
+    public volatile byte[] popList = new byte[0];
+    public final AtomicInteger listRequests = new AtomicInteger();
     public volatile Map<String, String> lastSession = Map.of();
 
     private record Challenge(KeyPair key, byte[] nonce, byte[] modKey) {}
@@ -68,6 +72,13 @@ public final class FakeApi implements AutoCloseable {
         server.setHttpsConfigurator(new HttpsConfigurator(tls));
         server.setExecutor(threads);
         server.createContext("/", this::handle);
+        server.createContext("/poplist.signed", x -> {
+            listRequests.incrementAndGet();
+            byte[] l = popList;
+            x.sendResponseHeaders(l.length == 0 ? 404 : 200, l.length == 0 ? -1 : l.length);
+            if (l.length > 0) x.getResponseBody().write(l);
+            x.close();
+        });
         server.start();
     }
 

@@ -37,6 +37,10 @@ public final class Core implements Overlobby {
     private static final long LET_GO_AFTER = 30_000;
     private static final long LIST_FIRST = 60_000;
     private static final long LIST_EVERY = 6 * 3_600_000L;
+    /** Without any location: ask for a list elsewhere after this, then with growing gaps. */
+    private static final long LOST_AFTER = 30_000;
+    private static final long LOST_FIRST_GAP = 2 * 60_000;
+    private static final long LOST_LAST_GAP = 30 * 60_000;
     private static final long PAUSED_EVERY = 5 * 60_000;
     private static final long SIGN_IN_POLL = 3_000;
     private static final long LAST_WORDS = 300;
@@ -85,6 +89,10 @@ public final class Core implements Overlobby {
     private boolean askedWhyNoGame;
     private Loop.Timer letGo;
     private Loop.Timer listTimer;
+    private boolean refreshing;
+    private long lostNext;
+    /** 0: not asked since a location could last be reached. */
+    private long lostGap;
     private boolean saving;
 
     private Api.Me me;
@@ -426,6 +434,7 @@ public final class Core implements Overlobby {
             public void changed() {
                 rememberLinks();
                 watchGame();
+                lookElsewhere();
                 publish();
             }
 
@@ -509,14 +518,37 @@ public final class Core implements Overlobby {
         List<PopList.Pop> from = new ArrayList<>(list.pops());
         from.removeIf(p -> p.host().isEmpty());
         Collections.shuffle(from);
+        refreshList(from.stream().limit(MAX_LIST_SOURCES).map(ListRefresh::at).toList());
+    }
+
+    /** While no location can be reached: they may all have moved. */
+    private void lookElsewhere() {
+        if (sharing == null) return;
+        if (!sharing.lost()) {
+            lostGap = 0;
+            return;
+        }
+        long now = Loop.now();
+        if (refreshing || sharing.downFor() < (settings.test() ? LOST_AFTER / 30 : LOST_AFTER) || lostGap != 0 && now < lostNext) return;
+        lostGap = lostGap == 0 ? LOST_FIRST_GAP : Math.min(lostGap * 2, LOST_LAST_GAP);
+        lostNext = now + lostGap;
+        refreshList(List.of(settings.listElsewhere()));
+    }
+
+    private void refreshList(List<URI> from) {
+        if (refreshing) return;
+        refreshing = true;
         long serial = list.serial();
-        List<PopList.Pop> some = from.subList(0, Math.min(MAX_LIST_SOURCES, from.size()));
-        away(() -> ListRefresh.newer(http, some, serial, settings.listKeys(), store, log), newer -> {
+        away(() -> ListRefresh.newer(http, from, serial, settings.listKeys(), store, log), newer -> {
+            refreshing = false;
             if (newer == null) return;
             list = newer;
             if (sharing != null) sharing.list(newer);
             publish();
-        }, e -> log.info("The list of locations could not be refreshed. The old one still works."));
+        }, e -> {
+            refreshing = false;
+            log.info("The list of locations could not be refreshed. The old one still works.");
+        });
     }
 
     // The API.

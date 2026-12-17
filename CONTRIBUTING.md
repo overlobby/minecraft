@@ -52,7 +52,8 @@ own, and a core that has no network, so it needs no Minecraft account and reache
   and text is cleaned (`Text.clean`, `Words.clean`) before it is shown or logged.
 - **Never log or show** a player's address, a key, a token or the sign-in link. Error messages of
   the JDK can hold addresses: log the class of an exception, not its message.
-- **Only the signed list says what is dialled**: its hosts and addresses, the API, and this computer.
+- **Only the signed list says what is dialled**: its hosts and addresses, the API,
+  the one URL for a newer list (`Settings`), and this computer.
 - **Every change to the game's classes is optional** (`require = 0`), so the game starts whatever
   another mod did. `Hooks` knows which are in place; what security depends on is checked there
   before a world is shared.
