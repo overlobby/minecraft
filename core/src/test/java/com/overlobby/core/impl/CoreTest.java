@@ -75,7 +75,7 @@ class CoreTest extends WholeCore {
         assertEquals("world", net.api.lastSession.get("kind"));
         FakePop.Auth a = net.pops.get(0).auths.take();
         assertEquals(net.api.lastKey, a.key());
-        assertEquals(List.of(1, "1.2.0", "26.4", "fabric"), List.of(a.kind(), a.mod(), a.minecraft(), a.loader()));
+        assertEquals(List.of(1, "1.2.0", "minecraft-java", "26.4", "fabric"), List.of(a.kind(), a.mod(), a.game(), a.minecraft(), a.loader()));
         assertEquals(1, net.pops.get(0).frame(0x09).body()[0]);
         until(5, "told its role", () -> net.pops.get(0).last().role == 1 && net.pops.get(1).last().role == 2);
 

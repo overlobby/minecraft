@@ -1,6 +1,7 @@
 package com.overlobby.core.impl;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.nio.charset.StandardCharsets;
@@ -26,8 +27,9 @@ class ApiProofTest {
             assertArrayEquals(bytes(v, "mod_public_key"), mod.publicKey(), name);
             byte[] shared = mod.shared(bytes(v, "server_key"));
             assertArrayEquals(bytes(v, "shared_secret"), shared, name);
+            assertEquals(Link.GAME, v.get("game"), name);
             Api.Self self = new Api.Self((String) v.get("kind"), (String) v.get("device_name"), (String) v.get("os"),
-                    (String) v.get("mod_version"), (String) v.get("minecraft_version"), (String) v.get("loader"));
+                    (String) v.get("mod_version"), (String) v.get("game_version"), (String) v.get("loader"));
             assertArrayEquals(bytes(v, "proof"), Api.proof(shared, (String) v.get("challenge_id"), bytes(v, "nonce"), self), name);
         }
     }

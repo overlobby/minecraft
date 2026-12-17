@@ -15,10 +15,11 @@
       "device_name": "gaming-pc",
       "os": "windows",
       "mod_version": "1.0.0",
-      "minecraft_version": "1.21.4",
+      "game": "minecraft-java",
+      "game_version": "1.21.4",
       "loader": "fabric",
-      "facts_sha256": "KqpFZ/cUqAhvJ8kQZrckx1L9TCYs1UKQ2Dnljpj3BQE=",
-      "proof": "rRgnbDrTxXl2TsyzY6TenI9hSBkdbTYCb7qLji0tdxQ="
+      "facts_sha256": "9BM62Q3Oa+vJq5aoGPRTvUFqoR7CCd/lWJt/xyO9si4=",
+      "proof": "YqEA8kJML4cp/cJWuAcF5qVlKvvOVEczfuipbdKsvUw="
     },
     {
       "name": "a server, letters outside ASCII",
@@ -33,10 +34,11 @@
       "device_name": "Zoë’s 電腦 🎮",
       "os": "linux",
       "mod_version": "1.2.0-beta.1",
-      "minecraft_version": "26.1",
+      "game": "minecraft-java",
+      "game_version": "26.1",
       "loader": "paper",
-      "facts_sha256": "j4HJBMxdiVQPnZRtbDy2H0Tc7YPLWxksoWfbJGOx5Qk=",
-      "proof": "GgLNi1pSFBHYKvqoaeJYKlzqzkB0cVaa96U7ZiwnpzI="
+      "facts_sha256": "pE5JkXYgs4QfbycLAqXCNPjG2ELmYbsMSS90oKORZYk=",
+      "proof": "v3E2kDKq40CEFrHD7kaHcGQ+zrI2wwvQ8pCWwansk3I="
     },
     {
       "name": "no device name",
@@ -51,10 +53,11 @@
       "device_name": "",
       "os": "macos",
       "mod_version": "1.0.0",
-      "minecraft_version": "1.21.4",
+      "game": "minecraft-java",
+      "game_version": "1.21.4",
       "loader": "neoforge",
-      "facts_sha256": "OTYaL74b0cD6QklrMpPGKdQAcoUP827rg3S26BwkrKc=",
-      "proof": "7y+FEaoh4v9TK+wxyvReEKeHqvWkPl/nPzodw8aTR1g="
+      "facts_sha256": "tPVWhiTwKwarOBlk09dJhSTGgUU5Gxuv1bZeiJTE1vE=",
+      "proof": "a5PH5MrkjK+Y5gLNrWqGk2O8VeTRQTt6yOwIkXAsIc4="
     }
   ],
   "refused_public_keys": [

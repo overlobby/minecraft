@@ -44,7 +44,7 @@ import javax.net.ssl.SSLSocket;
  * so that a misreading there does not cancel itself out here.
  */
 public final class FakePop implements AutoCloseable {
-    public record Auth(String key, int role, long epoch, int kind, String mod, String minecraft, String loader) {}
+    public record Auth(String key, int role, long epoch, int kind, String mod, String game, String minecraft, String loader) {}
 
     /** A frame the mod sent after it was welcome. */
     public record Frame(int type, byte[] body) {}
@@ -227,6 +227,7 @@ public final class FakePop implements AutoCloseable {
         b.write(1);
         b.writeBytes(ByteBuffer.allocate(8).putLong(id).array());
         str8(b, address);
+        b.writeBytes(new byte[2]);
         str8(b, "minecraft-java");
         b.write(state);
         b.write(udp.size());
@@ -295,7 +296,7 @@ public final class FakePop implements AutoCloseable {
             b.get(key);
             role = b.get();
             epoch = b.getLong();
-            Auth a = new Auth(HexFormat.of().formatHex(key), role, epoch, b.get(), str8(b), str8(b), str8(b));
+            Auth a = new Auth(HexFormat.of().formatHex(key), role, epoch, b.get(), str8(b), str8(b), str8(b), str8(b));
             int signed = b.position();
             byte[] proof = new byte[32];
             b.get(proof);

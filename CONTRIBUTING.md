@@ -70,6 +70,12 @@ own, and a core that has no network, so it needs no Minecraft account and reache
 - The build fails if a jar we ship holds that file, the smoke tests' classes or the command-line
   program (`build.gradle.kts`). Don't add a switch that a released file would read.
 
+## Releases
+
+Set `mod.version` in `gradle.properties`, commit, and push the tag `v` and that version. GitHub
+builds every file, attests that it came from this code, and puts them in a draft release, which
+we try in the real game before we publish it. The mod sites get those same files.
+
 ## Pull requests
 
 Keep them small, say what could break, and add a test where one is possible. The check on GitHub

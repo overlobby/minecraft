@@ -99,6 +99,9 @@ final class Link implements TlsConn.Listener {
         void rtt(long micros);
     }
 
+    /** The game this mod is for, by its profile. */
+    static final String GAME = "minecraft-java";
+
     /** What the mod says about itself. */
     record Self(boolean server, String modVersion, String minecraftVersion, String loader) {}
 
@@ -319,6 +322,8 @@ final class Link implements TlsConn.Listener {
         for (int n = r.u8(); n > 0; n--) {
             long id = r.u64();
             String address = Text.address(r.str8());
+            // The port players type after it: Minecraft finds its own.
+            r.u16();
             String profile = Text.clean(r.str8(), 64);
             int state = r.u8();
             List<Extra> extras = new ArrayList<>();
@@ -346,6 +351,7 @@ final class Link implements TlsConn.Listener {
                 .u64(epoch)
                 .u8(self.server ? 2 : 1)
                 .str8(self.modVersion)
+                .str8(GAME)
                 .str8(self.minecraftVersion)
                 .str8(self.loader)
                 .done();

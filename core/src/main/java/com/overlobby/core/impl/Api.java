@@ -164,7 +164,8 @@ final class Api {
         m.put("device_name", self.deviceName);
         m.put("os", self.os);
         m.put("mod_version", self.modVersion);
-        m.put("minecraft_version", self.minecraftVersion);
+        m.put("game", Link.GAME);
+        m.put("game_version", self.minecraftVersion);
         m.put("loader", self.loader);
         String t = text(send("/session", null, m), "token", 4096);
         if (t.isEmpty() || !t.chars().allMatch(ch -> ch > 0x20 && ch < 0x7f)) throw new IOException("the API's answer makes no sense");
@@ -177,6 +178,7 @@ final class Api {
                 .str16(s.deviceName)
                 .str16(s.os)
                 .str16(s.modVersion)
+                .str16(Link.GAME)
                 .str16(s.minecraftVersion)
                 .str16(s.loader)
                 .done();

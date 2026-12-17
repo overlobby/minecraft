@@ -160,7 +160,7 @@ public final class FakeApi implements AutoCloseable {
 
     private static boolean proves(Challenge c, String id, String body) throws Exception {
         MessageDigest h = MessageDigest.getInstance("SHA-256");
-        for (String f : List.of("kind", "device_name", "os", "mod_version", "minecraft_version", "loader")) {
+        for (String f : List.of("kind", "device_name", "os", "mod_version", "game", "game_version", "loader")) {
             h.update(u16(field(body, f)));
         }
         byte[] be = new byte[32];

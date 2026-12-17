@@ -48,11 +48,13 @@ are ignored. The first frame comes from the PoP.
 | 0x0C | BYE | both | u8 reason (1 closing, 2 draining, 3 replaced by a newer connection, 4 key removed) |
 
 AUTH: 32 public key, u8 role (1 in use, 2 backup), u64 epoch, u8 kind (1 world, 2
-server), str8 mod version, str8 Minecraft version, str8 loader, 32 proof. Proof
+server), str8 mod version, str8 game (its profile, `minecraft-java`), str8 version of the
+game, str8 loader, 32 proof. Proof
 context: `"overlobby mod auth v1"`, u16 pop id, the one-use key, the nonce, then
 every byte of the AUTH body before the proof.
 
-A game in GAMES: u64 id, str8 address, str8 profile, u8 state (1 ready, 2 suspended,
+A game in GAMES: u64 id, str8 address, u16 port that players type after it (0: none, as for
+Minecraft), str8 profile, u8 state (1 ready, 2 suspended,
 3 guest address ended), u8 count of extra ports, each: str8 profile, u8
 transport (6 TCP, 17 UDP), u16 public port.
 
@@ -159,7 +161,7 @@ API below, and this computer.
 | Call | Body | Answer |
 |---|---|---|
 | `POST /challenge` | `{public_key}` | `{challenge_id, server_key, nonce, expires_in}` |
-| `POST /session` | `{challenge_id, proof, kind, device_name, os, mod_version, minecraft_version, loader}` | `{token, expires_in}` |
+| `POST /session` | `{challenge_id, proof, kind, device_name, os, mod_version, game, game_version, loader}` | `{token, expires_in}` |
 | `GET /me` | | `{status, address, guest_until, account, extras, page, paused}` |
 | `POST /guest` | `{}` | as `/me`; `sign_in_required` at a limit or when switched off |
 | `POST /extras` | `{profiles}` | as `/me`; gives the game a port for each that has none |
@@ -167,8 +169,8 @@ API below, and this computer.
 
 - Proof context: `"overlobby mod api v1"`, u16 length and bytes of the challenge id,
   the 32-byte nonce, then one SHA-256 over `kind` (`"world"` or `"server"`),
-  `device_name`, `os`, `mod_version`, `minecraft_version`, `loader`, each as u16
-  length and UTF-8 bytes. Keys, nonce and proof are base64. A challenge works once,
+  `device_name`, `os`, `mod_version`, `game` (`"minecraft-java"`), `game_version`, `loader`,
+  each as u16 length and UTF-8 bytes. Keys, nonce and proof are base64. A challenge works once,
   for 60 seconds.
 - The token is sent as `Authorization: Bearer`, lives 15 minutes and is kept in
   memory only.
