@@ -104,6 +104,9 @@ class MemoryTest {
             byte[] much = new byte[12 << 20];
             for (int i = 0; i < 200; i++) {
                 for (Socket s : List.of(servers.get(i), players.get(i))) {
+                    // Otherwise the kernel keeps up to 4 MB for each, and slows down every connection of a small computer.
+                    s.setSendBufferSize(64 * 1024);
+                    s.setReceiveBufferSize(64 * 1024);
                     Thread w = new Thread(null, () -> {
                         try {
                             s.getOutputStream().write(much);

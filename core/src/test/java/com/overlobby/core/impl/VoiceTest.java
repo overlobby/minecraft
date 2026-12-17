@@ -23,6 +23,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -224,18 +225,19 @@ class VoiceTest {
         });
         loop.start();
         UdpRelay relay = new UdpRelay(loop, new Faces(), 500);
-        int[] players = new int[1];
+        CompletableFuture<Integer> filled = new CompletableFuture<>();
         loop.execute(() -> {
             for (int i = 0; i < 400; i++) {
                 byte[] p = inner(PLAYER_IP, 1000 + i, PUBLIC_PORT, "x");
                 relay.in(null, p, InnerUdp.read(p, 0, p.length), "voice", at(voiceMod), false);
             }
-            players[0] = relay.players();
+            filled.complete(relay.players());
         });
-        until(5, "filled", () -> players[0] == 256);
-        until(5, "emptied", () -> {
-            loop.execute(() -> players[0] = relay.players());
-            return players[0] == 0;
+        assertEquals(256, filled.get(20, TimeUnit.SECONDS));
+        until(20, "emptied", () -> {
+            CompletableFuture<Integer> left = new CompletableFuture<>();
+            loop.execute(() -> left.complete(relay.players()));
+            return left.get(20, TimeUnit.SECONDS) == 0;
         });
         loop.stop();
     }

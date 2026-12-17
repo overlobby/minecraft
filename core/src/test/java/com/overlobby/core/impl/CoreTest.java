@@ -248,7 +248,7 @@ class CoreTest extends WholeCore {
         net.sharedBefore();
         Overlobby o = open();
         await(o, 10, "open", CoreTest::shared);
-        SSLSocket player = join(inUse());
+        SSLSocket player = join();
         Socket server = joined.take();
         o.chooseLocation("nyc");
         State s = await(o, 5, "moved", x -> x.locations().get(2).use() == Use.IN_USE);

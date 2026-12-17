@@ -132,6 +132,12 @@ abstract class WholeCore {
         return new String(b, StandardCharsets.UTF_8);
     }
 
+    /** Through the location in use. The mod knows which one that is a moment before the location does. */
+    SSLSocket join() throws Exception {
+        FakeNet.until(5, "in use", () -> inUse() != null);
+        return join(inUse());
+    }
+
     SSLSocket join(FakePop p) throws Exception {
         return p.player(1).get(10, TimeUnit.SECONDS);
     }
