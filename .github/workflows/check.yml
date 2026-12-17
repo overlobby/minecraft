@@ -22,4 +22,6 @@ jobs:
       # A pull request could bring its own gradle-wrapper.jar, which would run here.
       - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       # Gradle downloads the JDKs it needs; this one only starts it.
+      # First, and alone: they measure time, and the build below keeps the machine busy.
+      - run: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew :core:test :shared:test --no-daemon
       - run: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew build smokeJars --no-daemon

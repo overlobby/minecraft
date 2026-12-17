@@ -14,6 +14,7 @@ import com.overlobby.core.Overlobby.State;
 import com.overlobby.core.Overlobby.Use;
 import com.overlobby.core.fake.Certs;
 import com.overlobby.core.fake.FakePop;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.net.URI;
@@ -122,7 +123,18 @@ class TroubleTest extends WholeCore {
         net.pops.forEach(p -> p.games = FakePop.games(1, ADDRESS, 2, 0));
         o = open();
         await(o, 10, "suspended game", s -> s.problem() == Problem.SUSPENDED);
-        for (FakePop p : net.pops) if (!p.controls.isEmpty()) p.last().send(0x08, FakePop.games(1, ADDRESS, 3, 0));
+        byte[] ended = FakePop.games(1, ADDRESS, 3, 0);
+        for (FakePop p : net.pops) {
+            // For a connection still to come; those of before may be closed by now.
+            p.games = ended;
+            for (FakePop.Control c : List.copyOf(p.controls)) {
+                try {
+                    c.send(0x08, ended);
+                } catch (IOException e) {
+                    // One of before.
+                }
+            }
+        }
         await(o, 10, "ended guest", s -> s.phase() == Phase.SIGN_IN);
     }
 

@@ -25,6 +25,8 @@ jobs:
         if: github.ref_type == 'tag'
         run: grep -qxF "mod.version=${GITHUB_REF_NAME#v}" gradle.properties
       - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      # First, and alone: they measure time, and the build below keeps the machine busy.
+      - run: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew :core:test :shared:test --no-daemon
       - run: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew build --no-daemon
       - name: The files, all of them
         run: |
