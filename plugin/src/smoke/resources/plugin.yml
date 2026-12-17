@@ -1,0 +1,5 @@
+name: OverlobbySmoke
+version: "1"
+main: com.overlobby.smoke.SmokePlugin
+api-version: "1.18"
+depend: [Overlobby]

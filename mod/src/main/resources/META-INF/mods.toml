@@ -1,0 +1,20 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "MIT"
+
+[[mods]]
+modId = "overlobby"
+version = "${version}"
+displayName = "Overlobby"
+displayURL = "https://overlobby.com"
+description = "Friends join your world or server with one address. They install nothing."
+
+[[mixins]]
+config = "overlobby.mixins.json"
+
+[[dependencies.overlobby]]
+modId = "minecraft"
+mandatory = true
+versionRange = "${forge_range}"
+ordering = "NONE"
+side = "BOTH"

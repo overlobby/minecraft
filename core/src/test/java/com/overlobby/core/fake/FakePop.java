@@ -1,0 +1,531 @@
+package com.overlobby.core.fake;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.math.BigInteger;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.security.interfaces.XECPublicKey;
+import java.security.spec.NamedParameterSpec;
+import java.security.spec.XECPublicKeySpec;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.crypto.KeyAgreement;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLServerSocket;
+import javax.net.ssl.SSLSocket;
+
+/**
+ * A location as PROTOCOL.md describes it. Written from that text and with nothing of the mod's code,
+ * so that a misreading there does not cancel itself out here.
+ */
+public final class FakePop implements AutoCloseable {
+    public record Auth(String key, int role, long epoch, int kind, String mod, String minecraft, String loader) {}
+
+    /** A frame the mod sent after it was welcome. */
+    public record Frame(int type, byte[] body) {}
+
+    public final int id;
+    public final String name;
+    public final String site;
+    public final InetAddress udpAddr;
+    public final SSLServerSocket server;
+    public final DatagramSocket udp;
+
+    // What the test wants.
+    /** Hex of the keys it knows; null: everybody. */
+    public volatile Set<String> knownKeys;
+    /** 0: welcome. */
+    public volatile int refuse;
+    public volatile byte[] games = games(1, "cozy-otter-4821.example.net", 1, 0);
+    public volatile String newest = "";
+    public volatile boolean udpSession;
+    public volatile boolean silentUdp;
+    public volatile boolean silentAcks;
+    public volatile int pongDelay;
+    public volatile byte[] popList = new byte[0];
+    /** Sent in place of HELLO. */
+    public volatile byte[] garbage;
+    public volatile InetAddress claimedUdpAddr;
+
+    // What happened.
+    public final BlockingQueue<Auth> auths = new LinkedBlockingQueue<>();
+    public final BlockingQueue<Frame> frames = new LinkedBlockingQueue<>();
+    public final List<Control> controls = new CopyOnWriteArrayList<>();
+    public final AtomicInteger badProofs = new AtomicInteger();
+    public final AtomicInteger connections = new AtomicInteger();
+    public final AtomicInteger listRequests = new AtomicInteger();
+    public final BlockingQueue<byte[]> fromAgent = new LinkedBlockingQueue<>();
+    public final BlockingQueue<byte[]> keepalives = new LinkedBlockingQueue<>();
+
+    private final Map<String, Pending> pending = new ConcurrentHashMap<>();
+    private final Set<SSLSocket> sockets = ConcurrentHashMap.newKeySet();
+    private final SecureRandom random = new SecureRandom();
+    private volatile boolean closed;
+
+    private record Pending(byte[] secret, CompletableFuture<SSLSocket> socket) {}
+
+    public FakePop(int id, String name, String site, int udpPort, SSLContext tls) throws Exception {
+        this.id = id;
+        this.name = name;
+        this.site = site;
+        server = (SSLServerSocket) tls.getServerSocketFactory().createServerSocket();
+        server.bind(new InetSocketAddress("127.0.0.1", 0), 512);
+        udpAddr = InetAddress.getByAddress(new byte[] {127, 0, 0, (byte) (id + 1)});
+        claimedUdpAddr = udpAddr;
+        udp = new DatagramSocket(new InetSocketAddress(udpAddr, udpPort));
+        run("accept", this::accept);
+        run("udp", this::udpLoop);
+    }
+
+    private static void run(String what, Job j) {
+        Thread t = new Thread(null, () -> {
+            try {
+                j.run();
+            } catch (Exception e) {
+                // Connections end like this all the time.
+            }
+        }, "fake " + what, 256 * 1024);
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private interface Job {
+        void run() throws Exception;
+    }
+
+    private void accept() throws Exception {
+        while (!closed) {
+            SSLSocket s = (SSLSocket) server.accept();
+            connections.incrementAndGet();
+            sockets.add(s);
+            run("connection", () -> {
+                try {
+                    s.setHandshakeApplicationProtocolSelector((x, offered) ->
+                            offered.contains("ovmod/1") ? "ovmod/1" : offered.contains("ovmod-data/1") ? "ovmod-data/1" : "");
+                    s.setTcpNoDelay(true);
+                    s.startHandshake();
+                    switch (s.getApplicationProtocol()) {
+                        case "ovmod/1" -> new Control(s).serve();
+                        case "ovmod-data/1" -> data(s);
+                        default -> http(s);
+                    }
+                } catch (Exception e) {
+                    s.close();
+                }
+            });
+        }
+    }
+
+    /** Like a machine that vanishes: nothing is said. */
+    @Override
+    public void close() {
+        closed = true;
+        try {
+            server.close();
+        } catch (IOException e) {
+            // Closing anyway.
+        }
+        udp.close();
+        dropAll();
+    }
+
+    public void dropAll() {
+        for (SSLSocket s : sockets) {
+            try {
+                s.close();
+            } catch (IOException e) {
+                // Closing anyway.
+            }
+        }
+        sockets.clear();
+        controls.clear();
+    }
+
+    private void http(SSLSocket s) throws Exception {
+        StringBuilder head = new StringBuilder();
+        while (!head.toString().endsWith("\r\n\r\n")) {
+            int c = s.getInputStream().read();
+            if (c < 0) return;
+            head.append((char) c);
+        }
+        if (head.toString().startsWith("GET /v1/poplist ")) {
+            listRequests.incrementAndGet();
+            byte[] l = popList;
+            s.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Length: " + l.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            s.getOutputStream().write(l);
+        }
+        s.close();
+    }
+
+    // Data connections.
+
+    private void data(SSLSocket s) throws Exception {
+        byte[] first = new byte[48];
+        new DataInputStream(s.getInputStream()).readFully(first);
+        byte[] id = Arrays.copyOf(first, 16);
+        Pending p = pending.remove(HexFormat.of().formatHex(id));
+        byte[] want = p == null ? new byte[32] : hmac(p.secret, ascii("overlobby mod data v1"), id);
+        if (p == null || !MessageDigest.isEqual(want, Arrays.copyOfRange(first, 16, 48))) {
+            badProofs.incrementAndGet();
+            s.close();
+            return;
+        }
+        p.socket.complete(s);
+    }
+
+    /** A player arrives; the result is their connection to the mod. */
+    public CompletableFuture<SSLSocket> player(long game) throws Exception {
+        return last().player(game);
+    }
+
+    public Control last() {
+        List<Control> now = List.copyOf(controls);
+        return now.get(now.size() - 1);
+    }
+
+    public Frame frame(int type) throws InterruptedException {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < end) {
+            Frame f = frames.poll(100, TimeUnit.MILLISECONDS);
+            if (f != null && f.type == type) return f;
+        }
+        throw new AssertionError("no frame " + type);
+    }
+
+    public static byte[] games(long id, String address, int state, int voicePort) {
+        return games(id, address, state, voicePort == 0 ? Map.of() : Map.of("simple-voice-chat", voicePort));
+    }
+
+    /** @param udp public UDP ports next to the game, by profile */
+    public static byte[] games(long id, String address, int state, Map<String, Integer> udp) {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        b.write(1);
+        b.writeBytes(ByteBuffer.allocate(8).putLong(id).array());
+        str8(b, address);
+        str8(b, "minecraft-java");
+        b.write(state);
+        b.write(udp.size());
+        udp.forEach((profile, port) -> {
+            str8(b, profile);
+            b.write(17);
+            b.write(port >> 8);
+            b.write(port);
+        });
+        return b.toByteArray();
+    }
+
+    private static void str8(ByteArrayOutputStream b, String s) {
+        byte[] u = s.getBytes(StandardCharsets.UTF_8);
+        b.write(u.length);
+        b.writeBytes(u);
+    }
+
+    /** One control connection. */
+    public final class Control {
+        private final SSLSocket socket;
+        private final DataOutputStream out;
+        private byte[] secret;
+        private String key;
+        public volatile int role;
+        public volatile long epoch;
+        public volatile int state = -1;
+        public volatile Udp session;
+        /** Answers nothing and says nothing, like a cut cable. */
+        public volatile boolean mute;
+
+        Control(SSLSocket s) throws IOException {
+            socket = s;
+            out = new DataOutputStream(s.getOutputStream());
+        }
+
+        public synchronized void send(int type, byte[] body) throws IOException {
+            if (mute) return;
+            ByteBuffer b = ByteBuffer.allocate(3 + body.length);
+            b.putShort((short) (1 + body.length)).put((byte) type).put(body);
+            out.write(b.array());
+            out.flush();
+        }
+
+        public synchronized void raw(byte[] b) throws IOException {
+            out.write(b);
+            out.flush();
+        }
+
+        void serve() throws Exception {
+            KeyPair oneUse = KeyPairGenerator.getInstance("X25519").generateKeyPair();
+            byte[] pub = little(((XECPublicKey) oneUse.getPublic()).getU());
+            byte[] nonce = new byte[32];
+            random.nextBytes(nonce);
+            if (garbage != null) {
+                raw(garbage);
+                return;
+            }
+            send(0x01, ByteBuffer.allocate(67).put((byte) 1).putShort((short) id).put(pub).put(nonce).array());
+
+            DataInputStream in = new DataInputStream(socket.getInputStream());
+            Frame f = read(in);
+            if (f.type != 0x02) return;
+            ByteBuffer b = ByteBuffer.wrap(f.body);
+            byte[] key = new byte[32];
+            b.get(key);
+            role = b.get();
+            epoch = b.getLong();
+            Auth a = new Auth(HexFormat.of().formatHex(key), role, epoch, b.get(), str8(b), str8(b), str8(b));
+            int signed = b.position();
+            byte[] proof = new byte[32];
+            b.get(proof);
+            byte[] u = key.clone();
+            for (int i = 0; i < 16; i++) {
+                byte t = u[i];
+                u[i] = u[31 - i];
+                u[31 - i] = t;
+            }
+            KeyAgreement ka = KeyAgreement.getInstance("X25519");
+            ka.init(oneUse.getPrivate());
+            ka.doPhase(KeyFactory.getInstance("X25519").generatePublic(new XECPublicKeySpec(NamedParameterSpec.X25519, new BigInteger(1, u))), true);
+            secret = ka.generateSecret();
+            byte[] want = hmac(secret, ascii("overlobby mod auth v1"), new byte[] {(byte) (id >> 8), (byte) id}, pub, nonce, Arrays.copyOf(f.body, signed));
+            if (!MessageDigest.isEqual(want, proof)) {
+                badProofs.incrementAndGet();
+                send(0x04, new byte[] {6});
+                return;
+            }
+            auths.add(a);
+            int no = refuse != 0 ? refuse : knownKeys != null && !knownKeys.contains(a.key) ? 1 : 0;
+            if (no != 0) {
+                send(0x04, new byte[] {(byte) no});
+                socket.close();
+                return;
+            }
+            ByteArrayOutputStream w = new ByteArrayOutputStream();
+            FakePop.str8(w, newest);
+            w.writeBytes(newSession());
+            send(0x03, w.toByteArray());
+            send(0x08, games);
+            this.key = a.key;
+            controls.add(this);
+            for (Control c : controls) if (c != this && c.key.equals(a.key)) c.replaced();
+            while (true) {
+                f = read(in);
+                switch (f.type) {
+                    case 0x05 -> send(0x06, f.body);
+                    case 0x07 -> {
+                        role = f.body[0];
+                        epoch = ByteBuffer.wrap(f.body).getLong(1);
+                    }
+                    case 0x09 -> state = f.body[0];
+                    case 0x0e -> send(0x0d, newSession());
+                    default -> {}
+                }
+                frames.add(f);
+            }
+        }
+
+        /** A newer connection with the same key came. */
+        public void replaced() throws IOException {
+            controls.remove(this);
+            try {
+                raw(new byte[] {0, 2, 0x0c, 3});
+            } catch (IOException e) {
+                // It was gone already.
+            }
+            socket.close();
+        }
+
+        private byte[] newSession() {
+            byte[] key = new byte[16];
+            random.nextBytes(key);
+            long sid = udpSession ? random.nextLong() | 1 : 0;
+            if (udpSession) session = new Udp(sid, key);
+            return ByteBuffer.allocate(32).putLong(sid).put(key).putShort((short) 1400).put(claimedUdpAddr.getAddress())
+                    .putShort((short) udp.getLocalPort()).array();
+        }
+
+        public CompletableFuture<SSLSocket> player(long game) throws Exception {
+            return visitor(game, "");
+        }
+
+        /** @param what the profile of what runs next to the game */
+        public CompletableFuture<SSLSocket> visitor(long game, String what) throws Exception {
+            byte[] id = new byte[16];
+            random.nextBytes(id);
+            CompletableFuture<SSLSocket> f = new CompletableFuture<>();
+            pending.put(HexFormat.of().formatHex(id), new Pending(secret, f));
+            // Also to who didn't ask.
+            byte[] name = ascii(what);
+            send(0x0a, ByteBuffer.allocate(32 + name.length).put(id).putLong(game).put((byte) name.length).put(name).put(new byte[] {4, (byte) 198, 51, 100, 7}).putShort((short) 5000).array());
+            return f;
+        }
+
+        private Frame read(DataInputStream in) throws IOException {
+            int n = in.readUnsignedShort();
+            if (n < 1 || n > 4096) throw new IOException("frame length " + n);
+            int type = in.read();
+            byte[] body = new byte[n - 1];
+            in.readFully(body);
+            return new Frame(type, body);
+        }
+
+        private String str8(ByteBuffer b) {
+            byte[] s = new byte[b.get() & 0xff];
+            b.get(s);
+            return new String(s, StandardCharsets.UTF_8);
+        }
+    }
+
+    // UDP.
+
+    public final class Udp {
+        final long id;
+        final byte[] key;
+        volatile SocketAddress mod;
+        private final long[] counters = new long[2];
+
+        Udp(long id, byte[] key) {
+            this.id = id;
+            this.key = key;
+        }
+
+        /** Sends an inner packet to the mod, as XDP does. */
+        public synchronized byte[] toAgent(byte[] inner) throws IOException {
+            return send(1, 0, inner);
+        }
+
+        synchronized byte[] send(int kind, int lane, byte[] payload) throws IOException {
+            ByteBuffer b = ByteBuffer.allocate(28 + payload.length);
+            b.put((byte) 1).put((byte) kind).putShort((short) 0).putLong(id).putLong((long) lane << 56 | ++counters[lane]).putLong(0).put(payload);
+            b.putLong(20, Long.reverseBytes(sip(key, b.array())));
+            raw(b.array());
+            return b.array();
+        }
+
+        public void raw(byte[] p) throws IOException {
+            udp.send(new DatagramPacket(p, p.length, mod));
+        }
+    }
+
+    private void udpLoop() throws Exception {
+        byte[] buf = new byte[2048];
+        while (!closed) {
+            DatagramPacket d = new DatagramPacket(buf, buf.length);
+            udp.receive(d);
+            byte[] p = Arrays.copyOf(d.getData(), d.getLength());
+            if (silentUdp || p.length < 29 || p[0] != 1) continue;
+            ByteBuffer b = ByteBuffer.wrap(p);
+            long sid = b.getLong(4);
+            if (sid == 0) {
+                if (p[1] != 4 || p[28] != 0x0a || p.length < 40) continue;
+                byte[] pong = new byte[40];
+                pong[0] = 1;
+                pong[1] = 4;
+                pong[28] = 0x0b;
+                System.arraycopy(p, 29, pong, 29, 8);
+                pong[38] = (byte) id;
+                SocketAddress to = d.getSocketAddress();
+                run("pong", () -> {
+                    Thread.sleep(pongDelay);
+                    udp.send(new DatagramPacket(pong, pong.length, to));
+                });
+                continue;
+            }
+            for (Control c : controls) {
+                Udp s = c.session;
+                if (s == null || s.id != sid) continue;
+                long mac = Long.reverseBytes(b.getLong(20));
+                b.putLong(20, 0);
+                if (sip(s.key, p) != mac || b.getLong(12) >>> 56 != 0) {
+                    badProofs.incrementAndGet();
+                    continue;
+                }
+                s.mod = d.getSocketAddress();
+                if (p[1] == 2) {
+                    fromAgent.add(Arrays.copyOfRange(p, 28, p.length));
+                } else if (p[1] == 4 && p[28] == 0x03) {
+                    keepalives.add(Arrays.copyOfRange(p, 28, p.length));
+                    if (silentAcks) continue;
+                    ByteBuffer ack = ByteBuffer.allocate(24);
+                    ack.put((byte) 0x04).putLong(b.getLong(28 + 10)).put((byte) 0).putInt(0x7f000001).putShort((short) d.getPort()).putLong(1);
+                    s.send(4, 1, ack.array());
+                }
+            }
+        }
+    }
+
+    // Arithmetic.
+
+    private static byte[] little(BigInteger u) {
+        byte[] out = new byte[32];
+        byte[] be = u.toByteArray();
+        for (int i = 0; i < Math.min(32, be.length); i++) out[i] = be[be.length - 1 - i];
+        return out;
+    }
+
+    static byte[] hmac(byte[] key, byte[]... parts) throws Exception {
+        Mac m = Mac.getInstance("HmacSHA256");
+        m.init(new SecretKeySpec(key, "HmacSHA256"));
+        for (byte[] p : parts) m.update(p);
+        return m.doFinal();
+    }
+
+    static byte[] ascii(String s) {
+        return s.getBytes(StandardCharsets.US_ASCII);
+    }
+
+    /** SipHash-2-4 from the paper. */
+    static long sip(byte[] key, byte[] m) {
+        ByteBuffer k = ByteBuffer.wrap(key).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        long[] v = {k.getLong(0) ^ 0x736f6d6570736575L, k.getLong(8) ^ 0x646f72616e646f6dL, k.getLong(0) ^ 0x6c7967656e657261L, k.getLong(8) ^ 0x7465646279746573L};
+        byte[] padded = Arrays.copyOf(m, (m.length / 8 + 1) * 8);
+        padded[padded.length - 1] = (byte) m.length;
+        ByteBuffer b = ByteBuffer.wrap(padded).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        while (b.hasRemaining()) {
+            long w = b.getLong();
+            v[3] ^= w;
+            rounds(v, 2);
+            v[0] ^= w;
+        }
+        v[2] ^= 0xff;
+        rounds(v, 4);
+        return v[0] ^ v[1] ^ v[2] ^ v[3];
+    }
+
+    private static void rounds(long[] v, int n) {
+        for (int i = 0; i < n; i++) {
+            v[0] += v[1];
+            v[2] += v[3];
+            v[1] = Long.rotateLeft(v[1], 13) ^ v[0];
+            v[3] = Long.rotateLeft(v[3], 16) ^ v[2];
+            v[0] = Long.rotateLeft(v[0], 32);
+            v[2] += v[1];
+            v[0] += v[3];
+            v[1] = Long.rotateLeft(v[1], 17) ^ v[2];
+            v[3] = Long.rotateLeft(v[3], 21) ^ v[0];
+            v[2] = Long.rotateLeft(v[2], 32);
+        }
+    }
+}

@@ -1,0 +1,676 @@
+package com.overlobby.core.impl;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.IntUnaryOperator;
+import java.util.function.LongSupplier;
+
+/**
+ * Which locations to connect to and which of the two is in use. Takes the time and what happened,
+ * and says what to do through {@link Out}; it has no clock, socket or thread.
+ *
+ * <ul>
+ *   <li>Two connections, to different sites: machines in one place tend to fail together. Two of one
+ *       site only while no other can be reached.
+ *   <li>A better one is brought up as backup first. It is used once it was clearly better for a
+ *       minute and up for a minute, so the choice does not jump around.
+ *   <li>The host may choose the site in use. The rules fill in while it can't be reached: a choice
+ *       never takes a game offline.
+ *   <li>At the start last time's two are used at once, while all are measured.
+ *   <li>Machines of one site that measure the same share the load: one is drawn per connection.
+ * </ul>
+ */
+final class Links {
+    static final int WANT = 2;
+    static final long HOLD_DOWN = 60_000;
+    static final long SUSTAIN = 60_000;
+    static final long REPLACE_AFTER = 15_000;
+    static final int REPLACE_SPREAD = 5_000;
+    static final long ISOLATED_AFTER = 30_000;
+    static final long STARTUP_GRACE = 3_000;
+    static final long REMEASURE = 300_000;
+    static final long REMEASURE_UNANSWERED = 30_000;
+    /** Added to the score of a full or draining location, so that it ranks last. */
+    static final long LAST = 1_000_000;
+    /** Machines of one site this close to the best of them count as equal. */
+    static final long SAME_MS = 5;
+
+    private static final long PROBE_WAIT = 2_000;
+    private static final long UNKNOWN_RETRY = 2_000;
+    private static final long UNKNOWN_HURRY = 60_000;
+    /** Worse than any score, and small enough to calculate with. */
+    private static final long NOT_MEASURED = 1L << 40;
+    private static final int CHOSEN = 0;
+    private static final int OTHER = 1;
+
+    static final int UNKNOWN_KEY = 1;
+    static final int TOO_OLD = 2;
+    static final int FULL = 3;
+    static final int DRAINING = 4;
+    static final int SUSPENDED = 5;
+
+    /** What to do. The answers come later, never from inside these calls. */
+    interface Out {
+        void connect(long slot, PopList.Pop pop);
+
+        void disconnect(long slot);
+
+        void role(long slot, boolean inUse, long epoch);
+
+        void ping(PopList.Pop pop, byte[] packet);
+
+        /** Measures how long a TCP connection takes: {@link #probed}. */
+        void probe(PopList.Pop pop);
+    }
+
+    enum Phase { CONNECTING, WAITING, UP }
+
+    static final class Candidate {
+        final PopList.Pop pop;
+        Round.Score score;
+        /** It failed in use: not again before this. */
+        long heldUntil = Long.MIN_VALUE;
+        /** It said it is full or draining: last of all until this. */
+        long lastUntil = Long.MIN_VALUE;
+
+        Candidate(PopList.Pop pop) {
+            this.pop = pop;
+        }
+    }
+
+    static final class Slot {
+        final long id;
+        Candidate at;
+        Phase phase = Phase.CONNECTING;
+        /** The last answer was this refusal; 0: none. A new try does not change it. */
+        int refusal;
+        boolean draining;
+        long rttUs = -1;
+        private long downSince;
+        private long upSince;
+        private long retryAt;
+        private int failures;
+        private final long replaceAfter;
+
+        private Slot(long id, Candidate at, long now, int failures, long replaceAfter) {
+            this.id = id;
+            this.at = at;
+            this.downSince = now;
+            this.failures = failures;
+            this.replaceAfter = replaceAfter;
+        }
+
+        boolean up() {
+            return phase == Phase.UP;
+        }
+    }
+
+    private final Out out;
+    private final IntUnaryOperator random;
+    private final LongSupplier nonces;
+    private final long started;
+    private final List<Slot> slots = new ArrayList<>();
+    private List<Candidate> candidates = new ArrayList<>();
+    private long now;
+    private long nextSlot = 1;
+    private long epoch;
+    private Slot active;
+    private boolean everActive;
+    private long lastUp;
+    private long hurryUntil;
+
+    private Round round;
+    private Map<Integer, Integer> probes;
+    private long probesEnd;
+    private long nextRound;
+    private long retryRound = REMEASURE_UNANSWERED;
+    private boolean measuredOnce;
+
+    /** Failures of replaced connections, so that the waits keep growing while nothing works. */
+    private final List<Integer> inherited = new ArrayList<>();
+    private List<Candidate> recalled = new ArrayList<>();
+    private String choice = "";
+    /** The host just chose: move as soon as it is up, without waiting to be sure. */
+    private boolean choicePending;
+    /** The same, until it was tried once: also if its pings get no answer. */
+    private boolean choiceUntried;
+    private Candidate betterOne;
+    private long betterSince;
+
+    /** @param random a number from 0 to below its argument */
+    Links(List<PopList.Pop> pops, long now, Out out, IntUnaryOperator random, LongSupplier nonces) {
+        this.out = out;
+        this.random = random;
+        this.nonces = nonces;
+        this.now = now;
+        started = now;
+        lastUp = now;
+        nextRound = now;
+        hurryUntil = now + UNKNOWN_HURRY;
+        for (PopList.Pop p : pops) if (p.usable()) candidates.add(new Candidate(p));
+    }
+
+    List<Slot> slots() {
+        return slots;
+    }
+
+    List<Candidate> candidates() {
+        return candidates;
+    }
+
+    Slot active() {
+        return active;
+    }
+
+    boolean measuring() {
+        return !measuredOnce;
+    }
+
+    /** What is measured so far, also while the first round runs. */
+    Round.Score score(Candidate c) {
+        if (c.score != null || measuredOnce || round == null) return c.score;
+        return round.scores()[candidates.indexOf(c)];
+    }
+
+    private Slot slot(long id) {
+        for (Slot s : slots) if (s.id == id) return s;
+        return null;
+    }
+
+    static boolean clearlyBetter(long candidateUs, long currentUs) {
+        return candidateUs * 5 / 4 + 5_000 < currentUs;
+    }
+
+    // What happened.
+
+    void up(long id, long now) {
+        this.now = now;
+        Slot s = slot(id);
+        if (s == null || s.up()) return;
+        boolean alone = slots.stream().noneMatch(Slot::up);
+        if (alone && now - lastUp >= ISOLATED_AFTER) {
+            // What comes back first after an outage is rarely the closest.
+            nextRound = now;
+            retryRound = REMEASURE_UNANSWERED;
+        }
+        s.phase = Phase.UP;
+        s.refusal = 0;
+        s.draining = false;
+        s.rttUs = -1;
+        s.upSince = now;
+        lastUp = now;
+    }
+
+    /** A connection ended, or could not be made. */
+    void down(long id, long now) {
+        this.now = now;
+        Slot s = slot(id);
+        if (s == null || s.phase == Phase.WAITING) return;
+        s.refusal = 0;
+        ended(s);
+        retryIn(s, 1_000, 30_000);
+    }
+
+    void refused(long id, int code, long now) {
+        this.now = now;
+        Slot s = slot(id);
+        if (s == null || s.phase == Phase.WAITING) return;
+        ended(s);
+        s.refusal = code;
+        if (code == FULL || code == DRAINING) s.at.lastUntil = now + REMEASURE;
+        if (code == UNKNOWN_KEY && now < hurryUntil) {
+            s.retryAt = now + UNKNOWN_RETRY;
+        } else if (forTheKey(code)) {
+            retryIn(s, 10_000, 120_000);
+        } else {
+            retryIn(s, 1_000, 30_000);
+        }
+    }
+
+    /** Says something about this mod, not about the location. */
+    private static boolean forTheKey(int refusal) {
+        return refusal == UNKNOWN_KEY || refusal == TOO_OLD || refusal == SUSPENDED;
+    }
+
+    /** The location is about to stop. While nothing else works the connection is still used. */
+    void draining(long id, long now) {
+        this.now = now;
+        Slot s = slot(id);
+        if (s == null) return;
+        s.draining = true;
+        s.at.lastUntil = now + REMEASURE;
+    }
+
+    void rtt(long id, long micros) {
+        Slot s = slot(id);
+        if (s != null) s.rttUs = s.rttUs < 0 ? micros : (s.rttUs * 7 + micros) / 8;
+    }
+
+    /** The key was just made known to the locations: a refusal is about to be out of date. */
+    void registered(long now) {
+        this.now = now;
+        hurryUntil = now + UNKNOWN_HURRY;
+        for (Slot s : slots) {
+            if (s.phase == Phase.WAITING && s.refusal == UNKNOWN_KEY) {
+                s.failures = 0;
+                s.retryAt = now;
+            }
+        }
+    }
+
+    boolean measured(long now, byte[] packet, int len) {
+        return round != null && round.received(now, packet, len);
+    }
+
+    /** A TCP connection to the location took this long. */
+    void probed(int pop, int ms) {
+        if (probes != null) probes.put(pop, ms);
+    }
+
+    private void ended(Slot s) {
+        if (s.up()) {
+            if (now - s.upSince >= 10_000) s.failures = 0;
+            s.downSince = now;
+            if (slots.stream().noneMatch(o -> o != s && o.up())) lastUp = now;
+        }
+        s.phase = Phase.WAITING;
+        s.draining = false;
+        s.rttUs = -1;
+        if (active == s) {
+            s.at.heldUntil = now + HOLD_DOWN;
+            active = null;
+        }
+    }
+
+    /** Half to one and a half times the wait: those who lost a location together must not return together. */
+    private void retryIn(Slot s, long base, long cap) {
+        long wait = Math.min(base << Math.min(s.failures, 16), cap);
+        s.failures++;
+        s.retryAt = now + wait * (500 + random.applyAsInt(1001)) / 1000;
+    }
+
+    // What the host and the list say.
+
+    /** The site to use from now on; empty: the best one. */
+    void choose(String site, long now) {
+        this.now = now;
+        choice = site;
+        choicePending = !site.isEmpty() && (active == null || rank(active.at) != CHOSEN);
+        choiceUntried = choicePending;
+        betterOne = null;
+        for (Slot s : slots) {
+            if (s.phase == Phase.WAITING && rank(s.at) == CHOSEN) {
+                s.failures = 0;
+                s.retryAt = now;
+            }
+        }
+        for (Candidate c : candidates) {
+            if (rank(c) == CHOSEN) {
+                // Try it now, whatever happened to it before.
+                c.heldUntil = Long.MIN_VALUE;
+                if (c.score == null) nextRound = now;
+            }
+        }
+    }
+
+    /**
+     * Connects to last time's two without waiting for the first measurement. Those no longer in the
+     * list are left out: only the list says what may be dialled.
+     *
+     * @param last from {@link #linked}: per connection the machines that were as good
+     */
+    void recall(List<List<Integer>> last) {
+        if (measuredOnce) return;
+        List<List<Integer>> groups = new ArrayList<>(last);
+        if (!choice.isEmpty()) {
+            List<Integer> chosen = candidates.stream().filter(c -> rank(c) == CHOSEN).map(c -> c.pop.id()).toList();
+            groups.removeIf(g -> g.stream().anyMatch(chosen::contains));
+            groups.add(0, chosen);
+        }
+        recalled = new ArrayList<>();
+        for (List<Integer> g : groups) {
+            List<Candidate> known = candidates.stream().filter(c -> g.contains(c.pop.id())).toList();
+            if (known.isEmpty() || recalled.size() == WANT) continue;
+            Candidate c = known.get(random.applyAsInt(known.size()));
+            if (recalled.stream().noneMatch(r -> r == c || sameSite(r, c))) recalled.add(c);
+        }
+    }
+
+    /** The one in use and its equals, then the backup's. Empty while none is in use. */
+    List<List<Integer>> linked() {
+        List<List<Integer>> all = new ArrayList<>();
+        if (active == null) return all;
+        all.add(asGoodAs(active.at));
+        for (Slot s : slots) if (s != active && usable(s)) all.add(asGoodAs(s.at));
+        return all;
+    }
+
+    private List<Integer> asGoodAs(Candidate c) {
+        List<Integer> ids = new ArrayList<>(List.of(c.pop.id()));
+        long best = candidates.stream().filter(o -> o == c || sameSite(o, c)).mapToLong(this::value).min().orElse(0);
+        for (Candidate o : candidates) {
+            if (o != c && sameSite(o, c) && o.score != null && value(o) - best <= SAME_MS) ids.add(o.pop.id());
+        }
+        return ids;
+    }
+
+    /** A newer list. Connections to machines still in it go on. */
+    void setPops(List<PopList.Pop> pops, long now) {
+        this.now = now;
+        Map<Integer, Candidate> old = new HashMap<>();
+        for (Candidate c : candidates) old.put(c.pop.id(), c);
+        Map<Candidate, Candidate> moved = new HashMap<>();
+        List<Candidate> next = new ArrayList<>();
+        for (PopList.Pop p : pops) {
+            if (!p.usable()) continue;
+            Candidate n = new Candidate(p);
+            Candidate o = old.get(p.id());
+            if (o != null && sameMachine(o.pop, p)) {
+                n.score = o.score;
+                n.heldUntil = o.heldUntil;
+                n.lastUntil = o.lastUntil;
+                moved.put(o, n);
+            }
+            next.add(n);
+        }
+        candidates = next;
+        round = null;
+        probes = null;
+        recalled = new ArrayList<>(recalled.stream().map(moved::get).filter(c -> c != null).toList());
+        betterOne = moved.get(betterOne);
+        for (Slot s : List.copyOf(slots)) {
+            s.at = moved.getOrDefault(s.at, s.at);
+            if (!candidates.contains(s.at)) close(s);
+        }
+    }
+
+    private static boolean sameMachine(PopList.Pop a, PopList.Pop b) {
+        return a.host().equals(b.host()) && a.port() == b.port() && java.util.Arrays.equals(a.addrs().get(0), b.addrs().get(0));
+    }
+
+    // Timers and decisions.
+
+    long nextWakeup() {
+        long t = now + 1_000;
+        for (Slot s : slots) {
+            if (s.phase == Phase.WAITING) t = Math.min(t, s.retryAt);
+        }
+        if (probes == null) t = Math.min(t, round != null ? round.nextWakeup() : nextRound);
+        return Math.max(t, now + 1);
+    }
+
+    void poll(long now, long wallMs) {
+        this.now = now;
+        measure();
+        for (Slot s : slots) {
+            if (s.phase == Phase.WAITING && now >= s.retryAt) {
+                s.phase = Phase.CONNECTING;
+                out.connect(s.id, s.at.pop);
+            }
+        }
+        maintain();
+        chooseActive(wallMs);
+    }
+
+    private void measure() {
+        if (probes != null) {
+            if (probes.size() < candidates.size() && now < probesEnd) return;
+            Round.Score[] scores = new Round.Score[candidates.size()];
+            for (int i = 0; i < scores.length; i++) {
+                Integer ms = probes.get(candidates.get(i).pop.id());
+                if (ms != null) scores[i] = new Round.Score(ms, 0, false);
+            }
+            probes = null;
+            finish(scores);
+            return;
+        }
+        if (round == null && now >= nextRound) {
+            round = new Round(now, candidates.stream().mapToInt(c -> c.pop.id()).toArray());
+        }
+        if (round == null) return;
+        for (Round.Ping p : round.poll(now, nonces)) out.ping(candidates.get(p.candidate()).pop, p.packet());
+        if (!round.done(now)) return;
+        Round.Score[] scores = round.scores();
+        round = null;
+        for (Round.Score s : scores) {
+            if (s != null) {
+                finish(scores);
+                return;
+            }
+        }
+        // UDP seems to be blocked here.
+        probes = new HashMap<>();
+        probesEnd = now + PROBE_WAIT;
+        for (Candidate c : candidates) out.probe(c.pop);
+    }
+
+    private void finish(Round.Score[] scores) {
+        boolean all = true;
+        for (int i = 0; i < scores.length; i++) {
+            candidates.get(i).score = scores[i];
+            all &= scores[i] != null;
+        }
+        if (all) {
+            retryRound = REMEASURE_UNANSWERED;
+            nextRound = now + REMEASURE;
+        } else {
+            nextRound = now + retryRound;
+            retryRound = Math.min(retryRound * 2, REMEASURE);
+        }
+        measuredOnce = true;
+        recalled = new ArrayList<>();
+    }
+
+    private boolean last(Candidate c) {
+        return now < c.lastUntil || c.score != null && c.score.draining();
+    }
+
+    private boolean held(Candidate c) {
+        return now < c.heldUntil;
+    }
+
+    private long value(Candidate c) {
+        if (c.score == null) return NOT_MEASURED;
+        return c.score.value() + (!c.score.draining() && now < c.lastUntil ? LAST : 0);
+    }
+
+    private int rank(Candidate c) {
+        return !choice.isEmpty() && c.pop.isAt(choice) && !last(c) ? CHOSEN : OTHER;
+    }
+
+    private static boolean sameSite(Candidate a, Candidate b) {
+        return !a.pop.site().isEmpty() && a.pop.site().equals(b.pop.site());
+    }
+
+    /** In the site of another connection than {@code except}, and no more wanted than that one. */
+    private boolean sharesSite(Candidate c, Slot except) {
+        return slots.stream().anyMatch(s -> s != except && sameSite(s.at, c) && rank(s.at) <= rank(c));
+    }
+
+    /** Candidates without a connection, best first. */
+    private List<Candidate> free() {
+        List<Candidate> l = new ArrayList<>(candidates);
+        l.removeIf(c -> slots.stream().anyMatch(s -> s.at == c));
+        l.sort(Comparator.comparing(this::held)
+                // Of those that failed, the one that had the most time since.
+                .thenComparing(c -> held(c) ? c.heldUntil : 0)
+                .thenComparing(c -> !worthATry(c))
+                .thenComparing(this::rank)
+                .thenComparing(this::value));
+        return l;
+    }
+
+    /** It answered, or the host just asked for it. */
+    private boolean worthATry(Candidate c) {
+        return c.score != null || choiceUntried && rank(c) == CHOSEN;
+    }
+
+    /** One of those that are as good as this one in its site. */
+    private Candidate draw(Candidate c, List<Candidate> free) {
+        if (c.score == null) return c;
+        List<Candidate> as = free.stream()
+                .filter(o -> o == c || sameSite(o, c) && !held(o) && o.score != null && value(o) - value(c) <= SAME_MS)
+                .toList();
+        return as.get(random.applyAsInt(as.size()));
+    }
+
+    private Candidate nextCandidate(List<Candidate> justLeft) {
+        List<Candidate> free = free();
+        free.removeAll(justLeft);
+        for (Candidate c : free) {
+            if (!held(c) && c.score != null && !last(c) && !sharesSite(c, null)) return draw(c, free);
+        }
+        return free.isEmpty() ? null : draw(free.get(0), free);
+    }
+
+    private void open(Candidate c, int failures) {
+        Slot s = new Slot(nextSlot++, c, now, failures, REPLACE_AFTER + random.applyAsInt(REPLACE_SPREAD));
+        slots.add(s);
+        out.connect(s.id, c.pop);
+    }
+
+    private void close(Slot s) {
+        slots.remove(s);
+        if (active == s) active = null;
+        out.disconnect(s.id);
+    }
+
+    private static boolean usable(Slot s) {
+        return s.up() && !s.draining;
+    }
+
+    private void maintain() {
+        if (!measuredOnce) {
+            for (Candidate c : recalled) {
+                if (slots.stream().noneMatch(s -> s.at == c)) open(c, 0);
+            }
+            return;
+        }
+        // A key that is unknown, suspended or too old is so everywhere: asking others gives the same
+        // answer, so the connections keep their waits.
+        boolean refusedEverywhere = slots.stream()
+                .allMatch(s -> forTheKey(s.refusal));
+        List<Candidate> justLeft = new ArrayList<>();
+        if (candidates.size() > slots.size() && !refusedEverywhere) {
+            boolean roomElsewhere = free().stream().anyMatch(c -> !held(c) && c.score != null && !last(c));
+            Slot keep = slots.stream().anyMatch(Links::usable) ? null : lastResort();
+            for (Slot s : List.copyOf(slots)) {
+                boolean turnedAway = !s.up() && (s.refusal == FULL || s.refusal == DRAINING) && roomElsewhere;
+                boolean lost = !s.up() && now - s.downSince >= s.replaceAfter;
+                boolean leaving = s.up() && s.draining && s != active && s != keep;
+                if (!turnedAway && !lost && !leaving) continue;
+                if (rank(s.at) == CHOSEN) choiceUntried = false;
+                s.at.heldUntil = now + HOLD_DOWN;
+                justLeft.add(s.at);
+                inherited.add(s.failures);
+                close(s);
+            }
+        }
+        while (slots.size() < WANT) {
+            Candidate c = nextCandidate(justLeft);
+            // With one to spare the second of two opens at the next poll.
+            if (c == null) break;
+            open(c, inherited.isEmpty() ? 0 : inherited.remove(inherited.size() - 1));
+        }
+        rebalance();
+    }
+
+    /**
+     * Brings a clearly better location up as backup; {@link #chooseActive} then decides whether to
+     * move to it. It must be outside the other connection's site, unless the backup is in it too
+     * because nothing else could be reached: then anything that can be reached elsewhere is better.
+     */
+    private void rebalance() {
+        if (slots.size() < WANT || candidates.size() <= WANT) return;
+        Slot backup = slots.stream().filter(s -> s != active).max(this::byPreference).orElse(null);
+        if (backup == null) return;
+        List<Candidate> free = free();
+        free.removeIf(this::held);
+        Candidate elsewhere = free.stream().filter(c -> !sharesSite(c, backup)).findFirst().orElse(null);
+        boolean together = sharesSite(backup.at, backup);
+        boolean separates = together && elsewhere != null && elsewhere.score != null;
+        Candidate c = together && !separates ? (free.isEmpty() ? null : free.get(0)) : elsewhere;
+        if (c == null) return;
+        int byRank = Integer.compare(rank(c), rank(backup.at));
+        boolean better = byRank < 0 ? worthATry(c) : byRank == 0 && value(c) * 5 / 4 + 5 < value(backup.at);
+        if (!separates && !better) return;
+        int failures = backup.failures;
+        close(backup);
+        open(draw(c, free), failures);
+    }
+
+    /** Best first. */
+    private int byPreference(Slot a, Slot b) {
+        return Comparator.<Slot>comparingInt(s -> rank(s.at))
+                .thenComparingLong(s -> value(s.at))
+                .thenComparingInt(s -> order(s.at))
+                .compare(a, b);
+    }
+
+    private int order(Candidate c) {
+        int r = recalled.indexOf(c);
+        return r >= 0 ? r : candidates.indexOf(c);
+    }
+
+    /** The connection to use when all that are up are draining. */
+    private Slot lastResort() {
+        if (active != null && active.up()) return active;
+        return slots.stream().filter(Slot::up).findFirst().orElse(null);
+    }
+
+    private void chooseActive(long wallMs) {
+        Slot cur = active != null && usable(active) ? active : null;
+        Slot best = slots.stream()
+                .filter(Links::usable)
+                .min(Comparator.<Slot, Boolean>comparing(s -> held(s.at)).thenComparing(this::byPreference))
+                .orElse(cur == null ? lastResort() : null);
+        if (best == null || best == cur || cur == null && best == active) {
+            // Nothing, the same, or draining and still all there is.
+            betterOne = null;
+            return;
+        }
+        if (cur == null) {
+            if (!everActive && now - started < STARTUP_GRACE) {
+                // The most wanted one may still be connecting.
+                Slot wanted = slots.stream().min(this::byPreference).orElse(best);
+                if (wanted != best && wanted.phase == Phase.CONNECTING) return;
+            }
+            activate(best, wallMs);
+            return;
+        }
+        int byRank = Integer.compare(rank(best.at), rank(cur.at));
+        boolean better = byRank < 0
+                || byRank == 0 && best.rttUs >= 0 && cur.rttUs >= 0 && clearlyBetter(best.rttUs, cur.rttUs);
+        boolean free = !held(best.at);
+        boolean sure = sustained(better && free ? best.at : null);
+        if (sure && now - best.upSince >= HOLD_DOWN || choicePending && byRank < 0 && free) activate(best, wallMs);
+    }
+
+    /** Whether this one has been better without a break for long enough. */
+    private boolean sustained(Candidate c) {
+        if (c != betterOne) {
+            betterOne = c;
+            betterSince = now;
+        }
+        return c != null && now - betterSince >= SUSTAIN;
+    }
+
+    private void activate(Slot s, long wallMs) {
+        // Keeps growing across restarts of the game.
+        epoch = Math.max(epoch + 1, wallMs);
+        active = s;
+        everActive = true;
+        betterOne = null;
+        if (rank(s.at) == CHOSEN) choicePending = choiceUntried = false;
+        // The new one first, so the locations never see a moment without one in use.
+        out.role(s.id, true, epoch);
+        for (Slot o : slots) if (o != s && o.up()) out.role(o.id, false, epoch);
+    }
+
+    long epoch() {
+        return epoch;
+    }
+}

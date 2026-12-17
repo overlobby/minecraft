@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "overlobby",
+  "version": "${version}",
+  "name": "Overlobby",
+  "description": "Friends join your world or server with one address. They install nothing.",
+  "authors": ["Overlobby"],
+  "contact": {
+    "homepage": "https://overlobby.com",
+    "sources": "https://github.com/overlobby/minecraft"
+  },
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.overlobby.mod.fabric.FabricStart"],
+    "voicechat": ["com.overlobby.shared.VoicePlugin"]
+  },
+  "mixins": ["overlobby.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "${fabric_range}",
+    "java": ">=${java}"
+  }
+}

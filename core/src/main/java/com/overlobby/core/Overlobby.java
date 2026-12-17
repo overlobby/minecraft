@@ -1,0 +1,140 @@
+package com.overlobby.core;
+
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.function.Consumer;
+
+/**
+ * What the game side uses. No Minecraft classes here.
+ *
+ * <p>No method blocks: each may be called from the game thread. Listeners are called on a thread of
+ * the core, so the game side moves to its own thread before it touches the game.
+ */
+public interface Overlobby extends AutoCloseable {
+
+    enum Kind { WORLD, SERVER }
+
+    /** @param folder private folder per user of the computer, shared by all game folders */
+    record Setup(Kind kind, Path folder, String modVersion, String minecraftVersion, String loader, Log log) {}
+
+    /** Never given addresses of players, keys, tokens or sign-in links. */
+    interface Log {
+        void info(String message);
+        void warn(String message);
+    }
+
+    static Overlobby create(Setup setup) {
+        return new com.overlobby.core.impl.Core(setup);
+    }
+
+    /** Shares the game on 127.0.0.1:port. Makes a guest address if there is none yet. */
+    void open(int gamePort);
+
+    /** The address stays; players read that the server isn't running. */
+    void closeGame();
+
+    /** Asks for a sign-in link and passes it to the browser opener. A server prints it instead. */
+    void signIn(Consumer<URI> opener);
+
+    /**
+     * Where a player of ours comes from, by what the game sees as their address, from before they
+     * connect until they leave. Only for a server: worlds aren't told, as the game would write it
+     * into its log.
+     */
+    default Optional<InetSocketAddress> player(InetSocketAddress seen) {
+        return Optional.empty();
+    }
+
+    /** Empty site: automatic. */
+    void chooseLocation(String siteOrEmpty);
+
+    /** Simple Voice Chat. */
+    String VOICE = "simple-voice-chat";
+    /** Geyser: players of the Bedrock edition. */
+    String BEDROCK = "minecraft-bedrock";
+    /** What takes the votes of server lists. */
+    String VOTES = "votifier";
+    /** Put online by itself once found. Anything else only by the host, on the website. */
+    List<String> BY_ITSELF = List.of(VOICE, BEDROCK, VOTES);
+
+    /** Where something next to the game listens on this computer. A null address: not over that transport. */
+    record Local(InetSocketAddress tcp, InetSocketAddress udp) {}
+
+    /** What runs next to the game, such as a voice chat or a live map. Null: it is gone. */
+    void beside(String profile, Local where);
+
+    State state();
+
+    /** Called on every change, and once at once. */
+    void onChange(Consumer<State> listener);
+
+    /** Stops everything, within a second. */
+    @Override
+    void close();
+
+    /** Waits until everything has stopped: after that none of the core's classes are used. */
+    void awaitClosed(long atMostMs) throws InterruptedException;
+
+    enum Phase {
+        /** Not shared. */
+        CLOSED,
+        /** Getting an address or connecting. */
+        STARTING,
+        /** Friends can join. */
+        OPEN,
+        /** The guest address ended, or no guest address can be made: sign in. */
+        SIGN_IN,
+        /** See {@link State#problem}. Tries again by itself. */
+        PROBLEM
+    }
+
+    /** Why it does not work, for words of the game side. */
+    enum Problem {
+        NONE, NO_INTERNET, SERVICE_DOWN, MOD_TOO_OLD, FULL, SUSPENDED, OPEN_ELSEWHERE, BAD_CLOCK,
+        /** The account's owner paused the game, or the plan has no room for it. */
+        PAUSED,
+        /** Deleted on the website. {@link Overlobby#open} again makes a new one. */
+        DELETED,
+        /** The account has as many games as it may. */
+        NO_ROOM
+    }
+
+    enum Use { NONE, IN_USE, BACKUP }
+
+    /** @param pingMs empty: not known */
+    record Location(String site, String name, OptionalInt pingMs, Use use) {}
+
+    /**
+     * Something next to the game that is online.
+     *
+     * @param address public name and port, only the name for {@link #BEDROCK}, or a web page
+     * @param working whether it can be reached now, as far as we know
+     */
+    record Extra(String profile, String address, boolean working) {}
+
+    /**
+     * @param address      empty until known
+     * @param guestUntil   Unix seconds, 0 when signed in or unknown
+     * @param account      display name, empty for a guest
+     * @param chosenSite   empty: automatic
+     * @param newerVersion empty: none
+     */
+    record State(
+            Phase phase,
+            Problem problem,
+            String address,
+            long guestUntil,
+            String account,
+            List<Location> locations,
+            String chosenSite,
+            List<Extra> extras,
+            String newerVersion) {
+        public Optional<Extra> extra(String profile) {
+            return extras.stream().filter(e -> e.profile().equals(profile)).findFirst();
+        }
+    }
+}

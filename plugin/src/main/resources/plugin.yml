@@ -1,0 +1,16 @@
+name: Overlobby
+version: "${version}"
+main: com.overlobby.plugin.OverlobbyPlugin
+api-version: "1.18"
+description: Friends join your server over the internet, without opening ports.
+website: https://overlobby.com
+softdepend: [voicechat, Geyser-Spigot, floodgate]
+commands:
+  overlobby:
+    description: Shows the address and changes the settings.
+    usage: /overlobby status, link, location, block, unblock
+    permission: overlobby.admin
+permissions:
+  overlobby.admin:
+    description: Use /overlobby.
+    default: op

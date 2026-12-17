@@ -1,0 +1,142 @@
+package com.overlobby.core.impl;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.overlobby.core.Overlobby;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class StoreTest {
+    @TempDir
+    Path dir;
+
+    private final List<String> warnings = new ArrayList<>();
+
+    private Store store() {
+        return new Store(dir.resolve("home"), new Overlobby.Log() {
+            @Override
+            public void info(String m) {}
+
+            @Override
+            public void warn(String m) {
+                warnings.add(m);
+            }
+        });
+    }
+
+    @Test
+    void theKeyIsMadeOnceAndIsPrivate() throws Exception {
+        ExecutorService x = Executors.newFixedThreadPool(8);
+        List<Callable<byte[]>> all = new ArrayList<>();
+        for (int i = 0; i < 8; i++) all.add(() -> store().identity().publicKey());
+        List<Future<byte[]>> keys = x.invokeAll(all);
+        x.shutdown();
+        for (Future<byte[]> k : keys) assertArrayEquals(keys.get(0).get(), k.get());
+        Path key = dir.resolve("home/identity");
+        if (Files.getFileStore(dir).supportsFileAttributeView("posix")) {
+            assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(key)));
+            assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(dir.resolve("home"))));
+            // Copied by hand to a new computer, or the folder was made by something else.
+            Files.setPosixFilePermissions(key, PosixFilePermissions.fromString("rw-r--r--"));
+            Files.setPosixFilePermissions(dir.resolve("home"), PosixFilePermissions.fromString("rwxr-xr-x"));
+            assertArrayEquals(keys.get(0).get(), store().identity().publicKey());
+            assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(key)));
+            assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(dir.resolve("home"))));
+        }
+        try (var files = Files.list(dir.resolve("home"))) {
+            assertTrue(files.noneMatch(f -> f.toString().endsWith(".tmp")));
+        }
+    }
+
+    @Test
+    void aGameKilledWhileWritingLeavesTheOldFile() throws Exception {
+        byte[] key = store().identity().publicKey();
+        Path half = dir.resolve("home/identity.1234.tmp");
+        Files.writeString(half, "AAAA");
+        assertArrayEquals(key, store().identity().publicKey());
+        assertTrue(Files.exists(half), "another game may be writing it");
+        Files.setLastModifiedTime(half, FileTime.fromMillis(System.currentTimeMillis() - 7_200_000));
+        assertArrayEquals(key, store().identity().publicKey());
+        assertFalse(Files.exists(half));
+    }
+
+    @Test
+    void aGameStartsWhileAnotherWrites() throws Exception {
+        byte[] key = store().identity().publicKey();
+        ExecutorService x = Executors.newSingleThreadExecutor();
+        Future<?> other = x.submit(() -> {
+            for (int i = 0; i < 300; i++) store().remember(Store.Remembered.NOTHING);
+            return null;
+        });
+        x.shutdown();
+        while (!other.isDone()) assertArrayEquals(key, store().identity().publicKey());
+        other.get();
+    }
+
+    @Test
+    void aDamagedKeyIsKeptAside() throws Exception {
+        store().identity();
+        Files.writeString(dir.resolve("home/identity"), "not a key");
+        byte[] key = store().identity().publicKey();
+        assertEquals("not a key", Files.readString(dir.resolve("home/identity.damaged")));
+        assertArrayEquals(key, store().identity().publicKey());
+        assertEquals(1, warnings.size());
+    }
+
+    @Test
+    void closingFreesTheLockAndTakesNoOther() throws Exception {
+        Store first = store();
+        Store.GameLock old = first.lockGame();
+        assertNotNull(old);
+        first.close();
+        assertNull(first.lockGame(), "one that was being taken meanwhile");
+        Store.GameLock l = store().lockGame();
+        assertNotNull(l);
+        old.close();
+        assertNull(store().lockGame(), "closing twice frees nothing of others");
+        l.close();
+    }
+
+    @Test
+    void theLockIsForOne() throws Exception {
+        Store.GameLock l = store().lockGame();
+        assertNotNull(l);
+        assertNull(store().lockGame());
+        assertNull(store().lockGame());
+        l.close();
+        l = store().lockGame();
+        assertNotNull(l);
+        l.close();
+    }
+
+    @Test
+    void whatIsRememberedComesBackAndNonsenseDoesNot() throws Exception {
+        Store.Remembered r = new Store.Remembered("fra", "a.example.net", List.of(List.of(1, 2), List.of(3)));
+        store().remember(r);
+        assertEquals(r, store().remembered());
+        Path f = dir.resolve("home/state.properties");
+        Files.writeString(f, "last=1,x\n");
+        assertEquals(Store.Remembered.NOTHING, store().remembered());
+        Files.writeString(f, "site=\\u12\n");
+        assertEquals(Store.Remembered.NOTHING, store().remembered());
+        Files.write(f, new byte[100_000]);
+        assertEquals(Store.Remembered.NOTHING, store().remembered());
+        Files.writeString(f, "address=evil \\u00a7c\nsite=lon\n");
+        assertEquals(new Store.Remembered("lon", "", List.of()), store().remembered());
+    }
+}

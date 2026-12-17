@@ -1,0 +1,26 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.overlobby.mod.mixin",
+  ${refmap}"plugin": "com.overlobby.mod.mixin.Plugin",
+  "compatibilityLevel": "JAVA_${java}",
+  "mixins": [
+    "BanIpMixin",
+    "CommandsMixin",
+    "ConnectionMixin",
+    "DedicatedServerMixin",
+    "LoginMixin",
+    "ServerMixin",
+    "StatusMixin"
+  ],
+  "client": [
+    "client.IntegratedServerMixin",
+    "client.KeyboardMixin",
+    "client.LanScreenMixin",
+    "client.MinecraftMixin",
+    "client.PauseScreenMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

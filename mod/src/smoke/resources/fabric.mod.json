@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "overlobby_smoke",
+  "version": "1",
+  "name": "Overlobby tests",
+  "environment": "*",
+  "entrypoints": { "main": ["com.overlobby.smoke.FabricSmoke"] },
+  "depends": { "overlobby": "*" }
+}

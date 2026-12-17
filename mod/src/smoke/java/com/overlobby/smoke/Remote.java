@@ -1,0 +1,155 @@
+package com.overlobby.smoke;
+
+import com.overlobby.core.Overlobby.Phase;
+import com.overlobby.core.Overlobby.Problem;
+import com.overlobby.mod.Hooks;
+import com.overlobby.mod.WorldSide;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.PrintStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.Screen;
+//? if >=1.21.9
+import net.minecraft.client.input.KeyEvent;
+
+/** Presses the game's own buttons by their text. One command per connection, one line back. */
+final class Remote {
+    private Remote() {}
+
+    static void listen(int port) {
+        Thread thread = new Thread(() -> {
+            try (ServerSocket server = new ServerSocket(port, 5, InetAddress.getByName("127.0.0.1"))) {
+                while (true) {
+                    try (Socket socket = server.accept()) {
+                        String line = new BufferedReader(
+                                new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8)).readLine();
+                        String answer;
+                        try {
+                            answer = CompletableFuture.supplyAsync(() -> run(line), Minecraft.getInstance())
+                                    .get(60, TimeUnit.SECONDS);
+                        } catch (Exception e) {
+                            answer = "error " + e;
+                        }
+                        new PrintStream(socket.getOutputStream(), true, StandardCharsets.UTF_8).println(answer);
+                    }
+                }
+            } catch (IOException e) {
+                e.printStackTrace();
+            }
+        }, "Smoke remote");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private static Screen screen() {
+        //? if >=26.2 {
+        return Minecraft.getInstance().gui.screen();
+        //?} else {
+        /*return Minecraft.getInstance().screen;
+        *///?}
+    }
+
+    private static void show(Screen screen) {
+        //? if >=26.2 {
+        Minecraft.getInstance().gui.setScreen(screen);
+        //?} else {
+        /*Minecraft.getInstance().setScreen(screen);
+        *///?}
+    }
+
+    private static String run(String line) {
+        Minecraft game = Minecraft.getInstance();
+        String[] words = line.split(" ", 2);
+        String value = words.length > 1 ? words[1] : "";
+        switch (words[0]) {
+            case "screen" -> {
+                return (screen() == null ? "none" : screen().getClass().getSimpleName()) + " | world "
+                        + (game.level != null) + " | " + labels();
+            }
+            case "click" -> {
+                // Ours come last: the game may have a button of the same name.
+                List<AbstractWidget> all = widgets();
+                for (int i = all.size() - 1; i >= 0; i--) {
+                    AbstractWidget widget = all.get(i);
+                    if (widget instanceof AbstractButton button && widget.active
+                            && widget.getMessage().getString().startsWith(value)) {
+                        //? if >=1.21.9 {
+                        button.onPress(new KeyEvent(0, 0, 0/*? if >=26.4 {*/, false/*?}*/));
+                        //?} else {
+                        /*button.onPress();
+                        *///?}
+                        return "ok";
+                    }
+                }
+                return "no button " + value + " in " + labels();
+            }
+            case "pause" -> show(new PauseScreen(true));
+            case "back" -> show(null);
+            case "core" -> {
+                if (value.startsWith("newer")) FakeCore.last.newer(value.substring(6));
+                else if (value.startsWith("problem"))
+                    FakeCore.last.push(Phase.PROBLEM, Problem.valueOf(value.substring(8)));
+                else FakeCore.last.push(Phase.valueOf(value), Problem.NONE);
+            }
+            case "calls" -> {
+                return String.join(" | ", FakeCore.CALLS);
+            }
+            case "hooks" -> {
+                StringBuilder placed = new StringBuilder();
+                for (String hook : List.of("door", "commands", "status", "stop", "loaded", "published", "tick",
+                        "clientTick", "keys", "pause", "lan")) {
+                    placed.append(hook).append('=').append(Hooks.has(hook)).append(' ');
+                }
+                return placed.toString();
+            }
+            case "waiting" -> {
+                WorldSide world = WorldSide.current();
+                return world == null ? "" : world.sharing().door().waiting().toString();
+            }
+            case "players" -> {
+                var server = game.getSingleplayerServer();
+                return server == null ? "no server" : String.join(",", server.getPlayerNames());
+            }
+            case "quit" -> game.stop();
+            default -> {
+                return "unknown";
+            }
+        }
+        return "ok";
+    }
+
+    private static String labels() {
+        List<String> labels = new ArrayList<>();
+        for (AbstractWidget widget : widgets()) {
+            labels.add(widget.getMessage().getString() + (widget.active ? "" : " (off)"));
+        }
+        return String.join(" ; ", labels);
+    }
+
+    private static List<AbstractWidget> widgets() {
+        List<AbstractWidget> found = new ArrayList<>();
+        if (screen() != null) collect(screen(), found, 0);
+        return found;
+    }
+
+    private static void collect(ContainerEventHandler from, List<AbstractWidget> found, int depth) {
+        for (GuiEventListener one : from.children()) {
+            if (one instanceof ContainerEventHandler more && depth < 6) collect(more, found, depth + 1);
+            else if (one instanceof AbstractWidget widget) found.add(widget);
+        }
+    }
+}

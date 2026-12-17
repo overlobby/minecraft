@@ -1,0 +1,66 @@
+{
+  "comment": "Proofs for the API (PROTOCOL.md, section 6), as the API itself makes them: its own tests check this same file. Test-only keys. Keys, secrets, nonces, digests and proofs are base64; proof = HMAC-SHA256(shared_secret, context, u16 length + challenge_id, nonce, facts_sha256).",
+  "context": "overlobby mod api v1",
+  "proofs": [
+    {
+      "name": "a world",
+      "mod_private_key": "YrlV42TsFqzE6FdlOsDR/foblU2DoH6fmdKa7vvpe/Q=",
+      "mod_public_key": "+gdhngcSReKmoUQnlYWnbg7+bkhzRRVGty6ynbBl31Y=",
+      "server_private_key": "5cbnQRNckkfMirMqNOVi86PnP+OqueacwmwlsSKnoRo=",
+      "server_key": "Yzf9IvvQIn/KZQC00qTv/81WVgBengtjbf43XxG9JTg=",
+      "shared_secret": "Orn7/JLluobWoFuzYDUMHujdas78jJ2NjeGoHBhVKRw=",
+      "challenge_id": "AAECAwQFBgcICQoLDA0ODw",
+      "nonce": "eqIMkeVTdXuWqCj7exDgsvqmW0m1zWxl7PDPbOVIZhg=",
+      "kind": "world",
+      "device_name": "gaming-pc",
+      "os": "windows",
+      "mod_version": "1.0.0",
+      "minecraft_version": "1.21.4",
+      "loader": "fabric",
+      "facts_sha256": "KqpFZ/cUqAhvJ8kQZrckx1L9TCYs1UKQ2Dnljpj3BQE=",
+      "proof": "rRgnbDrTxXl2TsyzY6TenI9hSBkdbTYCb7qLji0tdxQ="
+    },
+    {
+      "name": "a server, letters outside ASCII",
+      "mod_private_key": "766JJ78JPhwbL3ObUeM2bjy2H9yAhldEBAXKFJ3db1U=",
+      "mod_public_key": "zrcMuegxqK/Z2Ev3VqwhkqCp3dHU/yWGyZakaqNvXWc=",
+      "server_private_key": "V1h9X0HlQjWmkMV/fZtasZ7LfF8UHRrFy6nl7RpkOUk=",
+      "server_key": "jGAyfKTSpU1JBi7MshTzA5w3vgvfAQ9ttCA47ioDAiw=",
+      "shared_secret": "DaU76kBJq7GSfSII0QLL9qwf/dTF4i3YWAkQh/YkegU=",
+      "challenge_id": "_-_-_-_-_-_-_-_-_-_-_w",
+      "nonce": "akaL7qN1Pf+o392kgnkmeRk1iHYVRoAIfjs6n70Hxng=",
+      "kind": "server",
+      "device_name": "Zoë’s 電腦 🎮",
+      "os": "linux",
+      "mod_version": "1.2.0-beta.1",
+      "minecraft_version": "26.1",
+      "loader": "paper",
+      "facts_sha256": "j4HJBMxdiVQPnZRtbDy2H0Tc7YPLWxksoWfbJGOx5Qk=",
+      "proof": "GgLNi1pSFBHYKvqoaeJYKlzqzkB0cVaa96U7ZiwnpzI="
+    },
+    {
+      "name": "no device name",
+      "mod_private_key": "NPAGdmhae2JeLUXgpzsy9eN8lDxA3CUuQnLjJS74zj4=",
+      "mod_public_key": "zWCoF9GmACM7yzlYEurul+O+nuGz+BqDm8IcLg4+PEY=",
+      "server_private_key": "JFByHCnUPVjUDbKxp26Sa/1qNJyKhJhvSIfVUs6jWfw=",
+      "server_key": "1ygj0eChMeohst24ouEqArMlUCRSOP9mKqDHBBvqjgo=",
+      "shared_secret": "1tj8T5vdEswAO2xD1aoO6ANRQMSVjR3hed1sDVSHuws=",
+      "challenge_id": "EBESExQVFhcYGRobHB0eHw",
+      "nonce": "naYWcADd5ztAOmXEbbhQW9wqct9tsGtwENewR7Mza+k=",
+      "kind": "world",
+      "device_name": "",
+      "os": "macos",
+      "mod_version": "1.0.0",
+      "minecraft_version": "1.21.4",
+      "loader": "neoforge",
+      "facts_sha256": "OTYaL74b0cD6QklrMpPGKdQAcoUP827rg3S26BwkrKc=",
+      "proof": "7y+FEaoh4v9TK+wxyvReEKeHqvWkPl/nPzodw8aTR1g="
+    }
+  ],
+  "refused_public_keys": [
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    "4Ot6fDtBuK4WVuP68Z/EatoJjeucMrH9hmIFFl9JuAA=",
+    "X5yVvKNQjCSx0LFVnIPvWwREXMRYHI6G2CJO3dCfEVc="
+  ]
+}

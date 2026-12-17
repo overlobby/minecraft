@@ -1,0 +1,25 @@
+# Builds every version and runs the tests. It needs no secrets, so it runs on a fork too.
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions: {}
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A pull request could bring its own gradle-wrapper.jar, which would run here.
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      # Gradle downloads the JDKs it needs; this one only starts it.
+      - run: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew build smokeJars --no-daemon
