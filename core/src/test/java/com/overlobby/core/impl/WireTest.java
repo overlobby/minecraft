@@ -3,6 +3,7 @@ package com.overlobby.core.impl;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -185,6 +186,10 @@ class WireTest {
         assertFalse(l.pops().isEmpty());
         assertTrue(l.pops().stream().allMatch(PopList.Pop::usable));
         assertTrue(PopList.TRUSTED.size() <= 2);
+        // Shared worlds are offered only where the list says where they are.
+        assertNotNull(l.worlds());
+        assertEquals("worlds.overlobby.com", l.worlds().gate());
+        assertFalse(l.worlds().storage().isEmpty());
     }
 
     /** A signed body is trusted, but reading it must be total all the same. */
