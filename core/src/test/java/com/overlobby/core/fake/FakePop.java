@@ -81,6 +81,31 @@ public final class FakePop implements AutoCloseable {
     public final AtomicInteger listRequests = new AtomicInteger();
     public final BlockingQueue<byte[]> fromAgent = new LinkedBlockingQueue<>();
     public final BlockingQueue<byte[]> keepalives = new LinkedBlockingQueue<>();
+    /** What HOST is answered with (PROTOCOL 12), and the term the location says it knows. */
+    public volatile int hostResult;
+    /** Results HOST gets first, one each, before {@link #hostResult}: as a location whose config lags (4, 3). */
+    public final java.util.Queue<Integer> hostFirst = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    /** Every HOST's result, in order. */
+    public final List<Integer> hostResults = new CopyOnWriteArrayList<>();
+    /** Before the next HOST's answer, a 0 for the term before it: an answer to an earlier HOST, late. */
+    public volatile boolean staleFirst;
+    /** So many UNHOSTs are lost on the way: nothing changes and nothing is answered. */
+    public final AtomicInteger lostUnhosts = new AtomicInteger();
+    /** "host <result>" and "state <state>" as they came and went, in order. */
+    public final List<String> events = new CopyOnWriteArrayList<>();
+    /** UNHOSTs that arrived, lost or not. */
+    public final AtomicInteger unhosts = new AtomicInteger();
+    /** The highest term this location knows for the world (PROTOCOL 12): what HOSTING says, whatever the result. */
+    public volatile long highestTerm;
+    /** Who hosts a shared world here: the game and the permission of the last HOST, null after UNHOST. */
+    public volatile byte[] hosted;
+    public volatile long hostedGame;
+    /** Signs statements (11.2); the gate has its public half. */
+    public final KeyPair statementKey;
+    /** How {@code GET /v1/worlds/<id>/gone} is answered: null signs one; else the status and JSON. */
+    public volatile String goneAnswer;
+    public volatile long lastSeen;
+    public final AtomicInteger goneRequests = new AtomicInteger();
 
     private final Map<String, Pending> pending = new ConcurrentHashMap<>();
     private final Set<SSLSocket> sockets = ConcurrentHashMap.newKeySet();
@@ -93,6 +118,7 @@ public final class FakePop implements AutoCloseable {
         this.id = id;
         this.name = name;
         this.site = site;
+        statementKey = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
         server = (SSLServerSocket) tls.getServerSocketFactory().createServerSocket();
         server.bind(new InetSocketAddress("127.0.0.1", 0), 512);
         udpAddr = InetAddress.getByAddress(new byte[] {127, 0, 0, (byte) (id + 1)});
@@ -178,6 +204,23 @@ public final class FakePop implements AutoCloseable {
             byte[] l = popList;
             s.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Length: " + l.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
             s.getOutputStream().write(l);
+        }
+        java.util.regex.Matcher gone = java.util.regex.Pattern.compile("GET /v1/worlds/([0-9a-f]{32})/gone\\?term=([0-9]+) .*", java.util.regex.Pattern.DOTALL).matcher(head);
+        if (gone.matches()) {
+            goneRequests.incrementAndGet();
+            String a = goneAnswer;
+            byte[] body;
+            String status;
+            if (a == null) {
+                body = FakeGate.gone(statementKey, id, gone.group(1), Long.parseLong(gone.group(2)), System.currentTimeMillis() / 1000, lastSeen);
+                status = "200 OK\r\nContent-Type: application/octet-stream";
+            } else {
+                String[] p = a.split(" ", 2);
+                body = p[1].getBytes(StandardCharsets.UTF_8);
+                status = p[0] + " No\r\nContent-Type: application/json";
+            }
+            s.getOutputStream().write(("HTTP/1.1 " + status + "\r\nContent-Length: " + body.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            s.getOutputStream().write(body);
         }
         s.close();
     }
@@ -339,8 +382,42 @@ public final class FakePop implements AutoCloseable {
                         role = f.body[0];
                         epoch = ByteBuffer.wrap(f.body).getLong(1);
                     }
-                    case 0x09 -> state = f.body[0];
+                    case 0x09 -> {
+                        state = f.body[0];
+                        events.add("state " + state);
+                    }
                     case 0x0e -> send(0x0d, newSession());
+                    case 0x0f -> {
+                        ByteBuffer h = ByteBuffer.wrap(f.body);
+                        long game = h.getLong();
+                        byte[] permission = new byte[h.getShort() & 0xffff];
+                        h.get(permission);
+                        long term = ByteBuffer.wrap(permission).getLong(17);
+                        if (staleFirst) {
+                            staleFirst = false;
+                            send(0x10, ByteBuffer.allocate(17).putLong(game).putLong(term - 1).put((byte) 0).array());
+                        }
+                        Integer first = hostFirst.poll();
+                        int result = first != null ? first : hostResult;
+                        // As a location: a lower term than it knows is "a newer term hosts it" (1).
+                        if (result == 0 && term < highestTerm) result = 1;
+                        if (result == 0) {
+                            highestTerm = Math.max(highestTerm, term);
+                            hostedGame = game;
+                            hosted = permission;
+                        }
+                        hostResults.add(result);
+                        events.add("host " + result);
+                        send(0x10, ByteBuffer.allocate(17).putLong(game).putLong(highestTerm).put((byte) result).array());
+                    }
+                    case 0x11 -> {
+                        long game = ByteBuffer.wrap(f.body).getLong();
+                        unhosts.incrementAndGet();
+                        if (lostUnhosts.getAndUpdate(n -> Math.max(0, n - 1)) == 0) {
+                            hosted = null;
+                            send(0x10, ByteBuffer.allocate(17).putLong(game).putLong(highestTerm).put((byte) 5).array());
+                        }
+                    }
                     default -> {}
                 }
                 frames.add(f);

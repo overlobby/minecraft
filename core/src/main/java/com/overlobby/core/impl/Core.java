@@ -1,6 +1,8 @@
 package com.overlobby.core.impl;
 
+import com.overlobby.core.JsonReader;
 import com.overlobby.core.Overlobby;
+import com.overlobby.core.Worlds;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
@@ -61,7 +63,7 @@ public final class Core implements Overlobby {
 
     // Known once the files are read.
     private Settings settings;
-    private PopList list;
+    private volatile PopList list;
     private Keys.Pair identity;
     private Http http;
     private Api api;
@@ -116,6 +118,17 @@ public final class Core implements Overlobby {
     /** A location that was chosen before the files were read. */
     private String chosenEarly;
 
+    private final SharedWorlds worlds;
+    /** A shared world this computer hosts: the links carry it whether the game is open or not. */
+    private boolean hostingWorld;
+    private int worldPort;
+    private boolean worldDoor;
+    /** Waiting for the API to say who we are. */
+    private final List<Runnable> afterMe = new ArrayList<>();
+    /** Null until the API said who we are. Read on the worlds' threads. */
+    private volatile Boolean signedIn;
+    private volatile boolean linksUp;
+
     public Core(Setup setup) {
         this.setup = setup;
         log = setup.log();
@@ -127,7 +140,119 @@ public final class Core implements Overlobby {
             throw new UncheckedIOException(e);
         }
         loop.start();
+        worlds = new SharedWorlds(log, work, events, setup.folder().resolve("worlds"), new WorldLinks(), () -> list,
+                () -> signedIn, setup.kind() == Kind.SERVER);
         start();
+    }
+
+    /** For {@link JsonReader#read}: the classes of {@code core.impl} are not seen outside it. */
+    public static Object readJson(String text) throws JsonReader.Malformed {
+        try {
+            return Json.parse(text);
+        } catch (Bytes.Malformed e) {
+            throw new JsonReader.Malformed();
+        }
+    }
+
+    /** For {@link JsonReader#modList}. */
+    public static Worlds.ModList readModList(Object json) {
+        return Mods.read(json);
+    }
+
+    /** What a hosted world needs of the links, done on the network thread. */
+    private final class WorldLinks implements SharedWorlds.Links {
+        @Override
+        public void host(long game, byte[] permission, long term, String address) {
+            byte[] p = permission.clone();
+            loop.execute(() -> {
+                if (closed) return;
+                hostingWorld = true;
+                worlds.turnOnOver();
+                if (letGo != null) letGo.cancel();
+                letGo = null;
+                if (sharing == null) share();
+                sharing.host(game, p, term);
+                advance();
+            });
+        }
+
+        @Override
+        public void door(boolean open, int port) {
+            loop.execute(() -> {
+                if (closed || !hostingWorld) return;
+                worldDoor = open;
+                if (port > 0) worldPort = port;
+                advance();
+            });
+        }
+
+        @Override
+        public void unhost() {
+            unhost(null);
+        }
+
+        @Override
+        public void unhost(Runnable unhosted) {
+            loop.execute(() -> {
+                if (closed) return;
+                if (!hostingWorld) {
+                    if (unhosted != null) events.execute(unhosted);
+                    return;
+                }
+                hostingWorld = false;
+                worldDoor = false;
+                if (sharing != null) sharing.unhost(unhosted == null ? null : () -> events.execute(unhosted));
+                else if (unhosted != null) events.execute(unhosted);
+                // The links stay a while, as at closeGame: what the game sends its players as it moves them on
+                // or closes (MOVING, the transfer, why) goes before their connections end.
+                if (!wantOpen) {
+                    if (letGo != null) letGo.cancel();
+                    letGo = loop.after(LET_GO_AFTER, Core.this::stopSharing);
+                }
+                advance();
+            });
+        }
+
+        @Override
+        public void askAgain() {
+            loop.execute(() -> {
+                if (closed) return;
+                // What runs next to the game is asked for again too: the world had those ports.
+                besideAsked.clear();
+                if (api != null) ask();
+                else onceStarted(Core.this::ask);
+            });
+        }
+
+        @Override
+        public void turnedOn() {
+            loop.execute(() -> mayMakeGuest = false);
+        }
+
+        @Override
+        public void whoAmI(Runnable known) {
+            loop.execute(() -> {
+                if (closed) return;
+                if (me != null) {
+                    events.execute(known);
+                    return;
+                }
+                if (afterMe.size() < 16) afterMe.add(known);
+                if (api != null) ask();
+                else onceStarted(Core.this::ask);
+            });
+        }
+
+        @Override
+        public boolean up() {
+            return linksUp;
+        }
+
+        @Override
+        public List<PopList.Pop> pops() {
+            PopList l = list;
+            return l == null ? List.of() : l.pops();
+        }
     }
 
     private static ThreadPoolExecutor pool(String name, int threads) {
@@ -199,6 +324,7 @@ public final class Core implements Overlobby {
             http = new Http(settings.tls());
             api = new Api(http, settings, identity, new Api.Self(setup.kind() == Kind.SERVER ? "server" : "world",
                     deviceName(setup.kind()), os(), self.modVersion(), self.minecraftVersion(), self.loader()));
+            worlds.started(identity, http, api, settings);
             if (chosenEarly != null) save();
             for (Runnable r : afterStart) r.run();
             afterStart.clear();
@@ -319,6 +445,11 @@ public final class Core implements Overlobby {
     }
 
     @Override
+    public Worlds worlds() {
+        return worlds;
+    }
+
+    @Override
     public void onChange(Consumer<State> listener) {
         loop.execute(() -> {
             listeners.add(listener);
@@ -330,6 +461,7 @@ public final class Core implements Overlobby {
     public void close() {
         if (closed) return;
         closed = true;
+        worlds.close();
         loop.execute(() -> {
             if (http != null) http.close();
             work.shutdownNow();
@@ -349,6 +481,7 @@ public final class Core implements Overlobby {
     public void awaitClosed(long atMostMs) throws InterruptedException {
         long end = System.nanoTime() + atMostMs * 1_000_000;
         loop.join(atMostMs);
+        worlds.awaitClosed(Math.max(0, (end - System.nanoTime()) / 1_000_000));
         for (ThreadPoolExecutor p : List.of(work, slow, events)) {
             p.awaitTermination(Math.max(0, end - System.nanoTime()), TimeUnit.NANOSECONDS);
         }
@@ -394,7 +527,8 @@ public final class Core implements Overlobby {
             }
         }
         if (sharing != null) {
-            sharing.game(gamePort, wantOpen);
+            if (hostingWorld) sharing.game(worldPort, worldDoor);
+            else sharing.game(gamePort, wantOpen);
             sharing.beside(beside);
         }
         publish();
@@ -444,6 +578,11 @@ public final class Core implements Overlobby {
             }
 
             @Override
+            public void hosting(int result, long term, boolean taken) {
+                worlds.hosting(result, term, taken);
+            }
+
+            @Override
             public void replaced() {
                 log.warn("Another computer shares with the same key.");
                 replaced = true;
@@ -466,14 +605,15 @@ public final class Core implements Overlobby {
 
     /** There is no address any more, so nothing to connect for, now or at the next start. */
     private void forgetAddress() {
-        leave();
+        // A shared world's links don't hang on this computer's own game.
+        if (!hostingWorld) leave();
         if (remembered.address().isEmpty()) return;
         remembered = new Store.Remembered(remembered.site(), "", remembered.last());
         save();
     }
 
     private void stopSharing() {
-        if (wantOpen) return;
+        if (wantOpen || hostingWorld) return;
         leave();
         left.forEach(Sharing::end);
         left.clear();
@@ -557,6 +697,13 @@ public final class Core implements Overlobby {
         return e instanceof Api.Refused r ? r.code : e.getClass().getSimpleName();
     }
 
+    /** The shared world that is on at this address: then it is no computer's game. */
+    private Worlds.World sharedWorldAt(String address) {
+        if (address.isEmpty()) return null;
+        Worlds.World w = worlds.worldAt(address);
+        return w != null && w.shared() ? w : null;
+    }
+
     /** Asks who we are, and makes a guest if we are nobody. */
     private void ask() {
         if (asking) {
@@ -589,7 +736,18 @@ public final class Core implements Overlobby {
         apiFailures = 0;
         boolean ended = m.status().equals("ended");
         boolean has = !m.address().isEmpty() && !ended && !m.status().equals("none");
-        if (!has) forgetAddress();
+        // This computer's game is a shared world's now, at the same address.
+        boolean account = !has && m.status().equals("account");
+        Worlds.World taken = account ? sharedWorldAt(remembered.address()) : null;
+        // Turned on here, it is the world open here; turned on elsewhere, the world open here needs a game.
+        // A turn-on not answered yet may be why it is gone: asked again once it is.
+        boolean turning = account && worlds.turningOn();
+        boolean becameWorld = account && (turning || worlds.turnedOnAt(remembered.address()));
+        if (turning) worlds.whenTurnedOn(() -> loop.execute(() -> {
+            if (!closed) ask();
+        }));
+        if (has) worlds.turnOnOver();
+        if (!has && !becameWorld) forgetAddress();
         if (ended) {
             signInNeeded = true;
         } else if (has) {
@@ -603,8 +761,13 @@ public final class Core implements Overlobby {
             if (sharing != null && (before == null || !before.status().equals(m.status()) || !before.address().equals(m.address()))) {
                 sharing.registered();
             }
-        } else if (wantOpen && mayMakeGuest) {
-            // Only for a press of the button: later it would change the address without being asked.
+        } else if (hostingWorld) {
+            // Not a problem: the hosted world is what is online.
+            noGame = Problem.NONE;
+        } else if (wantOpen && !turning && (mayMakeGuest || (taken != null && !becameWorld))) {
+            // Only for a press of the button, or a game a world took from under the world open here:
+            // otherwise it would change the address without being asked. So a computer whose game a
+            // shared world took gets a game again when it next goes online.
             mayMakeGuest = false;
             asking = makingGuest = true;
             away(api::guest, g -> {
@@ -612,6 +775,8 @@ public final class Core implements Overlobby {
                 known(g);
             }, this::apiFailed);
             return;
+        } else if (becameWorld) {
+            noGame = Problem.NONE;
         } else if (wantOpen && m.status().equals("account")) {
             noGame = Problem.DELETED;
         } else if (wantOpen) {
@@ -629,6 +794,8 @@ public final class Core implements Overlobby {
             askSoon();
         }
         advance();
+        for (Runnable r : afterMe) events.execute(r);
+        afterMe.clear();
     }
 
     private void askAt(long ms) {
@@ -664,6 +831,9 @@ public final class Core implements Overlobby {
         }
         // It was not made, so the next try may make it.
         mayMakeGuest |= noGuest;
+        // Those waiting to know who we are learn nothing now: they may ask again.
+        for (Runnable r : afterMe) events.execute(r);
+        afterMe.clear();
         if (apiFailures == 1) log.info("The Overlobby API can't be used now: " + reason(e));
         // Half to one and a half times: everybody's mod tries again after an outage.
         if (wantOpen) askAt((long) (wait * (0.5 + Math.random())));
@@ -707,7 +877,8 @@ public final class Core implements Overlobby {
     /** The location's view of the game changed: the API knows more about it. */
     private void watchGame() {
         Link.Game g = sharing == null ? null : sharing.game();
-        if (me == null) return;
+        // A hosted world is another game than the one the API tells us of.
+        if (me == null || hostingWorld) return;
         if (g == null) {
             if (sharing == null || !sharing.hasNoGame() || askedWhyNoGame) return;
             askedWhyNoGame = true;
@@ -728,6 +899,8 @@ public final class Core implements Overlobby {
     // What there is to show.
 
     private void publish() {
+        linksUp = sharing != null && sharing.up();
+        signedIn = me == null ? null : me.status().equals("account");
         State next = look();
         if (next.equals(state)) return;
         Phase before = state.phase();

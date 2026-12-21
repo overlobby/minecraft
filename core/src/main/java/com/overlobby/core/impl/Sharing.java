@@ -13,7 +13,6 @@ import java.nio.channels.DatagramChannel;
 import java.nio.channels.SelectionKey;
 import java.nio.channels.SocketChannel;
 import java.security.SecureRandom;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -46,7 +45,23 @@ final class Sharing implements Links.Out {
 
         /** Another computer connected with the same key. */
         void replaced();
+
+        /**
+         * A location answered HOST for the hosted world: {@code result} of PROTOCOL 12. {@code taken}: it had
+         * answered 0 to this term's HOST before, so a 4 says the world left its config.
+         */
+        default void hosting(int result, long term, boolean taken) {}
     }
+
+    /** No HOSTING within this of HOST counts as 6, and 6 means: HOST again after this. */
+    static final long HOST_AGAIN = 5_000;
+    /** UNHOST goes at most this often, 5 s apart, until a location answers it. */
+    static final int UNHOST_TRIES = 12;
+
+    /** The shared world this computer hosts, with its permission. */
+    private record Hosted(long game, byte[] permission, long term) {}
+
+    private Hosted hosted;
 
     private final Loop loop;
     private final Executor work;
@@ -114,6 +129,48 @@ final class Sharing implements Links.Out {
         before.forEach((what, local) -> {
             if (local.udp() != null && !local.equals(now.get(what))) relay.moved(what);
         });
+    }
+
+    /** From now on every link hosts this shared world (PROTOCOL 12): HOST at once and on every new link. */
+    void host(long game, byte[] permission, long term) {
+        hosted = new Hosted(game, permission.clone(), term);
+        for (Conn c : conns.values()) c.host();
+    }
+
+    /** No link hosts it any more. */
+    void unhost() {
+        unhost(null);
+    }
+
+    /** What runs once no link waits for a location to answer UNHOST; null none. */
+    private Runnable unhosted;
+
+    /** As {@link #unhost()}; {@code then} runs on the loop once every link's location answered it or gave up. */
+    void unhost(Runnable then) {
+        Hosted h = hosted;
+        hosted = null;
+        if (h != null) for (Conn c : conns.values()) c.unhost(h.game);
+        if (then != null) {
+            Runnable before = unhosted;
+            unhosted = before == null ? then : () -> {
+                before.run();
+                then.run();
+            };
+        }
+        checkUnhosted();
+    }
+
+    private void checkUnhosted() {
+        if (unhosted == null) return;
+        for (Conn c : conns.values()) if (!c.over && c.unhosting != 0) return;
+        Runnable r = unhosted;
+        unhosted = null;
+        r.run();
+    }
+
+    /** The game of the hosted world, 0 for none. */
+    long hostedGame() {
+        return hosted == null ? 0 : hosted.game;
     }
 
     void choose(String site) {
@@ -191,10 +248,12 @@ final class Sharing implements Links.Out {
         return links.linked();
     }
 
-    /** The game as the location in use has it, or null. */
+    /** The game as the location in use has it, or null. While a shared world is hosted, that one's. */
     Link.Game game() {
         Conn c = inUse();
-        return c == null || c.games.isEmpty() ? null : c.games.get(0);
+        if (c == null || c.games.isEmpty()) return null;
+        if (hosted != null) return c.games.stream().filter(g -> g.id() == hosted.game).findFirst().orElse(null);
+        return c.games.get(0);
     }
 
     /** The location in use told us our games, and there are none. */
@@ -316,6 +375,14 @@ final class Sharing implements Links.Out {
         private List<Link.Game> games = List.of();
         private boolean toldGames;
         private long askedSession = Long.MIN_VALUE / 2;
+        /** When HOST went out on this link and no HOSTING came yet; MIN_VALUE: none waiting. */
+        private long hostedAt = Long.MIN_VALUE;
+        /** The term this location answered 0 to; 0 none. */
+        private long took;
+        private Loop.Timer hostTimer;
+        /** The game UNHOST went out for and no HOSTING 5 came yet; 0 none. */
+        private long unhosting;
+        private Loop.Timer unhostTimer;
         private boolean askingSession;
         private boolean over;
         private Loop.Timer resolving;
@@ -340,13 +407,96 @@ final class Sharing implements Links.Out {
             });
         }
 
+        /** HOST on this link, if one is up and a world is hosted; again after 5 s until it is answered. */
+        void host() {
+            Hosted h = hosted;
+            if (h == null || link == null || !link.up() || stale()) return;
+            boolean wasUnhosting = unhosting != 0;
+            unhosting = 0;
+            if (unhostTimer != null) unhostTimer.cancel();
+            link.host(h.game, h.permission);
+            hostedAt = Loop.now();
+            if (hostTimer != null) hostTimer.cancel();
+            hostTimer = loop.after(HOST_AGAIN, () -> {
+                // No answer within 5 s counts as "not ready".
+                if (hostedAt != Long.MIN_VALUE && hosted == h) host();
+            });
+            // No UNHOST waits on this link any more: what waits for every link may run.
+            if (wasUnhosting) checkUnhosted();
+        }
+
+        /**
+         * UNHOST on this link, again every 5 s until the location says it no longer hosts it (HOSTING 5,
+         * or 1) or the connection ends: a dropped UNHOST would leave this link hosting (PROTOCOL 12).
+         */
+        void unhost(long game) {
+            unhost(game, UNHOST_TRIES);
+        }
+
+        private void unhost(long game, int tries) {
+            hostedAt = Long.MIN_VALUE;
+            if (hostTimer != null) hostTimer.cancel();
+            if (link == null || !link.up() || stale()) {
+                // The connection ended: its location hosts nothing on it.
+                if (unhosting == game) {
+                    unhosting = 0;
+                    checkUnhosted();
+                }
+                return;
+            }
+            unhosting = game;
+            link.unhost(game);
+            if (unhostTimer != null) unhostTimer.cancel();
+            // A location answers no UNHOST on a link it no longer takes as the host's: a minute is enough, as
+            // 45 s without a host link count as gone anyway.
+            unhostTimer = loop.after(HOST_AGAIN, () -> {
+                Hosted now = hosted;
+                if (unhosting != game || now != null && now.game == game) return;
+                if (tries > 1) {
+                    unhost(game, tries - 1);
+                } else {
+                    unhosting = 0;
+                    checkUnhosted();
+                }
+            });
+        }
+
+        @Override
+        public void hosting(long game, long term, int result) {
+            if (unhosting != 0 && game == unhosting && (result == 5 || result == 1)) {
+                unhosting = 0;
+                if (unhostTimer != null) unhostTimer.cancel();
+                checkUnhosted();
+            }
+            Hosted h = hosted;
+            if (h == null || game != h.game || stale()) return;
+            // A 0 for an earlier HOST of this game (a claim before this one): no location took this term yet,
+            // and this HOST still waits for its answer.
+            if (result == 0 && term != h.term) return;
+            boolean taken = took == h.term;
+            took = result == 0 ? h.term : 0;
+            hostedAt = Long.MIN_VALUE;
+            if (hostTimer != null) hostTimer.cancel();
+            // Not yet: not ready (6), or the location's config doesn't have this key (3) or world (4) yet,
+            // as when a world was just shared. HOST again in 5 s for as long as this link should host.
+            if (result == 6 || result == 3 || result == 4) {
+                hostTimer = loop.after(HOST_AGAIN, () -> {
+                    if (hosted == h) host();
+                });
+            }
+            listener.hosting(result, term, taken);
+        }
+
         void close() {
             over = true;
+            if (hostTimer != null) hostTimer.cancel();
+            if (unhostTimer != null) unhostTimer.cancel();
             resolving.cancel();
             if (link != null) link.close();
             if (udp != null) udp.close(false);
             games = List.of();
             toldGames = false;
+            checkUnhosted();
         }
 
         /** Ended by us or by the line, so the location may not know it yet. */
@@ -368,6 +518,8 @@ final class Sharing implements Links.Out {
             health.trusted();
             if (!newestVersion.isEmpty()) newest = Text.clean(newestVersion, 32);
             links.up(slot, Loop.now());
+            // Before STATE, so that a host that is loading counts as there.
+            host();
             link.state(open);
             tick();
         }
@@ -444,7 +596,8 @@ final class Sharing implements Links.Out {
             InetSocketAddress to = play ? new InetSocketAddress(Player.LOCALHOST, gamePort) : local == null ? null : local.tcp();
             Set<Player> all = play ? players : visitors;
             byte[] greeting = link.greeting(id);
-            int no = !open || to == null ? Player.WORLD_CLOSED
+            boolean other = hosted != null && play && game != hosted.game;
+            int no = !open || to == null || other ? Player.WORLD_CLOSED
                     : all.size() >= (play ? MAX_PLAYERS : MAX_VISITORS) ? Player.BUSY
                     : greeting == null || games.stream().noneMatch(g -> g.id() == game && g.state() == Link.READY) ? Player.ERROR
                     : 0;

@@ -69,6 +69,11 @@ public interface Overlobby extends AutoCloseable {
 
     State state();
 
+    /** Shared worlds. A core that can't have them says why in {@link Worlds#availability}. */
+    default Worlds worlds() {
+        return Worlds.NONE;
+    }
+
     /** Called on every change, and once at once. */
     void onChange(Consumer<State> listener);
 

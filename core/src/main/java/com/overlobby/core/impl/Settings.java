@@ -24,17 +24,21 @@ import javax.net.ssl.X509TrustManager;
  * Where everything is, and whom to trust. Tests change it with {@code overlobby.test.*} system
  * properties: {@code api} (address), {@code poplist} (file), {@code poplistUrl} (where to ask while
  * no location can be reached), {@code poplistKeys} (base64, with commas), {@code trust} (PEM file of
- * further roots), {@code udpPort}. They count only where the
+ * further roots), {@code udpPort}, {@code modrinth} (in place of both of its hosts). They count only where the
  * file {@link #MARKER} is on the class path. The build fails if a shipped jar holds it, so a released
  * mod can be pointed elsewhere only by someone who can add a jar to the game, and who could then
  * replace this class as well.
  */
-record Settings(URI api, byte[] list, URI listElsewhere, List<byte[]> listKeys, SSLContext tls, int udpPort, boolean test) {
+record Settings(URI api, byte[] list, URI listElsewhere, List<byte[]> listKeys, SSLContext tls, int udpPort, boolean test,
+        URI modrinthApi, String modrinthFiles) {
     private static final String MARKER = "overlobby-test.marker";
     private static final String PREFIX = "overlobby.test.";
     private static final int UDP_PORT = 7844;
     /** Old jars ask it for years: it must stay where it is. */
     private static final String LIST_ELSEWHERE = "https://dl.overlobby.com/poplist.signed";
+    /** Asked only when a person presses the button to match a world's mods (PROTOCOL 13.7). */
+    private static final String MODRINTH = "https://api.modrinth.com";
+    private static final String MODRINTH_FILES = "https://cdn.modrinth.com/";
 
     static Settings load(Overlobby.Log log) throws IOException, GeneralSecurityException {
         String api = property("api");
@@ -43,7 +47,8 @@ record Settings(URI api, byte[] list, URI listElsewhere, List<byte[]> listKeys, 
         String keys = property("poplistKeys");
         String trust = property("trust");
         String udp = property("udpPort");
-        boolean test = api != null || list != null || listUrl != null || keys != null || trust != null || udp != null;
+        String modrinth = property("modrinth");
+        boolean test = api != null || list != null || listUrl != null || keys != null || trust != null || udp != null || modrinth != null;
         if (test) log.warn("Test settings (" + PREFIX + "*) are in use. This is not the real Overlobby.");
         return new Settings(
                 URI.create(api != null ? api : "https://api.overlobby.com/agent/v1/mod"),
@@ -54,7 +59,9 @@ record Settings(URI api, byte[] list, URI listElsewhere, List<byte[]> listKeys, 
                         : PopList.TRUSTED,
                 tls(trust),
                 udp != null ? Integer.parseInt(udp) : UDP_PORT,
-                test);
+                test,
+                URI.create(modrinth != null ? modrinth : MODRINTH),
+                modrinth != null ? modrinth + "/files/" : MODRINTH_FILES);
     }
 
     private static String property(String name) {

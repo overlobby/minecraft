@@ -8,6 +8,7 @@ import com.overlobby.core.Overlobby.Problem;
 import com.overlobby.core.Overlobby.Setup;
 import com.overlobby.core.Overlobby.State;
 import com.overlobby.core.Overlobby.Use;
+import com.overlobby.core.Worlds;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.file.Path;
@@ -43,6 +44,9 @@ public final class Sharing {
     private final Consumer<State> listener;
     private volatile State state = CLOSED;
     private volatile int port;
+    /** A shared world this computer hosts: the core puts it online by itself, but who may join is ours. */
+    private volatile int hostedPort;
+    private volatile Consumer<Overlobby> made = core -> {};
     /** What runs next to the game, by profile. */
     private final Map<String, Local> beside = new ConcurrentHashMap<>();
     private volatile Consumer<String> advice = key -> {};
@@ -91,9 +95,59 @@ public final class Sharing {
         core().closeGame();
     }
 
-    /** Whether the host wants the game online. {@link #state} says whether it is. */
+    /** Whether the host wants the game online, or hosts a shared world. {@link #state} says whether it is. */
     public boolean isShared() {
+        return port != 0 || hostedPort != 0;
+    }
+
+    /** Whether the game is wanted online as any world; a shared world is online as the world it is. */
+    public boolean gameOnline() {
         return port != 0;
+    }
+
+    /** The shared world on this port is hosted here (0: no longer). The door checks who joins it. */
+    public synchronized void hostedWorld(int gamePort) {
+        hostedPort = gamePort;
+        Worlds worlds = worldsIfMade();
+        door.world(gamePort == 0 || worlds == null ? null : WorldAccess.of(worlds));
+        if (gamePort == 0 && port == 0) door.clear();
+    }
+
+    /**
+     * As {@link #hostedWorld}, for the world open here that sharing was turned on for: it keeps the game's
+     * address, so whom this computer's "Ask to join" kept asking still asks.
+     */
+    public synchronized void hostedWorldOpenHere(int gamePort) {
+        hostedWorld(gamePort);
+        door.becameWorld();
+    }
+
+    /**
+     * The hosted world stays open here as any world, at the same address (sharing was turned off): it
+     * keeps out whom the world's lists did, and is online as the game on {@code gamePort} (0: not) before
+     * it is no longer online as the world, so the door is never left unchecked.
+     */
+    public synchronized void worldBecameGame(int gamePort) {
+        Boolean on = door.becameGame();
+        if (on != null) settings.ask(on);
+        if (gamePort > 0 && port == 0) open(gamePort);
+        hostedWorld(0);
+    }
+
+    /** Shared worlds. Makes the core: call it only when the person asked for something of them. */
+    public synchronized Worlds worlds() {
+        return core().worlds();
+    }
+
+    /** Null until the core is made. */
+    public Worlds worldsIfMade() {
+        Overlobby now = core;
+        return now == null ? null : now.worlds();
+    }
+
+    /** Called with the core as soon as it is made, before anything else uses it. */
+    public void whenMade(Consumer<Overlobby> then) {
+        made = then;
     }
 
     public void stop() {
@@ -103,6 +157,8 @@ public final class Sharing {
     /** @param waitMs how long to wait for the last of it, for a plugin whose classes are about to go */
     public synchronized void stop(long waitMs) {
         port = 0;
+        hostedPort = 0;
+        door.world(null);
         door.clear();
         if (nearby != null) nearby.stop();
         if (floodgate != null) floodgate.run();
@@ -173,7 +229,13 @@ public final class Sharing {
         return door;
     }
 
+    /** "Ask to join": the hosted shared world's own, or this computer's. */
     public void ask(boolean on) {
+        WorldAccess world = door.world();
+        if (world != null) {
+            world.ask(on);
+            return;
+        }
         door.ask(on);
         settings.ask(on);
     }
@@ -181,6 +243,7 @@ public final class Sharing {
     private Overlobby core() {
         if (core == null) {
             core = factory.apply(setup);
+            made.accept(core);
             beside.forEach(core::beside);
             core.onChange(next -> {
                 state = next;

@@ -1,10 +1,11 @@
 package com.overlobby.mod.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.overlobby.mod.Hooks;
 import com.overlobby.mod.WorldSide;
 import com.overlobby.shared.Door.Waiting;
 import com.overlobby.shared.Words;
-import com.mojang.blaze3d.platform.InputConstants;
+import java.util.Locale;
 import net.minecraft.client.gui.components.toasts.Toast;
 //? if >=26.1 {
 import net.minecraft.client.gui.Font;
@@ -76,7 +77,7 @@ final class AskToast implements Toast {
     }
 
     private static String keys(String words, int key) {
-        return Words.get(words, key(key).toUpperCase(java.util.Locale.ROOT));
+        return Words.get(words, key(key).toUpperCase(Locale.ROOT));
     }
 
     @Override

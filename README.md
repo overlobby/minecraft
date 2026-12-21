@@ -54,6 +54,36 @@ A server sees each player's real address, Bedrock players included, so bans by a
 - Nobody gets commands by joining a world. You give them to one player at a time.
 - **Block** keeps someone out of all your worlds.
 
+## Shared world
+
+For a world from **Singleplayer**, not a server. With an account and the world online, turn
+**Shared world** on in the Friends screen. We keep a copy of the world, so friends you let host it
+can open it while you're away, and you can rewind it. Its address stays the same, and works whoever
+hosts. Friends already in the world stay in.
+
+Sharing a world is free. How large it may be, how many worlds you share and how long we keep one
+that nobody plays depend on your [plan](https://overlobby.com/pricing).
+
+- **Let a friend host**: click their name in the Friends screen while they play with the mod, and
+  their game asks them. Or send them a link from **Shared world**, **Invite a host**.
+- The world stays in **Singleplayer**. It says who is hosting now: choosing it joins them, or opens
+  it on your computer when nobody is on.
+- A friend you let host finds it in their **Singleplayer** list once their game is signed in: the
+  list has **Sign in** until it is. It downloads the first time they open it.
+- **Ask to join** and **Block** in a shared world are kept with the world, so they hold whoever
+  hosts it. Turning Shared world on or off keeps out whoever was kept out before.
+- **Save and quit** saves the world first. If a friend who can host is still in it, it moves to
+  their game. Players with our mod, or on Minecraft 1.20.5 and newer, go with it; the others are
+  asked to join again.
+- **Rewind** takes the world, or one player, back to an earlier save. "Before a rewind" undoes one.
+- **Turn off**: nobody else can open it, and we delete our copy after 30 days. Your world stays
+  open, and on your computer. The address is your game's again, unless your game has another one
+  by then. Turned on again, the world takes the address your game is online at.
+
+Everyone who can host needs the world's mods, even to join it. When they lack some, the mod says
+which, and can fetch them from Modrinth. Players who can't host join as they would without our mod,
+whatever mods they have.
+
 ## On a server
 
 `/overlobby`, for operators and the console:
@@ -70,8 +100,8 @@ the plugin, `config/overlobby.properties` for the mod on a server.
 
 ## What is sent to us
 
-Nothing until you go online. A world goes online when you turn **Friends online** on; a server
-when it starts. Then:
+Nothing until you go online or sign in. A world goes online when you turn **Friends online** on;
+a server when it starts. Then:
 
 - The public half of a key made on your computer. It is how we know that the address is yours.
 - Your system (such as Windows), and the versions of Minecraft, the loader and this mod.
@@ -80,8 +110,16 @@ when it starts. Then:
   doesn't. With Simple Voice Chat they also reach your computer,
   with the sound. This mod never shows or logs them.
 - Which of the things above run next to your game, so that we give them a port.
+- Signed in: the id of the Minecraft account your game uses, each time it asks for your shared
+  worlds, so that the worlds you can host know you when you're in them.
+- With Shared world on: the world's name and size, its files as the game saves them (the players'
+  files included), and the mods it runs, each with its version and a hash of its file.
 
-Who you let in or blocked stays on your computer.
+Who you let in or blocked stays on your computer. In a shared world it is also kept with the
+world, by account id.
+
+When a world needs mods you lack and you press **Get them**, the hashes of those mods go to
+[Modrinth](https://modrinth.com), and the files come from there. Nothing goes to Modrinth otherwise.
 
 [Privacy](https://overlobby.com/privacy) and [terms](https://overlobby.com/terms).
 
@@ -97,7 +135,18 @@ Who you let in or blocked stays on your computer.
 
 In there: the key (`identity`), your address and the locations used last, the list of our
 locations, who you let in and blocked (`players.txt`), and your settings. Whoever has `identity`
-has your address, so keep it to yourself. Nothing is put anywhere else, and nothing is left running.
+has your address, so keep it to yourself.
+
+Shared worlds add these:
+
+| | Where |
+|---|---|
+| Your shared worlds, and whether you're signed in | `worlds/worlds.json` and `worlds/account` in the folder above |
+| What a world hasn't sent yet, which can be several GB, what it is downloading, who may join, and where it stands | `worlds/<id>/` there: `outbox`, `download`, `access.json`, `world.properties` and the rest |
+| The worlds | Minecraft's `saves` folder, as other worlds. One you can host but never opened has a small folder there that names it. `.overlobby-shared-worlds.properties` says which folder is which world |
+| Mods you fetched for a world with **Get them** | Minecraft's `mods` folder. Another version of the same mod is renamed to end in `.jar.disabled` |
+
+Nothing is left running.
 
 ## Build it
 

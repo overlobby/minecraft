@@ -1,5 +1,7 @@
 package com.overlobby.mod.forge;
 
+import com.overlobby.mod.LoaderMods;
+import com.overlobby.mod.Local;
 import com.overlobby.mod.Mod;
 import net.minecraftforge.fml.IExtensionPoint;
 import net.minecraftforge.fml.ModLoadingContext;
@@ -14,5 +16,7 @@ public final class ForgeStart {
                 () -> new IExtensionPoint.DisplayTest(
                         () -> NetworkConstants.IGNORESERVERONLY, (version, fromServer) -> true));
         Mod.start("forge");
+        Local.loader(() -> LoaderMods.of("net.minecraftforge.fml.ModList"), () -> LoaderMods.version(
+                "net.minecraftforge.versions.forge.ForgeVersion getVersion"));
     }
 }

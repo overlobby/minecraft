@@ -20,10 +20,12 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -61,6 +63,10 @@ public final class FakeApi implements AutoCloseable {
     public volatile byte[] popList = new byte[0];
     public final AtomicInteger listRequests = new AtomicInteger();
     public volatile Map<String, String> lastSession = Map.of();
+    /** The answer to {@code GET /worlds} (PROTOCOL 6.1). */
+    public volatile String worlds = "{\"worlds\":[]}";
+    /** While set, {@code POST /worlds/:id/on} waits for it before it answers. */
+    public volatile CountDownLatch holdOn;
 
     private record Challenge(KeyPair key, byte[] nonce, byte[] modKey) {}
 
@@ -165,7 +171,14 @@ public final class FakeApi implements AutoCloseable {
                 me(x);
             }
             case "POST /link" -> say(x, 200, "{\"url\":\"https://localhost/mod#abc\",\"expires_in\":600}");
-            default -> refuse(x, "404 not_found");
+            case "GET /worlds" -> say(x, 200, worlds);
+            default -> {
+                // Turned on or off: the first world listed, its answer as the list has it.
+                Matcher on = Pattern.compile("\\{\"worlds\":\\[(\\{.*?\\})[,\\]]").matcher(worlds);
+                if (call.matches("POST /worlds/[0-9a-f]{32}/on")) await(holdOn);
+                if (call.matches("POST /worlds/[0-9a-f]{32}/(on|off)") && on.find()) say(x, 200, "{\"world\":" + on.group(1) + "}");
+                else refuse(x, "404 not_found");
+            }
         }
     }
 
@@ -196,6 +209,10 @@ public final class FakeApi implements AutoCloseable {
         Matcher m = Pattern.compile("\"" + name + "\"\\s*:\\s*\"([^\"\\\\]*)\"").matcher(json);
         if (!m.find()) throw new IllegalArgumentException("no " + name);
         return m.group(1);
+    }
+
+    private static void await(CountDownLatch l) throws InterruptedException {
+        if (l != null) l.await(20, TimeUnit.SECONDS);
     }
 
     private void me(HttpExchange x) throws IOException {

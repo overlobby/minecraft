@@ -10,8 +10,6 @@ import net.minecraft.client.gui.screens.Screen;
 
 /** Automatic, or one location by choice. */
 final class LocationPage extends Page {
-    private int page;
-
     LocationPage(WorldSide world, Screen back) {
         super(world, back, Words.get("location.title"));
     }
@@ -34,13 +32,8 @@ final class LocationPage extends Page {
             y += ROW;
             option(left, y, one.site(), Words.clean(one.name(), 40), about(one));
         }
-        if (last > 0) {
-            button(left, y + ROW, WIDTH, (page + 1) + " / " + (last + 1), () -> {
-                page = page == last ? 0 : page + 1;
-                rebuild();
-            });
-        }
-        button(width / 2 - 75, height - 28, 150, Words.get("friends.done"), this::onClose);
+        if (last > 0) pager(left, y + ROW, WIDTH, last);
+        centred(height - 28, Words.get("friends.done"), this::onClose);
     }
 
     private static String about(Location one) {

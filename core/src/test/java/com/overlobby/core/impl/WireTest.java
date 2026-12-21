@@ -216,7 +216,7 @@ class WireTest {
         for (String bad : List.of("", "{", "[1,", "{\"a\"}", "\"", "\"\\x\"", "\"\\u12", "nul", "1 2", "[".repeat(100_000), "{\"a\":1,}", "\"\n\"", "-")) {
             assertThrows(Bytes.Malformed.class, () -> Json.parse(bad), bad);
         }
-        assertEquals("{\"k\":\"a\\\"\\\\\\u000a\u00e9\"}", Json.write(Map.of("k", "a\"\\\n\u00e9")));
+        assertEquals("{\"k\":\"a\\\"\\\\\\u000a\u00e9\"}", Json.encode(Map.of("k", "a\"\\\n\u00e9")));
     }
 
     @Test

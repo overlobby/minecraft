@@ -46,6 +46,9 @@ are ignored. The first frame comes from the PoP.
 | 0x0D | SESSION | PoP | u64 session id, 16 session key, u16 inner MTU, 4 IPv4 address, u16 port: for UDP |
 | 0x0E | NEW_SESSION | mod | empty: asks for SESSION |
 | 0x0C | BYE | both | u8 reason (1 closing, 2 draining, 3 replaced by a newer connection, 4 key removed) |
+| 0x0F | HOST | mod | u64 game, u16 length, permission (11.1): this link hosts that shared world |
+| 0x10 | HOSTING | PoP | u64 game, u64 term, u8 result; the answer to HOST, and sent again whenever the result changes (12) |
+| 0x11 | UNHOST | mod | u64 game: this link no longer hosts it |
 
 AUTH: 32 public key, u8 role (1 in use, 2 backup), u64 epoch, u8 kind (1 world, 2
 server), str8 mod version, str8 game (its profile, `minecraft-java`), str8 version of the
@@ -157,12 +160,14 @@ While no location can be reached for 30 seconds, the same file is asked for at
 and accepted on the same terms. So a mod of any age finds locations that have all moved.
 
 The mod dials nothing but the hosts and addresses of that list, that one URL, the API
-below, and this computer.
+below, and this computer. The gate and storage of shared worlds (8) are hosts of that list.
+Besides these, only when a person presses the button to match a world's mods (13.7):
+`https://api.modrinth.com` and `https://cdn.modrinth.com`.
 
 ## 6. API
 
 `https://api.overlobby.com/agent/v1/mod`, JSON. Errors are
-`{"error":{"code","message"}}`.
+`{"error":{"code","message","details"?}}`; `details` holds a code's fields where it has any.
 
 | Call | Body | Answer |
 |---|---|---|
@@ -185,7 +190,9 @@ below, and this computer.
   (joined at the game's own address, whatever its port) and `votifier`. `page`: `{profile, url}` of
   the live map, or null until the owner turns it on on the website. `paused`: the game is off on the website, or the
   plan has no room for it, so locations don't have it and GAMES is empty. With
-  `account` and no address, the game was deleted: `/guest` makes a new one.
+  `account` and no address, there is no game for this computer: it was deleted, or it became a
+  shared world's (`POST /worlds`). `/guest` makes a new one; the mod asks for it only when it goes
+  online with a world that is not shared.
 - After `/link`, `/me` every 3 seconds until `status` is `account` or the link ends.
   The mod opens the URL only if it is `https` at `overlobby.com` or a name below it.
   The URL is in no log. Only a server shows it, in its console and in a file only its user can read,
@@ -195,3 +202,859 @@ below, and this computer.
 - Codes: `sign_in_required` (403), `unauthenticated` (401: get a new token),
   `rate_limited`, `at_capacity`, `limit_reached`, `account_suspended`, and for `/link`
   `conflict`: signed in already.
+
+### 6.1 Shared worlds
+
+Only with `status` `account`. These make worlds and change who is in them and their
+settings, so they wait while the API is down. Playing, saving, rolling back and handing
+over use only the gate (9), storage and the locations, and go on, also in a game started
+while the API is down. So the mod keeps the answer of `GET /worlds` in a file, for its world
+list, and whether it was last signed in with an account: until the API answers again, that
+is taken as still so.
+
+| Call | Who | Body | Answer |
+|---|---|---|---|
+| `GET /worlds?minecraft=<uuid>` | | | `{worlds: [world]}`: every world this account owns or may host. `minecraft`: the Minecraft account the game is signed in with, kept as this person's (13.6) |
+| `POST /worlds` | | `{name, mods, size}` | `{world}`: sharing is on; the mod then uploads the world (10.3). `size`: bytes the world's files take now. The world's game is this computer's game, with its address: `/me` has no address from then on |
+| `POST /worlds/accept` | | `{code}` | `{world}`: the account becomes a trusted host. `code`: the 43 base64url characters after `#` in an invite link `<website>/worlds/join#<code>`; the mod takes the link or the code |
+| `GET /worlds/{id}/people` | member | | `{members: [{member, name, role, order}], invites: [{id, expires_at}]}`: `invites` is empty but for the owner. Who may join is not here: it is the gate's `GET /access` (13.9), which works while the API is down |
+| `POST /worlds/{id}/invites` | owner | `{}` | `{id, url, expires_in}`: a link that works once, for 7 days |
+| `POST /worlds/{id}/invites/{invite}/cancel` | owner | `{}` | `{}` |
+| `POST /worlds/{id}/remove` | owner; a trusted host for itself | `{member}` | `{world}`; `{world: null}` for a trusted host that left |
+| `POST /worlds/{id}/order` | owner | `{members}` | `{world}`: every trusted host, in the new order |
+| `POST /worlds/{id}/owner` | owner | `{member}` | `{world}`: passes the world to that trusted host; the old owner becomes one |
+| `POST /worlds/{id}/settings` | owner | `{forced_save_s?, discord?}` | `{world}` |
+| `POST /worlds/{id}/mods` | member | `{mods}` | `{world}`: the owner sets the list; a trusted host proposes one, which waits for the owner |
+| `POST /worlds/{id}/mods/{proposal}/accept` | owner | `{}` | `{world}`: the proposal becomes the list. `proposal`: its `id` in the mod list the gate gives (`GET /mods`, 13.7) |
+| `POST /worlds/{id}/mods/{proposal}/refuse` | owner | `{}` | `{world}`: the proposal goes |
+| `POST /worlds/{id}/marks/{seq}/delete` | owner | `{}` | `{}` |
+| `POST /worlds/{id}/off` | owner | `{}` | `{world}`: sharing off; our copy goes after 30 days. The game goes back to the computer it was turned on at if that has no game of its own; otherwise it is kept for the world |
+| `POST /worlds/{id}/on` | owner | `{}` | `{world}`: sharing on again, before `delete_at`, at this computer's game, where its players are; the address kept for it before is retired, unless it is a computer's game again. With no game here: at the address kept for it, or the game that went back to the computer it was turned on at, unless that computer is online at it (`409 conflict`) |
+| `POST /worlds/{id}/delete` | owner | `{}` | `{}`: our copy goes now, and so does the address, unless it went back to a computer's game |
+
+- `world`: `{id, game, address, name, role, owner, order, forced_save_s, discord,
+  mods_hash, size_limit, delete_at, state}`. `id` is the world's 32 hex digits, `game` the
+  id of its game in OPEN and GAMES (decimal string), `address` its game's hostname, `role`
+  `owner` or `trusted`, `owner` a display name, `order` this account's place among those
+  who may host (0 is the owner), `delete_at` Unix seconds or null (13.6), `state` `shared`
+  or `off`.
+- `mods`: the mod list of 13.7 without `hash` and `proposals`; the API computes the hash.
+- The keys of the account's mods are the world's keys (13.6), at most 2 per person.
+  Signing in on another computer adds its key within 10 seconds; with 2 already, the one
+  used longest ago goes, never the one that holds the lock.
+- Changing the mod list or the game version: the API refuses it with `conflict` while
+  someone holds the lock, and writes a `mods` mark first (13.3).
+- Codes besides those above: `not_found` (404), `forbidden` (403: not allowed for this
+  role), `conflict` (409), `invite_used` and `invite_expired` (410), `limit_reached` (403),
+  `too_large` (413), and at `POST /worlds` and `on` `unavailable` (503: shared worlds are not
+  available right now).
+- `limit_reached` has `error.details` `{feature, limit, current}`. `feature` is `max_worlds`
+  for the number of shared worlds the plan allows (at `POST /worlds`, `on`, and at `owner`
+  the new owner's plan), `max_agents` for the number of computers the plan allows,
+  `world_members` for 10 trusted hosts, invited ones included, and
+  `world_proposals` for 4 proposals.
+- `too_large`: the world is larger than the plan allows (at `POST /worlds`, and at `owner`
+  the new owner's plan). The limit in bytes is `size_limit`, next to `error` and in
+  `error.details`.
+
+## 7. Shared worlds
+
+A world opened from a player's game that we keep a copy of, so that it can be rolled back
+and hosted by another member at the same address. One computer hosts it at a time; a lock
+in storage says which (10).
+
+| Part | Does |
+|---|---|
+| The gate (9) | The only way to storage. Checks who asks against the members, changes the lock, writes the index and marks, signs the permission to host, and gives out links that allow one object each. Keeps nothing itself. |
+| Storage | Holds packs, the lock and the other objects of 13. The mod never has a key to it. |
+| Locations | Lead the world's address to the link of the highest term (12), say when a host is gone (11.2), and hold a transferred player for 20 s while a host loads (12.1). |
+| The API | Makes worlds, invites and settings, writes the members, the mod list and the requests into storage, ends old marks and tidies. Never needed to play, save, roll back or hand over. |
+
+- **Member**: the owner or a trusted host, someone who may host. A **player** is anyone
+  who joins; players need nothing installed.
+- **Term**: the lock's number. It goes up by one at every claim of a lock the asker does
+  not hold, and never goes down. The permission to host (11.1) is for one term.
+- **Pack**: what one upload adds (13.1). **Head**: the newest pack the lock points at.
+  **Mark**: a snapshot, a pack that can be rolled back to (13.3).
+- All times in the lock, the index and the marks are the gate's, in Unix seconds. The mod
+  uses its own clock for nothing but the `t` of 9.1, corrected by the `now` of the last
+  answer.
+- `rev`, `term`, `seq` and every count and size in JSON stay below 2^53.
+- `seq16` and `term16` are 16 lowercase hex digits, zero-padded. A pack's name is
+  `<seq16>-<term16>`.
+
+## 8. Where the gate and storage are
+
+In the extension bytes of the signed list (5): in its body, after the serial and the time it
+was issued, a u16 `ext_len` and that many bytes, before the locations (`poplist.rs`). They are
+items of `u8 tag, u16 length, value`, each tag at most once; unknown tags are skipped.
+
+Tag 1, worlds: str8 gate host, str8 storage host (each `host` or `host:port`, 443 if none),
+u8 count (1 or 2), then that many 32-byte X25519 public keys of the gate, the one to use
+first.
+
+- A list without tag 1: no shared worlds, and the mod says so. So does a list whose
+  extension bytes are malformed or repeat a tag; its locations are used as ever.
+- A link (9.2) is used only if it is `https` to the storage host exactly. Otherwise it is
+  refused and not dialled.
+
+## 9. The gate
+
+`https://<gate host>/v1`, JSON in UTF-8, ordinary certificate check. A request body is at
+most 256 KiB, an answer at most 1 MiB, and that of `GET /mods` at most 5 MiB (13.7's 1,024
+mods and 4 proposals of as many, at their longest, come to about 4.2 MB). Bytes in JSON are
+base64 with padding, hashes lowercase hex. Errors are `{"error":{"code","message"},"now"}`, with the fields of 9.3 next
+to `error`.
+Every answer has `now`, the gate's Unix seconds.
+
+### 9.1 Signing a request
+
+```
+S   = X25519(the mod's key, the gate's key from the list)      an all-zero S is refused
+mac = HMAC-SHA256(S, "overlobby world request v1"
+        || u8 length, method                    "GET" or "POST"
+        || u16 length, path                     from "/v1", with the query, as sent
+        || u64 t                                Unix seconds, the gate's time as the mod knows it
+        || SHA-256(body))                       of no bytes for GET
+Authorization: Overlobby key=<base64 public key>, t=<t>, mac=<base64 mac>
+```
+
+- The gate checks the mac under each of its keys (at most 2), before it reads anything
+  from storage.
+- `t` more than 300 seconds from the gate's clock: 401 `bad_time`. The mod takes `now`
+  from that answer, or, when it could not read it, from the answer of a `GET` of the world's state,
+  and tries once more.
+- Then the key must be in the world's members (13.6); a key leaves them when its person is
+  removed.
+- **Replay is harmless**, so the gate keeps no challenges: a read changes nothing; every
+  change names the `rev` of the lock, or the `version` of the object, it was made against,
+  and happens at most once (10.1); a pack's name is written once (9.2), a report only if
+  there is none (13.8). A copied request
+  gives nobody more than the answer, which TLS hides.
+- At most 60 requests a minute per key and 600 per world; over that 429. A world's count
+  is of its members' requests only.
+- The gate logs no address.
+
+### 9.2 Routes
+
+Under `/v1/worlds/{id}`, `{id}` the world's 32 hex digits. "Holder": the request's key
+and `term` are the lock's `holder` and `term`.
+
+| Route | Who | Body | Answer |
+|---|---|---|---|
+| `GET` | member | | the state, below |
+| `POST /claim` | member | `{rev, have, mods_hash, game_version, gone?, accept_loss?, accept_older?}` | `{lock, permission}` |
+| `POST /upload` | holder | `{term, length, sha256}` | `{pack, url, headers, expires_in}` |
+| `POST /point` | holder | `{rev, term, pack, prev, length, sha256, base, continues, size}` | `{lock, requests}` |
+| `POST /synced` | holder | `{rev, term, head}` | `{lock, requests}` |
+| `POST /opened` | holder | `{rev, term}` | `{lock}` |
+| `POST /release` | holder | `{rev, term, finished, to?}` | `{lock}` |
+| `POST /rollback` | holder; any member while nobody holds it | `{rev, term?, mark}` | `{lock}` |
+| `POST /done` | holder | `{term, request, result, reason?}` | `{}` |
+| `GET /access` | member | | access (13.9) |
+| `POST /access` | holder | `{term, version, ask_to_join, removed, blocked}` | `{version}` |
+| `GET /index?from=<seq>` | member | | `{lines, more}` |
+| `GET /marks` | member | | `{marks, summaries}` |
+| `GET /mods` | member | | the mod list (13.7) |
+| `POST /links` | member | `{objects}` | `{links}` |
+
+The state: `{now, world, you, members, settings, limits, mods_hash, game_version, lock,
+summary, requests, permission}`.
+
+- `world`: `{id, game, address, name, state, delete_at}`; `state` `shared`, `off` or
+  `deleted` (13.6).
+- `you`: `{member, role, order}`. `members`: `[{member, name, role, order, minecraft}]`,
+  owner first, then in order, without keys.
+- `settings`: `{forced_save_s}`. `limits`: `{size, ceiling, daily, stored}`, bytes;
+  `stored` is what the world takes in storage now, as counted in 13.6.
+- `lock`: 10. `summary`: `{seq, pack, length, sha256}` of the summary a copy of `whole`
+  starts from (13.4), or null. `requests`: the open requests (13.8). `permission`: base64 (11.1), only when the
+  asker is the holder; else null.
+
+`claim`: `have` is the pack the mod's copy ends at, or null for none. `gone` is a
+statement (11.2), base64. `accept_loss` and `accept_older` are true only after the member
+said so on a screen (10.4).
+
+`upload`: `length` 1 to 268,435,456 (256 MiB). The gate names the pack from the lock,
+`<seq16 of next_seq>-<term16>` (13.1). An object of that name that is already stored with
+`length` bytes (and, when storage reports its SHA-256, that `sha256`) stays. One that
+differs was never pointed at: the gate deletes it, but only if the lock is still the one
+it read, else `conflict` with the lock. Nothing else changes. The link allows
+one `PUT` of exactly `length` bytes whose SHA-256 is `sha256`, and only while no object
+of that name exists, so a name is written once. A `PUT` answered 412 found the object
+stored: the mod goes on to `point`, which checks it. `headers` are what the link signs (the
+length, the checksum and "only if absent") besides `host`; the mod sends them as they are
+and adds no other header that the link signs. At most 8, names `[a-z0-9-]{1,64}`, values at most 256
+printable ASCII characters, or the mod refuses the link. `expires_in` is 600 seconds. Before
+it gives a link, the gate refuses what `point` would refuse for the term, the world's
+state, the mod list, the size (`measured` over `size`: `too_large`), the ceiling (stored
++ `length` over `ceiling`: `ceiling`) and the day's bytes (`day_bytes` + `length` over
+`daily`: `budget`).
+
+`point`: the stored object must have `length` bytes, and when storage reports its
+SHA-256, that must be `sha256`; else `wrong_pack`. `prev` is null for none. `base` true when the save holds the
+whole world (13.1); it must be true when `head` is null, else `wrong_pack`. `continues` true when the save
+goes on in the next pack. `size` is the world's size in bytes after the save this pack
+is part of: the sum of the lengths of the newest entry of every chunk and file.
+
+`links`: `objects` is up to 32 of `pack:<name>` and `summary:<seq16>`. The answer has
+`links: [{object, url, expires_in}]` in the same order, each for `GET`, ranges allowed
+(`Range: bytes=`), 600 seconds; `url` is null for an object that is not stored. A pack
+is checked against the length and SHA-256 of its index line before it is used, a summary
+as 13.4 says.
+
+`index`: the lines (13.2) with `seq` at or after `from`, oldest first, at most 256;
+`more` says that there are others. `marks`: newest first, at most 256 (13.3).
+`summaries`: every summary a copy may start from (13.4), `{seq, length, sha256}`,
+ascending by `seq`, at most 256, as the API last wrote them; `[]` when there are none.
+An older gate gives the bare `seq` of each; the mod takes both.
+
+`rollback`: `mark` is the mark's `seq`; `term` when the asker holds the lock. `done`,
+`access`: 13.8, 13.9. `mods`: `not_found` while the world has no list stored.
+
+### 9.3 Codes
+
+| Code | Status | Meaning, and the fields that come with it |
+|---|---|---|
+| `bad_request` | 400 | not what this section allows |
+| `unauthenticated` | 401 | no or wrong signature |
+| `bad_time` | 401 | `t` is more than 300 s off |
+| `not_member` | 403 | the key is not one of the world's |
+| `not_holder` | 403 | the route needs the lock, at this key and term |
+| `not_found` | 404 | no such world |
+| `no_mark` | 404 | no such mark |
+| `conflict` | 409 | `rev` or `version` isn't the stored one; `{lock}` or `{version}` |
+| `held` | 409 | someone else holds the lock, and there is no good statement; `{lock}` |
+| `bad_statement` | 409 | the statement is wrong, older than 15 s, by a location the gate doesn't know, or for another term |
+| `reserved` | 409 | handed to another member; `{until}` |
+| `stale_copy` | 409 | `have` isn't what 10.2 allows; `{lock}` |
+| `mods_differ` | 409 | mod list or game version isn't the world's; `{mods_hash, game_version}` |
+| `behind` | 409 | the last host's unsaved part is over 5 minutes, or unknown; `{lost_s, saved_at}`, `lost_s` null if unknown |
+| `wrong_pack` | 409 | `pack` or `prev` isn't what the lock expects, `base` is false while `head` is null, or no object of that length and hash is stored; at `synced`, `head` isn't the lock's |
+| `files_deleted` | 410 | our copy's files were deleted (13.5); `{last_host}` |
+| `not_shared` | 410 | sharing is off, or the world is deleted |
+| `too_large` | 413 | the world is over its size limit; `{limit}`, in bytes |
+| `budget` | 429 | the day's uploads or claims are used up; `{retry_in}`, seconds to 00:00 UTC |
+| `rate_limited` | 429 | `{retry_in}` |
+| `ceiling` | 507 | all that is stored for the world is at its ceiling; uploads wait until old marks are gone |
+| `unavailable` | 503 | storage did not answer, or an object in it can't be read: try again after 5 s, doubling to 60 |
+
+`opened`, `release` and `done` go again after `unavailable`, `rate_limited` or no answer,
+after 5 s doubling to 60 (or `retry_in`, if longer): `opened` until the lock has it,
+`release` 6 times in all (2 minutes and a bit, so that a hand-over that did not happen is
+known within the 180 s of 10.5), `done` 10 times. None goes again once the same computer
+has asked for the lock again, answered or not: its own claim keeps the term, so the gate can't
+tell the two apart.
+
+## 10. The lock
+
+One JSON object per world. Only the gate writes it, and the API to roll back while nobody
+holds it and to delete a copy nobody plays (13.5), under the same rules. Readers ignore
+fields they don't know, and a writer keeps them. A world that has none yet has the lock with `rev`, `term`,
+`size`, the counts and the times 0, `opened` false, `finished` true, `lost_s` 0, `next_seq` 1, `recent`
+empty, `day` today, the rest null, and the world's `mods_hash` and `game_version`; its first change is
+written only if storage still has none. A time that never happened is 0.
+
+| Field | |
+|---|---|
+| `v` | 1 |
+| `rev` | +1 at every change |
+| `term` | +1 at every claim of a lock the asker does not hold; never goes down |
+| `holder` | `{member, key}` or null |
+| `since` | when this term began |
+| `opened` | the holder has loaded the world and lets players in |
+| `reserved` | `{member, until}` or null: handed to that member until then |
+| `finished` | the last holder gave the lock up after its last upload |
+| `lost_s` | when the holder last changed: seconds not saved by the one before; 0 when finished, null when unknown |
+| `head` | the newest pack pointed at, or null |
+| `whole` | the newest pack that ends a save, or null. Marks and rollbacks are at `whole` |
+| `next_seq` | seq of the next pack, from 1; never reused |
+| `saved_at` | of the last point |
+| `synced_at` | of the last claim, point, `synced` or rollback |
+| `last_host` | `{member, key, name}`: who pointed or synced last |
+| `mods_hash`, `game_version` | the world's when the holder claimed |
+| `size` | the world's size, as the holder said at the last point |
+| `day`, `day_bytes`, `day_claims` | UTC date `YYYY-MM-DD`, and the bytes pointed at and claims made that day |
+| `pointed` | bytes of all packs ever pointed at; `stored` counts from it |
+| `last_mark_at` | of the newest `hour` mark |
+| `recent` | index lines (13.2) not yet in a segment, all of one segment's seqs, so at most 64 |
+| `deleted` | `{at, head}` or null: our copy's files were deleted, and `head` was the last head |
+
+### 10.1 Compare and swap
+
+The gate reads the lock with its version in storage, checks that the request's `rev` is
+the lock's, and writes the new lock only if storage still has that version. Otherwise
+409 `conflict` with the lock as it is. So two computers never both get it, and a request
+that came twice changes it once.
+
+### 10.2 Changes
+
+Every change also sets `rev` + 1. A claim is checked in this order: membership, `rev`,
+`world.state` `shared`, `mods_hash` and `game_version` equal to the world's (13.6),
+`day_claims` under 48 (not for a claim of one's own, which changes nothing, so the holder
+gets its permission again after the day's 48th claim), `deleted`, `have`, the holder,
+behind (10.4).
+
+| Change | Allowed when | Sets |
+|---|---|---|
+| Claim when free | `holder` null; `reserved` null, past, or for the asker | `holder` the asker, `term` + 1, `since` and `synced_at` now, `opened` false, `reserved` null, `finished` false, `lost_s` as found (10.4), `mods_hash` and `game_version` the world's, `day_claims` + 1; `head` = `whole` unless `have` is `head` (below) |
+| Claim with a statement | `holder` another key; `gone` good for this `term` (11.2) | as above, `head` = `whole` |
+| Claim of one's own | `holder` is the asker's key | nothing; the answer has the permission again |
+| Upload and point | holder; `pack` is the name of `next_seq` and `term`; `prev` is `head`; `base` if `head` is null; the object stored as `point` says (9.2); the larger of `size` and `measured` (13.6) ≤ limit; stored + `length` ≤ ceiling; `day_bytes` + `length` ≤ daily; the lock's `mods_hash` and `game_version` still the world's | `head` the pack, `whole` too unless `continues`, `next_seq` + 1, `saved_at` and `synced_at` now, `size`, `day_bytes`, `pointed`, `last_host`, `deleted` null, the line into `recent` |
+| Synced | holder; `head` is the lock's | `synced_at` now, `last_host` |
+| Opened | holder | `opened` true |
+| Give up | holder | `holder` null, `opened` false, `finished`, `lost_s` 0 if finished, else now − `synced_at`. `head` stays |
+| Hand over | holder; `finished` true; `to` is another member who may host; else `bad_request` | as give up, with `finished` true, `head` = `whole`, `reserved` `{to, now + 60}` |
+| Roll back | holder, or nobody holds it; `world.state` `shared`; `deleted` null, else `files_deleted`; the mark exists | first a `rollback` mark at `whole` unless there is one; then `head` and `whole` the mark's pack, `synced_at` now. A rollback that loses the race (10.1) removes the mark it wrote while `whole` hasn't moved |
+
+- `have`: must be `whole`; both may be null. Or, at a claim when free or of one's own,
+  `head` if the asker is `last_host.member`: a save that was cut off goes on where it
+  stopped (a first upload of a large world takes hours). With `deleted` set it must be `deleted.head` (the last
+  host uploads it again), or the asker is the owner with `accept_older`; otherwise
+  `files_deleted`.
+- A pack pointed at with `continues` doesn't move `whole`. Every other claim that changes
+  the lock moves `head` back to `whole`, so half a save from someone else counts for nothing, and
+  its packs are tidied.
+- `mods_differ` at a point: the owner changed the list while this term held the lock;
+  the holder saves no more and gives up.
+- Point: when `whole` moved and `last_mark_at` is an hour old or more, the gate writes
+  the lock with `last_mark_at` now, then the `hour` mark at the new `whole`. A mark that
+  is lost to a failure only skips that hour.
+- When the new line's segment (13.2) is not that of the lines in `recent`, the gate first
+  writes them as that segment, then the lock with only the new line.
+- An upload counts only once the lock points at it. A pack nothing points at is deleted
+  a day later.
+
+### 10.3 Saving
+
+- After a save that changed something: `upload`, the `PUT`, `point`. A world larger than
+  one pack goes in several, all but the last with `continues`. The first upload of a world,
+  and the first after `deleted`, is one save whose first pack has `base`.
+- After a save that changed nothing: `synced`, if `synced_at` is 60 s old or more.
+- A `point` whose answer was lost counts as done when the lock's `head` is that pack and
+  its line has the pack's length and SHA-256.
+- A copy that is built, not patched from this computer's own (a rollback, one player, a
+  whole built cold), stops at the first pack on its walk whose summary the state or `GET
+  /marks` names, and starts from that summary (13.4).
+- Packs made but not yet pointed at go on after a claim of a new term (10.2, `have` at
+  `head`): each is sent under the new term, with that term in its name and header, and the
+  `prev` of the packs after it changed to match. Their entries stay as they are.
+- While hosting, at least one request a minute (`GET` if nothing else), so that requests
+  (13.8) are seen within a minute.
+- **Behind**: the mod counts from its last good `point` or `synced`, or from when it began
+  to host. Over 5 minutes it
+  says how much isn't saved, until one works again. The gate needs no part of that.
+- A trusted host who plays keeps a copy of its own: it reads the state at most every 60
+  s, or when the host tells it (15), and downloads the new packs. A copy whose newest pack
+  is not the `prev` of the next is built again (13.4), never patched.
+
+### 10.4 Taking over
+
+What the gate enforces:
+
+- **Behind.** At a claim with a statement, lost = the statement's `last_seen` −
+  `synced_at`, at least 0, unknown when `last_seen` is 0. At a claim when free and not `finished`,
+  lost = `lost_s`. Lost over 300 s, or unknown, needs `accept_loss`: otherwise `behind`.
+  The claim writes lost into `lost_s`.
+- **Loading counts as there.** A statement whose `at` is less than 45 s after the lock's
+  `since` is not good: `held`.
+- **Up to date.** `have` as in 10.2.
+- **Reserved.** Only the member named may claim until `until`.
+- **One holder.** 10.1.
+
+What the mod does:
+
+- **Quitting.** "Save and quit" stops the world and makes the last upload; a save already
+  on its way is not that one, and the last starts once it ends. Once that point worked,
+  it hands over to the first other member in the owner's order who was in the world when
+  the button was pressed, or with none gives up with `finished` true. "Quit anyway" is offered after 20 s, and at
+  once while it waits for the next host (10.5).
+  `finished` and `to` are sent only when the last save was pointed at or synced, or
+  changed nothing while `synced_at` is under 60 s old; otherwise the mod gives up with
+  `finished` false.
+- **Gone.** A member in the world whose game lost it reads the state first. If the lock
+  is free, it may claim. If not, it asks a location for a statement (11.2) until it gets
+  one, for up to 180 s; a statement the gate refuses, and `unsure`, send it to another location, up to 4.
+  A location that says the host is there in the first 15 s is asked again; after that
+  the world has moved. Members claim in the owner's order: the one with r members before
+  it in that order who are in the world claims 5 × r seconds after it first saw the lock
+  free or got a statement with its copy up to date. Who is in the world: the Minecraft accounts of 13.6 among the
+  players. A member not in the world who wants to host asks for up to 60 s, then says
+  "Ben was hosting. We can’t tell yet whether they still are."
+- **A frozen game.** The game has not ticked for 30 s, has not answered a save it was
+  asked for in 2 minutes (one forced save at a time, and none counts as ticking while it
+  runs; only the game's answer counts, not the upload after it, which takes as long as it
+  needs), has not opened the world 5 minutes after it was asked, or has not stopped it 2
+  minutes after it began to stop it by its own way (the death screen, the window closed;
+  no tick counts while it stops and saves): the mod sends UNHOST on each link and gives up
+  with `finished` false.
+- **Away.** A mod that had no link for 45 s, counted by the wall clock and by the
+  computer's monotonic clock, whichever says more, lets no player in until `GET` says it
+  still holds the lock at its term. The same after HOSTING 1, 2 or 5 from any location, or
+  4 from one that had answered 0 to this term, and then it sends HOST again (12); one
+  dropped again before any location took it waits 5 s, doubling to 60, before that `GET`. It can't reach the gate: it stays closed. Someone
+  else holds it: the world closes ("Ben is hosting now"), and what wasn't sent stays as a
+  world of its own on this computer.
+- **Coming back.** A `point` of its own whose answer was lost counts first (10.3). If the
+  lock's `whole`, or `head` with this member as `last_host`, is the mod's own newest
+  pack, its holder is null or this key, and its `term` is not above the last this
+  computer claimed, the mod claims and uploads what it has first. Otherwise (somebody
+  else held it since, even one who rolled back to this pack) its unsent part stays as a
+  world of its own. If that upload is refused for now (size, budget, the gate
+  unreachable), the mod opens the world as this computer has it and keeps trying, as a
+  host that is behind (10.3).
+- **On again.** Sharing turned on for the world open in the game: that folder counts as this
+  computer's unsent save, as above. When it would have to be kept as a world of its own or
+  brought up to date, the game has it open, so nothing is claimed and the mod says that
+  somebody played the world since; opened from the list once it is closed, it is kept and
+  the world fetched.
+- **Turned off.** At `not_shared` the holder closes the world (its owner may keep it open as
+  any world) and gives up with `finished` false, so that a world that is off has no holder
+  (13.5).
+- **Deleted.** With `deleted` set, a computer whose copy is at `deleted.head` claims
+  with it and uploads it again, whole, as the world opens. Nothing at the gate can bring
+  another copy there: the owner, if this computer has a copy, is asked whether to go on
+  from it, shown when the game last saved it, and then claims with `accept_older`; anyone
+  else is told "Ben has the latest version. Ask them to open the world once."
+- **Asking.** `accept_loss` only after the member pressed "Continue" on a screen that
+  shows `saved_at`. `lost_s` under 300 s from another member who didn't finish is
+  told, not asked ("Anna's game ended without saving the last minute or so").
+
+### 10.5 Handing over
+
+1. The old host stops the world, makes the last upload, and hands over (`to`).
+2. It tells the new host (15); the new host also sees `reserved` in the state.
+3. The new host, whose copy is at `whole`, claims, sends HOST on its links (12), loads the
+   world, sends STATE open, then `opened`.
+4. The old host keeps its players on a world that stands still, and reads the state every
+   2 s. Once the term is higher and `opened` is true: players with the mod who came by the
+   world's address get MOVING (15), and the others, on 1.20.5 or newer, the game's transfer to the world's address and port
+   25565; the rest are told "The world moved. Join again." Then it closes.
+5. After 180 s without that it does step 4 all the same. If `reserved` has ended and the
+   lock is free with its own `whole`, it may claim again and go on: the world, and the
+   game's own saving, which the last upload had stopped. So it does when its release
+   never reached the gate.
+
+## 11. Signed statements
+
+Ed25519, over a context and the body. On the wire, and in JSON as base64, a statement is
+the body, then the 64-byte signature.
+
+### 11.1 Permission to host
+
+Signed by the gate, given at a claim. Its key is in the locations' config, so a location checks it
+without asking anyone.
+
+```
+context  "overlobby-world-permit-v1\n"
+body     u8 version (1), 16 world id, u64 term, 32 host's X25519 key, u64 game, u64 issued (gate's Unix seconds)
+```
+
+73 bytes of body, 137 in all. It is good for as long as its term is the highest the locations
+know.
+
+### 11.2 The host is gone
+
+Signed by a location, with an Ed25519 key of its own whose public half the gate has.
+
+```
+context  "overlobby-world-gone-v1\n"
+body     u8 version (1), 16 world id, u64 term, u16 pop id, u64 at, u64 last_seen
+```
+
+43 bytes of body, 107 in all. `at` is when it was signed, `last_seen` the last time this
+location knew a link to host the world, here or in a peer's record (both the location's Unix
+seconds), or 0 if it doesn't know. A peer is another location: locations tell each other
+each link's world and term (12). `last_seen` is kept on disk at most every 60 s, so after a
+restart it may be up to 60 s earlier.
+
+`GET https://<https_host>/v1/worlds/<world id>/gone?term=<n>` at any location:
+
+| Answer | When |
+|---|---|
+| `200 application/octet-stream`, the statement | as below |
+| `409 {"error":"newer","term"}` | this location knows a higher term |
+| `409 {"error":"hosted"}` | a link hosts the world at this term or a higher one |
+| `409 {"error":"too_soon","retry_in"}` | a link hosted it less than 45 s ago, or this location started 45 to 90 s ago |
+| `404 {"error":"unknown_world"}` | |
+| `400 {"error":"bad_request"}` | a malformed id or term |
+| `429` | too many requests from one address |
+| `503 {"error":"unsure","retry_in"}` | this location can't tell (it started less than 45 s ago, a peer is down, or it hears no peers): ask another |
+
+The location answers the first that applies, in the order `429`, `bad_request`, `unknown_world`,
+`unsure`, `newer`, `hosted`, `too_soon`. It signs only if all of these hold:
+
+- It has run for 45 s or more; a reload counts as a start.
+- It hears its peers; a location set up to hear none signs nothing. Every peer it heard
+  from in the last 10 minutes is up now, and has told it every link it has since it came
+  up. A peer it has not heard from since it started counts as heard at the start, so a
+  location that starts while another is down signs nothing for 10 minutes. A location
+  silent for more than 10 minutes stops nobody.
+- `term` is at least the highest term it knows for the world. It learns a term only from
+  a permission it checked, here or in a peer's record, never from this request.
+- No link at this location, and none that an up peer reports, hosts the world at that term
+  or a higher one; and none has for 45 s. Until 45 s after its start any link may have, so
+  it signs nothing in its first 90 s.
+
+The same statement is given again for 5 s. The gate takes it if the signature is by the
+key of that location (13.6's keys of locations), the world and term are the lock's, `at` is within 15 s
+of the gate's clock, and `at` is 45 s or more after the lock's `since`. A wrong statement
+can't make two hosts, because the lock decides; it can only end a host early, who keeps
+what it hadn't sent.
+
+## 12. Hosting at the locations
+
+A shared world's game is in the locations' config with the keys of its members' computers
+and the gate's key. Every location has it, or none: the service gives a location no
+shared world until all of them can host one.
+
+- **HOST** says that this link hosts the game, with the permission. It is sent on every
+  control connection the host has, after WELCOME and before the world loads, so a host
+  that is loading counts as there. Then STATE. A link hosts at most one world; a HOST for
+  another game replaces the first once it is answered 0.
+- **HOSTING** results: 0 hosting; 1 a newer term hosts it; 2 bad permission; 3 this key
+  is not one of the game's; 4 not a shared world; 5 not hosting (after UNHOST, or the key
+  left the game); 6 not ready, send HOST again in 5 s (a location that started less than
+  45 s ago and has not yet heard every other location that is up). `term` is the highest
+  term the location knows for the world, 0 for none.
+- What the mod does with each: after 3, 4 or 6 it sends HOST again in 5 s, since a
+  location's config may lag behind the game's. It lets players in, and sends `opened`,
+  only once some location answered 0 for this term; a 0 whose `term` is not this HOST's
+  answers an earlier one and is ignored. 1, 2 and 5 while hosting, and 4 from a link
+  whose location had answered 0 to this term (the world left its config), count as away
+  (10.4): the door closes, and once `GET` says the lock is still its own at its term, the mod
+  sends HOST again, with the permission of that answer, and lets players in after a new
+  0. UNHOST is sent again every 5 s until HOSTING 5 or 1, the connection ends, or it went
+  12 times. A minute after the first 3 or 4 with no 0 since, the mod tells its host that
+  friends can't join yet.
+- A location checks the signature, that the key and game are the link's and the world is the
+  game's, and that the term is at least the highest it knows. It keeps the highest term
+  per world on disk, so a restart can't let an old host back in. Locations tell each other
+  each link's world and term.
+- Players go to the links of the highest term only. A link of a lower term, or one that
+  sent UNHOST, keeps its control connection and the player connections it has, and gets
+  no new ones; it gets HOSTING 1 or 5.
+- While a link hosts a world, STATE is about that world only, and the link's other games
+  count as closed. The world's game is in GAMES only for a link that hosts it. The mod
+  answers OPEN for any game it doesn't have open with OPEN_FAILED 1.
+- Players go to the host from every location, whichever one the host is linked to.
+- Players read "The world is loading" while a link hosts the world and it is not open, and
+  "Nobody is hosting right now" while no link hosts it. For 30 s after a game becomes a
+  shared world's (6.1, turning it on), while the link of the computer whose game it was is
+  up, a new connection to it is not told that nobody hosts: it is held as in 12.1, whatever
+  its handshake, until the first host opens the world.
+- UNHOST, a closed control connection, or a key that leaves the game: the link no
+  longer hosts; so does a world that leaves the config, with HOSTING 4. 45 s later the host counts as gone (11.2).
+- No HOSTING within 5 s of HOST counts as HOSTING 6.
+
+### 12.1 Held connections
+
+A login whose handshake says it was transferred (next state 3, game 1.20.5 and newer), to a
+shared world that a link hosts and that is not open, is held at the location the player came
+to, for at most 20 s, until it is open; then it goes on as any. After 20 s, or while no
+link hosts the world: "The world is loading. Join again in a moment." Anyone can send such
+a connection, so at most as many are held per world as the world may have players, 2 per
+player address, and 1,024 per location; over that the player is told at once.
+
+## 13. Stored formats
+
+SHA-256 everywhere. A world id is 32 lowercase hex digits.
+
+### 13.1 Pack
+
+What one upload adds. Its name is `<seq16>-<term16>`. At most 256 MiB.
+
+```
+header   "OVLP", u8 format (1), u8 flags, 16 world id, u64 seq, u64 term, str8 prev ("" none)
+data     the bytes of the entries, one after another
+trailer  u32 count, then that many entries
+footer   u64 offset of the trailer, u32 count, 32 SHA-256 of the trailer, "OVLE"     48 bytes
+```
+
+`str16` is a u16 length and that many bytes of UTF-8; a leading byte order mark is a
+character of the text, not dropped. The trailer's SHA-256 covers its
+count and its entries.
+
+Flags: bit 0 `base`, the save holds every chunk and file of the world, so nothing before
+it is needed; bit 1 `continues`, the save goes on in the next pack. Both are as in
+`point`. `prev` is the lock's `head` when it was made.
+
+A trailer entry is a u8 kind and its fields:
+
+| Kind | Fields |
+|---|---|
+| 1 chunk | u8 folder (1 `region`, 2 `entities`, 3 `poi`), str16 dimension, i32 region x, i32 region z, u16 index, u8 compression, u32 time, u64 offset, u32 length, 32 SHA-256 |
+| 2 file | str16 path, u64 offset, u32 length, 32 SHA-256 |
+| 3 chunk gone | u8 folder, str16 dimension, i32 region x, i32 region z, u16 index |
+| 4 file gone | str16 path |
+
+- `dimension` is the path of the folder that holds `region`, `entities` and `poi`,
+  relative to the world's folder: "" for the world's own, else as the game named it
+  (`DIM-1`, `dimensions/minecraft/the_end`). Folders are found by their shape (files
+  `r.<x>.<z>.mca`), not by name. `index` is (z mod 32) × 32 + (x mod 32), below 1,024.
+- A chunk's data are its bytes as the game compressed them: from a region file, what
+  follows the compression byte; from a `c.<x>.<z>.mcc` file, all of it.
+  `compression` is the game's byte, with bit 7 set when it came from a `.mcc` file.
+  `time` is the region table's.
+- A chunk entry is at most 1,044,475 bytes (255 sectors of 4,096, less the 5-byte head)
+  from a region file, and 64 MiB from a `.mcc` file; a file is at most 64 MiB. At most
+  262,144 entries, and the trailer at most 32 MiB.
+- `offset` counts from the pack's first byte. Entries lie between the header and the
+  trailer, in the order of the trailer, without gaps.
+- One entry per chunk and per file in a pack. A later pack's entry replaces an earlier one.
+- `level.dat` in a pack never has the host's own player: that player is a player file
+  of its own in the pack, where the game's version keeps them. Nor has the game's spare
+  `level.dat_old`, whose older player is dropped. The new host puts its own
+  player in place when it opens the world.
+- What is left out is in 14.1.
+
+### 13.2 Index
+
+Written by the gate when it points at a pack. A line:
+
+```
+{"seq","term","pack","prev","length","sha256","checked","at","flags","by"}
+```
+
+`sha256` is what storage reported for the stored object, with `checked` true; where
+storage reports none, the one the holder gave, with `checked` false. `prev` is null for
+none. `flags` is `{base, continues}` as in `point`, `by` the member. The newest lines are
+the lock's `recent`; older ones are in segments that never change, each of the lines with
+`seq` from 64 × k + 1 to 64 × (k + 1), and come from `GET /index`. A copy checks every pack
+it downloads against its line.
+
+### 13.3 Marks
+
+```
+{"seq","pack","at","kind"}
+```
+
+`kind`: `hour` (by the gate, at most one an hour), `rollback` (before a rollback), `mods`
+(by the API, before the mod list or game version changes). When the gate set the lock's
+`last_mark_at` but its write of that `hour` mark failed, the API writes it within the
+day, at the first pack of that second that ends a save. The API keeps `hour` marks of
+the last 24 hours, and of the last 7 days the first of each UTC day; `rollback` and `mods`
+marks for 7 days; it deletes the rest. Only the owner deletes one sooner (6.1), and the
+API when the world nears its ceiling, that is when less is left under it than the world
+grew in the last hour times 26 (at least the size limit or 256 MiB, whichever is less,
+at most twice the size limit): then the oldest half, never the newest, at most once in
+26 hours. A pack or summary goes only after two of the API's hourly passes, a day
+apart, found nothing that needs it (13.4).
+
+### 13.4 Summary
+
+The newest entry of every chunk and file at one pack, written by the API, so that a copy is
+built without reading every trailer:
+
+```
+"OVLS", u8 format (1), 16 world id, u64 seq, str8 pack,
+u32 count (at most 65,536), then that many str8 pack names,
+u32 count (at most 4,194,304), then entries of kinds 1 and 2 as in a trailer,
+  each with a u32 index into those names before its offset
+```
+
+Nothing follows the entries; a summary with more bytes is refused. The API writes them,
+at most 4 an hour, at `whole` and at kept marks (13.3). To build a copy at pack P, go
+back along the `prev` links of the index from P to the first of:
+
+- a pack whose `seq` is in `summaries` (9.2): that summary, then the trailers of the
+  packs after it;
+- a pack with `base`: its trailer and those of the packs after it.
+
+Newer entries win. The chain always reaches a `base` pack (10.3).
+
+- The API names a summary in `summaries` only once it and every pack it names are
+  stored. For `head`, `whole` and every mark it keeps, it keeps everything that
+  build reads: the packs on the walk, the summary it stops at and the
+  packs that summary names. A rollback (10.2) moves `whole` to a kept mark, so `whole`
+  can be built at once.
+- The walk stops at the first such pack for any target, the lock's `whole` too: the
+  state's `summary` may be older than one the API kept on the way (after a rollback is
+  undone), and the packs before that one may be gone. A copy patched forward from this
+  computer's own (10.3) needs no summary.
+- The state's `summary`, and each of `summaries` from a gate that gives them, come with
+  a length and a SHA-256, and the summary is checked against them. From an older gate a
+  summary is checked by its content alone, and is at most 1,289,879,623 bytes, the most
+  the format allows. Either way the world, `seq` and `pack` must be the ones of the
+  pointer or index line the walk stopped at, and every entry is checked against its
+  SHA-256 as it is read.
+
+### 13.5 Lock
+
+As in 10. Deleting a copy at its `delete_at` (13.6) first writes the lock with `deleted` set, `head` and
+`whole` null and `recent` empty, conditionally on a lock with no holder, or with a holder
+whose `since` and `synced_at` are both 7 days old or more (a game that ended without giving
+the lock up: a live holder points or syncs at its saves); then deletes everything of 13.1 to
+13.4. `holder` and `last_host` stay. The next point clears `deleted`; its save starts with a `base`
+pack.
+
+### 13.6 Members
+
+Written by the API. The gate reads it with every request.
+
+```
+{
+  "v": 1, "world", "game", "address", "name",
+  "state": "shared" | "off" | "deleted",
+  "owner": "<member>",
+  "members": [{"member", "name", "role": "owner" | "trusted", "order", "keys": [base64], "minecraft": [uuid]}],
+  "limits": {"size", "ceiling", "daily", "measured"},
+  "settings": {"forced_save_s": 0 | 60 | 120 | 300},
+  "mods_hash", "game_version",
+  "delete_at",
+  "at"
+}
+```
+
+- `members` in the owner's order, the owner first (`order` 0); at most 11, so 10 trusted
+  hosts. `keys`: X25519 keys of the person's computers, at most 2. `minecraft`: their
+  Minecraft accounts, as their mods last said, at most 2.
+- `limits.ceiling` is 5 × `size`, `daily` the bytes that may be pointed at in a UTC day,
+  `measured` the world's size at the newest summary. `stored` (9.2) is what the API last
+  counted in storage, plus the lock's `pointed` since that count.
+- `delete_at`: when our copy is deleted unless somebody plays the world before: as many days
+  after the lock's `synced_at` as the owner's plan keeps a world nobody plays, and for a world
+  that is off at most 30 days after it was turned off. Null while the plan keeps it, or while
+  somebody holds the lock, unless that holder's `since` and `synced_at` are 7 days old (13.5).
+- The keys of the locations that sign statements (11.2) are in another object the API writes:
+  `{"v": 1, "pops": [{"id", "key"}]}`.
+
+### 13.7 Mod list
+
+```
+{"v": 1, "game_version", "loader", "loader_version",
+ "mods": [{"id", "name", "version", "sha512"}],
+ "hash",
+ "proposals": [{"id", "member", "game_version", "loader", "loader_version", "mods": [...], "at"}]}
+```
+
+- Only mods that run on the server side; at most 1,024 mods, and 4 proposals.
+- A proposal is a trusted host's list waiting for the owner: `id` is what the owner's
+  `accept` and `refuse` (6.1) name, 1 to 64 of `A-Z a-z 0-9 _ -`; `member` who proposed it;
+  `game_version`, `loader` and `loader_version` the ones it is for; `at` when, in Unix
+  seconds. A member's new proposal replaces their old one under a new `id`.
+- `game_version`, `loader`, `loader_version`, `id` and `version` are 1 to 64 characters
+  of printable ASCII without a space. `name` is for showing, at most 64 characters.
+- `hash` is the SHA-256 of these UTF-8 lines, each ending in `\n`: `minecraft
+  <game_version>`, `loader <loader> <loader_version>`, then for each mod sorted by the
+  bytes of `id`, `mod <id> <version> <sha512>`.
+- **Matching.** After the person presses the button: `POST
+  https://api.modrinth.com/v2/version_files` with `{"hashes": [sha512...], "algorithm":
+  "sha512"}`; for each answer, the file whose `hashes.sha512` is the one asked, from its
+  `url` only if that is `https://cdn.modrinth.com/...`. A file is put in the mods folder
+  only if its SHA-512 is the one in the list, it is at most 256 MiB and no file has its name;
+  this game's other version of that mod is renamed to `.jar.disabled` first. The rest are named, with
+  their versions. Nothing of ours gives out mod files.
+
+### 13.8 Requests from the website
+
+Written by the API, at most 16 open:
+
+```
+{"v": 1, "requests": [{"id", "kind", "by", "at", "mark"?, "player"?, "to"?, "before"?}]}
+```
+
+| Kind | The hosting mod |
+|---|---|
+| `rollback` (`mark`) | as if its host pressed it: players wait as in 10.5, then the world opens as at the mark |
+| `restore_player` (`player`, `mark`) | puts that Minecraft account's items, place, advancements and statistics back from the mark |
+| `hand_over` (`to`) | hands over to that member (10.5) |
+| `let_in` (`player`) | takes the account off the removed and blocked |
+| `repack` (`before`) | uploads again, in its next saves, every chunk and file whose newest entry is in a pack with a lower seq, so that old packs can go. The API asks when the world takes over 3 times its size in storage |
+
+The mod does each once and reports it with `POST /done`: `result` `done`, `refused` (the
+`reason`: `not_in_world`, `no_mark`, `busy`) or `failed`. `hand_over` is `done` only once
+its last upload was pointed at, reported just before the release that names `to`
+(`done` needs the holder), and `failed` when the mod gives up without `to`. `repack` is
+`done` once a save that read the world with its `before` reached the gate; one that only
+sent packs made before is no repack. The gate writes a report only if
+the request is open and has none yet (else it answers `{}` and writes nothing), and leaves every request that has one out of
+`requests`, so the next host never does it again, also while the API is down. With nobody
+holding the lock, the API does a `rollback` (10.2) and a `let_in` (13.9) itself, at once,
+and refuses `restore_player` and `hand_over`; only `repack` waits for a host. A `let_in`
+that finds a holder once it wrote access is asked of that holder as well.
+
+A request that no report closed 15 minutes after `at` ends as `failed`, but `repack`.
+While the lock's holder has held it since before those 15 minutes ended, it waits for that
+holder's report up to an hour after `at`. The API writes its report first (`by` `api`), only if there is none, so a
+host that comes later never does it. When the API rolls back itself, it ends the open
+`rollback` requests the same way.
+
+### 13.9 Access
+
+`{version, ask_to_join, removed: [uuid], blocked: [uuid]}`, each list at most 1,000: who
+may join, kept with the world so it holds whoever hosts. `version` starts at 0. The holder
+writes it after each change with `POST /access`, naming the `version` it read; the gate
+stores it with `version` + 1 if the stored one is still that, else `conflict`. With nobody
+holding the lock, the API writes it by the same rule to let a player in (13.8).
+
+## 14. Files
+
+### 14.1 Left out
+
+These are never put in a pack, and the mod names each in a warning:
+
+1. `session.lock`, at any depth.
+2. A file whose name ends, in any case, in `.sqlite`, `.sqlite-wal`, `.sqlite-shm`,
+   `.sqlite-journal`, `.db`, `.db-wal`, `.db-shm`, `.db-journal`, `.ldb` or `.lock`: databases
+   that change at every save.
+3. A folder named, in any case, `DistantHorizons`, `voxy`, `bluemap`, `dynmap`,
+   `xaero`, `XaeroWorldMap`, `XaeroWaypoints` or `journeymap`, at any depth: caches of map
+   and far-terrain mods.
+4. A file over 64 MiB, and one that changed while it was read.
+
+`region`, `entities` and `poi` folders go as chunks (13.1), never as files.
+
+### 14.2 Names from storage
+
+A path is checked before anything is written, and refused with its whole pack if it breaks
+one rule. The same rules hold for a world downloaded from the website as a zip.
+
+1. 1 to 240 bytes of UTF-8, segments split by `/`, at most 16 segments of at most 120
+   bytes. A `dimension` may also be the empty string.
+2. No empty segment, `.` or `..`; no leading `/`; no `\`, `:`, `*`, `?`, `"`, `<`, `>`, `|`,
+   and no character below 0x20 or 0x7F.
+3. No segment that ends in `.` or a space.
+4. No segment whose part before the first `.`, spaces at its end removed, in lower case
+   (`Locale.ROOT`), is `con`, `prn`, `aux`, `nul`, `com0` to `com9`, `lpt0` to `lpt9`,
+   `conin$` or `conout$`, or `com` or `lpt` with `¹`, `²` or `³`.
+5. No two paths of a world that are equal after Unicode NFC and lower case (`Locale.ROOT`),
+   and no path that is a folder of another path's file. A chunk counts as the path of its
+   region file, `<dimension>/<region|entities|poi>/r.<x>.<z>.mca`. Only what is written
+   counts: a gone entry (kinds 3 and 4) clashes with nothing.
+6. No file path that rules 1 to 3 of 14.1 leave out, and none in a `region`, `entities` or
+   `poi` folder named `r.<x>.<z>.mca` or `c.<x>.<z>.mcc`, folder and name in any case.
+7. Every folder on the way is a real folder inside the world's folder: no link, junction
+   or other reparse point, read without following links. A file is written to a new name
+   in its folder and then moved over the old one.
+8. Sizes are checked before writing: an entry against 13.1, a summary against 13.4, a copy
+   against the world's size limit and the free disk.
+
+`dimension` follows the same rules, and the `region`, `entities` and `poi` folders and the
+names `r.<x>.<z>.mca` and `c.<x>.<z>.mcc` are made from the numbers.
+
+## 15. Between two mods in one world
+
+The custom payload channel `overlobby:world`, from the host's mod to a player's. Each
+message is a u8 type and its body. All are hints: what matters is checked against the gate.
+
+The other way there is one message, empty (no type): a player's mod sends it once it plays
+on a server, to say it has the mod and reads this channel. The host's mod sends MODS, and
+later HEAD, MOVING, YOURS and INVITE, only to players that sent it; a player without it never gets
+a payload it can't read. The host's mod takes it once per connection and ignores anything
+else sent its way.
+
+| Type | Name | Body | Taken |
+|---|---|---|---|
+| 1 | HEAD | str8 pack: a new head, so a copy needn't wait a minute | only from a server reached at the address of one of this member's worlds; at most one read of the gate per 10 s |
+| 2 | MOVING | str8 name of the new host: the world moves; show the waiting screen and join the same address again once its status answers as a world that is open | from any server; it only rejoins the address the player typed. The host sends it to every player whose mod reads the channel and who came by the world's address (over a link, not the local network); any other player gets the game's transfer to the world's address where the game has one, else is told to join again |
+| 3 | YOURS | u64 term the old host gave up: handed to you (10.5) | from the same servers as HEAD; at most once per 10 s, counted apart from HEAD, which comes a moment before it at every hand-over |
+| 4 | MODS | u32 length (at most 262,144), the mod list of 13.7 as JSON, without `hash` and `proposals`: sent when a player with the mod joins. A list longer than that is not sent | from the same servers as HEAD; only to name the mods this member lacks, with their versions, and offer to match them |
+| 5 | INVITE | str8 the owner's name, str8 the world's name, str8 the code of an invite (6.1): the owner would let this player host the world | from any server, at most one question per 10 s. The person is asked, with both names; only if they accept does the mod take the code with `POST /worlds/accept`, after signing in if they must. "Not now", or closing the question, takes nothing, and the mod ignores INVITE from that server until it joins another; an accepted invite that waits for a sign-in is dropped when the player leaves the server |
+
+MODS is checked only for members: the owner and the friends who may host the world, who may
+take it over. A member is a game that is signed in and has the world at the address it joined
+in its own list of worlds (`GET /worlds`, 6.1); what a server says makes nobody a member. Missing
+a mod, a member's mod leaves the world with words that name it. Anyone else plays as the plain
+game lets them, whatever their mods. A member who takes the world over is checked again before
+it hosts, against the world's `mods_hash` at the gate (13.6), not the list a server sent.

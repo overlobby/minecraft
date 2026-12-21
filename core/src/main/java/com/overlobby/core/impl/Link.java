@@ -42,6 +42,9 @@ final class Link implements TlsConn.Listener {
     private static final int BYE = 0x0c;
     private static final int SESSION = 0x0d;
     private static final int NEW_SESSION = 0x0e;
+    private static final int HOST = 0x0f;
+    private static final int HOSTING = 0x10;
+    private static final int UNHOST = 0x11;
 
     private static final int MAX_FRAME = 4096;
     /** Frames that wait to go out. Nothing here is ever this much unless the connection is stuck. */
@@ -97,6 +100,9 @@ final class Link implements TlsConn.Listener {
         void session(Session s);
 
         void rtt(long micros);
+
+        /** The answer to HOST, and every change of it (PROTOCOL 12). */
+        default void hosting(long game, long term, int result) {}
     }
 
     /** The game this mod is for, by its profile. */
@@ -172,6 +178,15 @@ final class Link implements TlsConn.Listener {
 
     void state(boolean open) {
         if (up()) send(STATE, new Bytes.Out().u8(open ? 1 : 0).u8(self.server ? 1 : 0));
+    }
+
+    /** This link hosts that shared world, with the gate's permission (PROTOCOL 12). */
+    void host(long game, byte[] permission) {
+        if (up()) send(HOST, new Bytes.Out().u64(game).u16(permission.length).bytes(permission));
+    }
+
+    void unhost(long game) {
+        if (up()) send(UNHOST, new Bytes.Out().u64(game));
     }
 
     void openFailed(byte[] id, int reason) {
@@ -302,6 +317,7 @@ final class Link implements TlsConn.Listener {
             case GAMES -> listener.games(games(r));
             case OPEN -> listener.open(r.bytes(16), r.u64(), r.str8(), self.server ? player(r) : null);
             case SESSION -> listener.session(new Session(r));
+            case HOSTING -> listener.hosting(r.u64(), r.u64(), r.u8());
             default -> {}
         }
     }

@@ -47,6 +47,10 @@ final class Bytes {
         return in.getInt();
     }
 
+    long u32() throws Malformed {
+        return i32() & 0xffffffffL;
+    }
+
     long u64() throws Malformed {
         need(8);
         return in.getLong();
@@ -73,7 +77,15 @@ final class Bytes {
     }
 
     String str8() throws Malformed {
-        ByteBuffer p = ByteBuffer.wrap(bytes(u8()));
+        return utf8(bytes(u8()));
+    }
+
+    String str16() throws Malformed {
+        return utf8(bytes(u16()));
+    }
+
+    static String utf8(byte[] b) throws Malformed {
+        ByteBuffer p = ByteBuffer.wrap(b);
         try {
             return StandardCharsets.UTF_8.newDecoder().decode(p).toString();
         } catch (CharacterCodingException e) {
@@ -92,6 +104,10 @@ final class Bytes {
 
         Out u16(int v) {
             return u8(v >> 8).u8(v);
+        }
+
+        Out u32(long v) {
+            return u16((int) (v >> 16)).u16((int) v);
         }
 
         Out u64(long v) {

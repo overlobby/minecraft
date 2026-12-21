@@ -1,0 +1,406 @@
+package com.overlobby.core.impl;
+
+import java.io.IOException;
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Properties;
+
+/**
+ * Saving to storage (PROTOCOL 10.3): finds what changed, writes it into packs on this disk, and sends
+ * them with {@code upload}, the PUT and {@code point}. A save that was cut off is sent on from where
+ * it stopped, also after a restart: a first upload of a large world takes hours. Waits; one thread.
+ */
+final class Saver {
+    static final long SYNC_AFTER_S = 60;
+
+    /** A pack made and not yet pointed at. */
+    record Pending(String name, long length, byte[] sha, boolean base, boolean continues) {}
+
+    /**
+     * What a save came to: {@code code} empty when it reached the gate; {@code not_at_head} when this
+     * copy is not what the lock points at, so a save of it would lay a change over the wrong world.
+     * {@code complete} false: something could not be read, and is read at the next save. {@code size}:
+     * the world's size as sent, 0 unknown.
+     */
+    record Result(String code, WorldState.Lock lock, List<WorldState.Request> requests, int changed, List<String> leftOut,
+            Map<?, ?> body, boolean complete, long size) {
+        static Result failed(String code, Map<?, ?> body) {
+            return new Result(code, null, List.of(), 0, List.of(), body, true, 0);
+        }
+    }
+
+    private final Gate gate;
+    private final String world;
+    private final byte[] worldBytes;
+    private final Path dir;
+    private final Path outbox;
+    private Manifest sent;
+    private Manifest staged;
+    private final List<Pending> pending = new ArrayList<>();
+    /** The term the pending packs were made for. */
+    private long pendingTerm;
+
+    Saver(Gate gate, String world, Path dir) throws IOException {
+        this.gate = gate;
+        this.world = world;
+        this.worldBytes = HexFormat.of().parseHex(world);
+        this.dir = dir;
+        this.outbox = dir.resolve("outbox");
+        Files.createDirectories(outbox);
+        sent = Manifest.load(dir.resolve("sent.manifest"));
+        loadPending();
+    }
+
+    Manifest sent() {
+        return sent;
+    }
+
+    /** The newest pack this computer pointed at: its last whole save, or the part of a cut-off one. */
+    String newest() throws IOException {
+        return pending.isEmpty() ? sent.head : firstPrev();
+    }
+
+    /**
+     * A point that landed though its answer was lost, before a restart or a release: the lock names the first
+     * pending pack, with its length and hash, so it counts as sent.
+     */
+    void settle(WorldState.Lock lock) throws IOException {
+        while (lock != null && !pending.isEmpty() && landed(lock, pending.get(0))) pointed();
+    }
+
+    /** Whether packs were made and not all pointed at. */
+    boolean hasPending() {
+        return !pending.isEmpty();
+    }
+
+    /** A copy was brought to a pack by downloading: that is what storage has now. */
+    void downloaded(Manifest m) throws IOException {
+        dropPending();
+        sent = m;
+        sent.save(dir.resolve("sent.manifest"));
+    }
+
+    /** What was not sent is dropped: it stays only in the world kept as a copy. */
+    void dropPending() throws IOException {
+        pending.clear();
+        staged = null;
+        Copier.deleteAll(outbox);
+        Files.createDirectories(outbox);
+        Files.deleteIfExists(dir.resolve("staged.manifest"));
+        Files.deleteIfExists(dir.resolve("pending.properties"));
+    }
+
+    /**
+     * One save: first what is pending from before, then what changed since.
+     *
+     * @param scan   finds what changed and writes it with the sink; called only when nothing is pending
+     * @param lock   the lock as last seen, held by this computer
+     * @param repack {@code before} of a repack request, 0 none
+     */
+    Result save(WorldState.Lock lock, long term, Scan scan, long repack) throws IOException {
+        return save(lock, term, scan, repack, (done, total) -> {});
+    }
+
+    /** What a save has sent: bytes of its packs that were pointed at, of all it has to send. */
+    interface Sent {
+        void sent(long done, long total);
+    }
+
+    /** As {@link #save(WorldState.Lock, long, Scan, long)}, telling {@code told} as each pack is pointed at. */
+    Result save(WorldState.Lock lock, long term, Scan scan, long repack, Sent told) throws IOException {
+        WorldState.Lock at = lock;
+        List<WorldState.Request> requests = List.of();
+        int changed = 0;
+        List<String> leftOut = List.of();
+        boolean complete = true;
+        settle(at);
+        String head = at.head() == null ? "" : at.head();
+        if (!pending.isEmpty()) {
+            // Our own cut-off save goes on only where the lock still is, and as its next pack: after a
+            // rollback the gate names another pack, and the pending one would block every save.
+            if (!firstPrev().equals(head) || Fields.seqOf(pending.get(0).name) != at.nextSeq()) {
+                dropPending();
+            } else if (pendingTerm != term) {
+                retag(term);
+            }
+        }
+        if (pending.isEmpty()) {
+            boolean base = at.head() == null;
+            // A delta counts only over the pack it was made from.
+            if (!base && !sent.head.equals(head)) return new Result("not_at_head", at, List.of(), 0, List.of(), Map.of(), true, 0);
+            Manifest from = base ? new Manifest() : sent;
+            Packer packer = new Packer(at.nextSeq(), term, at.head() == null ? "" : at.head(), base);
+            Scanner.Result r;
+            try {
+                r = scan.run(from, repack, packer);
+                packer.finish();
+            } catch (IOException | RuntimeException e) {
+                packer.abandon();
+                throw e;
+            }
+            changed = r.changed();
+            leftOut = r.leftOut();
+            complete = r.complete();
+            if (packer.made.isEmpty()) {
+                // Nothing changed: the manifest still learns where things are on this disk.
+                r.next().head = sent.head;
+                sent = r.next();
+                sent.save(dir.resolve("sent.manifest"));
+                if (at.syncedAt() >= 0 && gate.now() - at.syncedAt() < SYNC_AFTER_S) return new Result("", at, List.of(), 0, leftOut, Map.of(), complete, sent.size());
+                try {
+                    Map<?, ?> a = gate.post(world, "/synced", body("rev", at.rev(), "term", term, "head", at.head()));
+                    return new Result("", WorldState.Lock.read(Fields.map(a, "lock")), WorldState.Request.all(a), 0, leftOut, a, complete, sent.size());
+                } catch (Gate.Refused e) {
+                    return new Result(e.code, null, List.of(), 0, leftOut, e.body, complete, 0);
+                }
+            }
+            staged = r.next();
+            staged.head = packer.made.get(packer.made.size() - 1).name;
+            staged.save(dir.resolve("staged.manifest"));
+            pending.addAll(packer.made);
+            pendingTerm = term;
+            savePending();
+        }
+        long size = staged.size();
+        int again = 0;
+        long total = 0;
+        for (Pending p : pending) total += p.length;
+        long done = 0;
+        told.sent(0, total);
+        while (!pending.isEmpty()) {
+            Pending p = pending.get(0);
+            Path file = outbox.resolve(p.name + ".pack");
+            try {
+                Map<?, ?> u = gate.post(world, "/upload", body("term", term, "length", p.length, "sha256", HexFormat.of().formatHex(p.sha)));
+                if (!p.name.equals(Fields.text(u, "pack", 33))) {
+                    // The lock moved on: by our own point whose answer was lost, or by a rollback or
+                    // another host, and then this pack can never be pointed at.
+                    WorldState.Lock now = WorldState.Lock.read(Fields.map(gate.get(world, ""), "lock"));
+                    if (now != null && landed(now, p)) {
+                        at = now;
+                        pointed();
+                        continue;
+                    }
+                    dropPending();
+                    return new Result("wrong_pack", at, requests, changed, leftOut, Map.of(), complete, 0);
+                }
+                try {
+                    gate.put(gate.link(u, true), file, p.length);
+                } catch (Gate.Refused e) {
+                    // 412: an object of that name is stored already, of this length (the gate checked):
+                    // an earlier try of ours whose answer was lost. Point decides whether it is ours.
+                    if (e.status != 412) throw e;
+                }
+                Map<?, ?> a = gate.post(world, "/point", body("rev", at.rev(), "term", term, "pack", p.name, "prev", at.head(),
+                        "length", p.length, "sha256", HexFormat.of().formatHex(p.sha), "base", p.base, "continues", p.continues, "size", size));
+                WorldState.Lock l = WorldState.Lock.read(Fields.map(a, "lock"));
+                if (l == null) throw new IOException("the gate's answer makes no sense");
+                at = l;
+                requests = WorldState.Request.all(a);
+            } catch (Gate.Refused e) {
+                WorldState.Lock now = WorldState.Lock.read(Fields.map(e.body, "lock"));
+                if ((e.code.equals("conflict") || e.code.equals("wrong_pack")) && now != null) {
+                    if (landed(now, p)) {
+                        // Pointed already, by a try whose answer was lost.
+                        at = now;
+                        pointed();
+                        continue;
+                    }
+                    if (e.code.equals("conflict") && again++ < 2 && ours(now, term) && Objects.equals(now.head(), at.head())) {
+                        // Only the rev moved (an /opened or /synced crossed it): the same pack, at the gate's rev.
+                        at = now;
+                        continue;
+                    }
+                }
+                // Only a pack the gate can never take is dropped. One refused as not_holder (the lock was given up,
+                // "Quit anyway") goes on after the next claim, or is dropped at the top of save() if it no
+                // longer fits the lock; a first upload of hours never starts from zero again.
+                if (e.code.equals("wrong_pack")) dropPending();
+                return new Result(e.code, at, requests, changed, leftOut, e.body, complete, 0);
+            }
+            done += p.length;
+            pointed();
+            told.sent(done, total);
+        }
+        return new Result("", at, requests, changed, leftOut, Map.of(), complete, sent.size());
+    }
+
+    /**
+     * The lock's head is this pending pack, as its index line says: the same name, length and hash. A name
+     * alone could be another save's that was made from an older lock.
+     */
+    private static boolean landed(WorldState.Lock l, Pending p) {
+        if (!p.name.equals(l.head())) return false;
+        for (WorldState.Line line : l.recent()) {
+            if (line.pack().equals(p.name)) return line.length() == p.length && MessageDigest.isEqual(line.sha(), p.sha);
+        }
+        return false;
+    }
+
+    /** The lock is this computer's at this term. */
+    private boolean ours(WorldState.Lock l, long term) {
+        return l.heldBy(gate.publicKey()) && l.term() == term;
+    }
+
+    /** The first pending pack is pointed at: it leaves the outbox, and the last one makes the staged manifest the sent one. */
+    private void pointed() throws IOException {
+        Pending p = pending.remove(0);
+        Files.deleteIfExists(outbox.resolve(p.name + ".pack"));
+        if (pending.isEmpty() && staged != null) {
+            sent = staged;
+            staged = null;
+            sent.save(dir.resolve("sent.manifest"));
+            Files.deleteIfExists(dir.resolve("staged.manifest"));
+        }
+        savePending();
+    }
+
+    private String firstPrev() throws IOException {
+        return Pack.prev(outbox.resolve(pending.get(0).name + ".pack"));
+    }
+
+    /** A claim gave a new term: the pending packs get it, and their new names. */
+    private void retag(long term) throws IOException {
+        String prev = null;
+        List<Pending> renamed = new ArrayList<>();
+        for (Pending p : pending) {
+            String name = Fields.packName(Fields.seqOf(p.name), term);
+            Path from = outbox.resolve(p.name + ".pack");
+            if (prev != null) Pack.retag(from, term, prev);
+            else Pack.retag(from, term, firstPrev());
+            Files.move(from, outbox.resolve(name + ".pack"), StandardCopyOption.REPLACE_EXISTING);
+            renamed.add(new Pending(name, p.length, Gate.sha256(outbox.resolve(name + ".pack")), p.base, p.continues));
+            prev = name;
+        }
+        pending.clear();
+        pending.addAll(renamed);
+        pendingTerm = term;
+        if (staged != null) {
+            staged.head = prev;
+            // Entries keep their seqs; only names changed.
+            staged.save(dir.resolve("staged.manifest"));
+        }
+        savePending();
+    }
+
+    static Map<String, Object> body(Object... kv) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (int i = 0; i < kv.length; i += 2) m.put((String) kv[i], kv[i + 1]);
+        return m;
+    }
+
+    interface Scan {
+        Scanner.Result run(Manifest from, long repack, Scanner.Sink sink) throws IOException;
+    }
+
+    /** The packs of one save: a new one each time the last is full, all but the last with {@code continues}. */
+    private final class Packer implements Scanner.Sink {
+        private final List<Pending> made = new ArrayList<>();
+        private Pack.Writer w;
+        private long seq;
+        private final long term;
+        private String prev;
+        private boolean base;
+        private String name;
+
+        Packer(long seq, long term, String prev, boolean base) {
+            this.seq = seq;
+            this.term = term;
+            this.prev = prev;
+            this.base = base;
+        }
+
+        @Override
+        public long put(Pack.Entry e, byte[] data) throws IOException {
+            if (w != null && !w.fits(e)) close(true);
+            if (w == null) {
+                name = Fields.packName(seq, term);
+                w = new Pack.Writer(outbox.resolve(name + ".pack"), worldBytes, seq, term, prev, base);
+            }
+            w.add(e, data);
+            return seq;
+        }
+
+        private void close(boolean continues) throws IOException {
+            long length = w.finish(continues);
+            w.close();
+            w = null;
+            Path f = outbox.resolve(name + ".pack");
+            made.add(new Pending(name, length, Gate.sha256(f), base, continues));
+            prev = name;
+            base = false;
+            seq++;
+        }
+
+        void finish() throws IOException {
+            if (w != null) close(false);
+        }
+
+        void abandon() {
+            try {
+                if (w != null) w.close();
+            } catch (IOException e) {
+                // Deleted below.
+            }
+            for (Pending p : made) outbox.resolve(p.name + ".pack").toFile().delete();
+            if (name != null) outbox.resolve(name + ".pack").toFile().delete();
+        }
+    }
+
+    private void savePending() throws IOException {
+        Path f = dir.resolve("pending.properties");
+        if (pending.isEmpty()) {
+            Files.deleteIfExists(f);
+            return;
+        }
+        Properties p = new Properties();
+        p.setProperty("term", String.valueOf(pendingTerm));
+        p.setProperty("count", String.valueOf(pending.size()));
+        for (int i = 0; i < pending.size(); i++) {
+            Pending x = pending.get(i);
+            p.setProperty(i + ".name", x.name);
+            p.setProperty(i + ".length", String.valueOf(x.length));
+            p.setProperty(i + ".sha", HexFormat.of().formatHex(x.sha));
+            p.setProperty(i + ".base", String.valueOf(x.base));
+            p.setProperty(i + ".continues", String.valueOf(x.continues));
+        }
+        StringWriter w = new StringWriter();
+        p.store(w, null);
+        Path side = dir.resolve("pending.properties.tmp");
+        Files.writeString(side, w.toString());
+        Files.move(side, f, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private void loadPending() {
+        try {
+            Path f = dir.resolve("pending.properties");
+            if (!Files.exists(f)) return;
+            Properties p = new Properties();
+            p.load(new StringReader(Files.readString(f, StandardCharsets.UTF_8)));
+            pendingTerm = Long.parseLong(p.getProperty("term"));
+            int n = Integer.parseInt(p.getProperty("count"));
+            for (int i = 0; i < n && i < 100_000; i++) {
+                String name = p.getProperty(i + ".name");
+                if (!Fields.isPack(name) || !Files.exists(outbox.resolve(name + ".pack"))) throw new IOException("pending");
+                pending.add(new Pending(name, Long.parseLong(p.getProperty(i + ".length")), HexFormat.of().parseHex(p.getProperty(i + ".sha")),
+                        Boolean.parseBoolean(p.getProperty(i + ".base")), Boolean.parseBoolean(p.getProperty(i + ".continues"))));
+            }
+            staged = Manifest.load(dir.resolve("staged.manifest"));
+            if (!pending.isEmpty() && !pending.get(pending.size() - 1).name.equals(staged.head)) throw new IOException("staged");
+        } catch (IOException | RuntimeException e) {
+            pending.clear();
+            staged = null;
+        }
+    }
+}

@@ -9,3 +9,4 @@ out/
 .DS_Store
 # The folder ./gradlew :core:cli keeps its key in.
 overlobby-cli/
+__pycache__/

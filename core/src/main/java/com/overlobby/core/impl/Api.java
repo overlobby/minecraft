@@ -19,10 +19,17 @@ final class Api {
     /** The API said no. The code is one of its own, or {@code http_<status>}. */
     static final class Refused extends IOException {
         final String code;
+        /** The whole answer, for fields such as {@code size_limit}. */
+        final Map<?, ?> body;
 
         Refused(String code) {
+            this(code, Map.of());
+        }
+
+        Refused(String code, Map<?, ?> body) {
             super("the API answered " + code);
             this.code = code;
+            this.body = body;
         }
     }
 
@@ -69,20 +76,20 @@ final class Api {
     }
 
     Me me() throws IOException {
-        return me(call("/me", null));
+        return me(call("GET", "/me", null, MAX_ANSWER));
     }
 
     Me guest() throws IOException {
-        return me(call("/guest", Map.of()));
+        return me(call("POST", "/guest", Map.of(), MAX_ANSWER));
     }
 
     /** Puts these online, as far as they aren't. */
     Me extras(List<String> profiles) throws IOException {
-        return me(call("/extras", Map.of("profiles", profiles)));
+        return me(call("POST", "/extras", Map.of("profiles", profiles), MAX_ANSWER));
     }
 
     SignIn link() throws IOException {
-        Map<?, ?> a = call("/link", Map.of());
+        Map<?, ?> a = call("POST", "/link", Map.of(), MAX_ANSWER);
         try {
             URI url = URI.create(text(a, "url", 2048));
             String host = url.getHost() == null ? "" : url.getHost();
@@ -94,6 +101,20 @@ final class Api {
             // Its message holds the link.
         }
         throw new IOException("the sign-in link makes no sense");
+    }
+
+    // Shared worlds (PROTOCOL 6.1). Answers are checked by the caller, field by field.
+
+    private static final int MAX_WORLDS_ANSWER = 1 << 20;
+
+    /** {@code GET /worlds}; {@code minecraft}: the account the game is signed in with, or empty. */
+    Map<?, ?> worlds(String minecraft) throws IOException {
+        return world("GET", "/worlds" + (minecraft.matches("[0-9a-f-]{32,36}") ? "?minecraft=" + minecraft : ""), null);
+    }
+
+    /** Any call of 6.1 under {@code /worlds}; {@code body} null for GET. */
+    Map<?, ?> world(String method, String path, Map<String, ?> body) throws IOException {
+        return call(method, path, body, MAX_WORLDS_ANSWER);
     }
 
     /** The whole answer is checked; a missing field that may be missing is empty. */
@@ -129,24 +150,25 @@ final class Api {
         return a.get(name) instanceof Double d && d >= 0 && d < 1e15 ? d.longValue() : 0;
     }
 
-    private synchronized Map<?, ?> call(String path, Map<String, ?> body) throws IOException {
+    /** A call with the session's token, made again with a new one if the API no longer takes it. */
+    private synchronized Map<?, ?> call(String method, String path, Map<String, ?> body, int max) throws IOException {
         boolean fresh = token == null;
         if (fresh) token = newToken();
         try {
-            return send(path, token, body);
+            return send(method, path, token, body, max);
         } catch (Refused e) {
             if (!e.code.equals("unauthenticated")) throw e;
             token = null;
             // A token that was just made and is refused will not get better.
             if (fresh) throw e;
             token = newToken();
-            return send(path, token, body);
+            return send(method, path, token, body, max);
         }
     }
 
     private String newToken() throws IOException {
         Base64.Encoder b64 = Base64.getEncoder();
-        Map<?, ?> c = send("/challenge", null, Map.of("public_key", b64.encodeToString(identity.publicKey())));
+        Map<?, ?> c = send("POST", "/challenge", null, Map.of("public_key", b64.encodeToString(identity.publicKey())), MAX_ANSWER);
         String id = text(c, "challenge_id", 1024);
         String proof;
         try {
@@ -167,7 +189,7 @@ final class Api {
         m.put("game", Link.GAME);
         m.put("game_version", self.minecraftVersion);
         m.put("loader", self.loader);
-        String t = text(send("/session", null, m), "token", 4096);
+        String t = text(send("POST", "/session", null, m, MAX_ANSWER), "token", 4096);
         if (t.isEmpty() || !t.chars().allMatch(ch -> ch > 0x20 && ch < 0x7f)) throw new IOException("the API's answer makes no sense");
         return t;
     }
@@ -186,8 +208,11 @@ final class Api {
                 MessageDigest.getInstance("SHA-256").digest(fields));
     }
 
-    private Map<?, ?> send(String path, String token, Map<String, ?> body) throws IOException {
-        Http.Answer a = http.request(URI.create(settings.api() + path), token, body == null ? null : Json.write(body), MAX_ANSWER);
+    /** {@code token} null: none; {@code body} null: none. */
+    private Map<?, ?> send(String method, String path, String token, Map<String, ?> body, int max) throws IOException {
+        Map<String, String> headers = token == null ? Map.of() : Map.of("Authorization", "Bearer " + token);
+        byte[] b = body == null ? null : Json.encode(body).getBytes(StandardCharsets.UTF_8);
+        Http.Answer a = http.send(URI.create(settings.api() + path), new Http.Request(method, headers, b, null, 0), max, null, 0);
         Object json;
         try {
             json = Json.parse(new String(a.body(), StandardCharsets.UTF_8));
@@ -197,6 +222,6 @@ final class Api {
         if (a.status() >= 200 && a.status() < 300 && json instanceof Map<?, ?> m) return m;
         String code = json instanceof Map<?, ?> m && m.get("error") instanceof Map<?, ?> e ? text(e, "code", 64) : "";
         if (!code.matches("[a-z_]+")) code = a.status() == 401 ? "unauthenticated" : "http_" + a.status();
-        throw new Refused(code);
+        throw new Refused(code, json instanceof Map<?, ?> m ? m : Map.of());
     }
 }

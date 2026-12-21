@@ -1,12 +1,22 @@
 package com.overlobby.mod.client;
 
 import com.overlobby.mod.Game;
+import com.overlobby.shared.Words;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.PlainTextButton;
 import net.minecraft.client.gui.components.toasts.Toast;
+import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.network.chat.Component;
 //? if >=26.3 {
 import com.mojang.blaze3d.Blaze3D;
@@ -17,6 +27,11 @@ import com.mojang.blaze3d.Blaze3D;
 *///?}
 //? if >=1.19.4
 import net.minecraft.client.gui.components.Tooltip;
+//? if >=1.21 {
+import net.minecraft.client.gui.screens.GenericMessageScreen;
+//?} else {
+/*import net.minecraft.client.gui.screens.GenericDirtMessageScreen;
+*///?}
 
 /** The same request to every version of the game's screens. */
 final class Ui {
@@ -24,6 +39,8 @@ final class Ui {
     static final int WHITE = 0xFFFFFFFF;
     static final int GREY = 0xFFBDBDC7;
     static final int AMBER = 0xFFFFB454;
+    /** How wide a paragraph goes: narrower than the buttons, so that it reads as one. */
+    static final int TEXT = 250;
 
     private Ui() {}
 
@@ -40,6 +57,11 @@ final class Ui {
         //?} else {
         /*return new Button(x, y, width, 20, Game.text(text), pressed -> action.run());
         *///?}
+    }
+
+    /** Text that is pressed as a button: a name in a list. */
+    static Button plain(int x, int y, int width, String text, Font font, Runnable action) {
+        return new PlainTextButton(x, y, width, font.lineHeight, Game.text(text), pressed -> action.run(), font);
     }
 
     static int y(AbstractWidget widget) {
@@ -113,5 +135,81 @@ final class Ui {
         //?} else {
         /*Util.getPlatform().openUri(page);
         *///?}
+    }
+
+    /**
+     * Leaves the world as the pause menu does, then shows {@code then}. A world of this computer is
+     * saved and stopped before this returns.
+     */
+    static void leaveWorld(Screen then) {
+        Minecraft game = game();
+        boolean local = game.isLocalServer();
+        //? if >=1.21.11 {
+        if (game.level != null) game.level.disconnect(Game.text(""));
+        if (local) game.disconnectWithSavingScreen();
+        else game.disconnectWithProgressScreen();
+        //?} elif >=1.21 {
+        /*if (game.level != null) game.level.disconnect();
+        if (local) game.disconnect(new GenericMessageScreen(Game.text(Words.get("saving"))));
+        else game.disconnect();
+        *///?} else {
+        /*if (game.level != null) game.level.disconnect();
+        if (local) game.clearLevel(new GenericDirtMessageScreen(Game.text(Words.get("saving"))));
+        else game.clearLevel();
+        *///?}
+        show(then);
+    }
+
+    /** Joins a server as its entry in the server list would. */
+    static void connect(Screen back, ServerData server) {
+        //? if >=1.20.5 {
+        ConnectScreen.startConnecting(back, game(), ServerAddress.parseString(server.ip), server, false, null);
+        //?} elif >=1.20 {
+        /*ConnectScreen.startConnecting(back, game(), ServerAddress.parseString(server.ip), server, false);
+        *///?} else {
+        /*ConnectScreen.startConnecting(back, game(), ServerAddress.parseString(server.ip), server);
+        *///?}
+    }
+
+    static ServerData server(String name, String address) {
+        //? if >=1.20.2 {
+        return new ServerData(name, address, ServerData.Type.OTHER);
+        //?} else {
+        /*return new ServerData(name, address, false);
+        *///?}
+    }
+
+    static Screen title() {
+        return new TitleScreen();
+    }
+
+    /** The game's list of worlds, where shared worlds are too. */
+    static Screen worldList() {
+        return new SelectWorldScreen(title());
+    }
+
+    /** Cut to fit, so nothing runs into a button. */
+    static String fit(Font font, String text, int width) {
+        String more = Words.get("text.more");
+        return font.width(text) <= width ? text : font.plainSubstrByWidth(text, width - font.width(more)) + more;
+    }
+
+    /** Text cut into lines that fit. */
+    static List<String> wrap(Font font, String text, int width) {
+        List<String> lines = new ArrayList<>();
+        StringBuilder line = new StringBuilder();
+        for (String word : text.split(" ")) {
+            String next = line.length() == 0 ? word : line + " " + word;
+            if (font.width(next) <= width || line.length() == 0) {
+                line.setLength(0);
+                line.append(next);
+            } else {
+                lines.add(line.toString());
+                line.setLength(0);
+                line.append(word);
+            }
+        }
+        if (line.length() > 0) lines.add(line.toString());
+        return lines;
     }
 }

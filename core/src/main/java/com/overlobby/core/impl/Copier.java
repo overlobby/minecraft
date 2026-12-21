@@ -1,0 +1,301 @@
+package com.overlobby.core.impl;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystemException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * Writes entries from storage into a world folder: whole files, and chunks into region files that are
+ * built anew and moved over the old ones. Every name was checked by {@link Pack#read} or {@link
+ * Summary#read}; every folder on the way is checked here (PROTOCOL 14.2, 7).
+ */
+final class Copier {
+    private Copier() {}
+
+    /** The bytes of an entry, checked against its hash. */
+    interface Data {
+        byte[] get(Pack.Entry e) throws IOException, Bytes.Malformed;
+    }
+
+    /**
+     * Puts these entries (each the newest for its place, gone ones included) into the world and the
+     * manifest. Region files that hold any of them are written again whole.
+     *
+     * @param seqs the seq of the pack each entry is in, by {@link Pack.Entry#id}
+     */
+    static void apply(Path world, Manifest m, List<Pack.Entry> entries, Map<Object, Long> seqs, Data data)
+            throws IOException, Bytes.Malformed {
+        Map<String, List<Pack.Entry>> byRegion = new LinkedHashMap<>();
+        for (Pack.Entry e : entries) {
+            if (e.key() != null) byRegion.computeIfAbsent(e.key().regionPath(), k -> new ArrayList<>()).add(e);
+        }
+        // What is gone goes first: a file that became a folder, a folder that became a file, and a name
+        // whose case changed (one file on Windows and macOS) are then written into a free place.
+        for (Pack.Entry e : entries) {
+            if (e.key() != null || !e.gone()) continue;
+            delete(world, e.path());
+            m.files.remove(e.path());
+        }
+        for (Pack.Entry e : entries) {
+            if (e.key() != null || e.gone()) continue;
+            long seq = seqs.getOrDefault(e.path(), 0L);
+            byte[] b = data.get(e);
+            Path at = writeFile(world, e.path(), b);
+            long size = Files.size(at);
+            m.files.put(e.path(), new Manifest.FileState(size, Files.getLastModifiedTime(at, LinkOption.NOFOLLOW_LINKS).toMillis(), b.length, e.sha(), seq));
+        }
+        for (Map.Entry<String, List<Pack.Entry>> r : byRegion.entrySet()) region(world, m, r.getKey(), r.getValue(), seqs, data);
+    }
+
+    /**
+     * Writes one region file anew: each place gets its change, else keeps the chunk the old file has. Chunks
+     * pass one at a time, so a region of large chunks never is in memory at once; a kept chunk's {@code
+     * .mcc} file stays as it is, and a changed one's is replaced only after the region file.
+     */
+    private static void region(Path world, Manifest m, String path, List<Pack.Entry> changes, Map<Object, Long> seqs, Data data)
+            throws IOException, Bytes.Malformed {
+        Pack.ChunkKey any = changes.get(0).key();
+        Path file = Names.place(world, path);
+        Path folder = file.getParent();
+        String folderPath = path.substring(0, path.lastIndexOf('/') + 1);
+        Pack.Entry[] changed = new Pack.Entry[1024];
+        for (Pack.Entry e : changes) changed[e.key().index()] = e;
+        boolean[] wasExternal = new boolean[1024];
+        Regions.Slot[] slots = new Regions.Slot[1024];
+        Path side = folder.resolve(Scanner.TEMP_PREFIX + UUID.randomUUID() + ".tmp");
+        // Each changed large chunk's new .mcc bytes, beside its file until the region file is in place.
+        Map<Path, Path> mccs = new LinkedHashMap<>();
+        try {
+            // Closed before the move: Windows won't replace a file that is open.
+            try (FileChannel old = Files.exists(file, LinkOption.NOFOLLOW_LINKS) ? FileChannel.open(file, StandardOpenOption.READ) : null) {
+                Regions.Slot[] table = old == null ? null : Regions.table(old);
+                for (Pack.Entry e : changes) {
+                    int i = e.key().index();
+                    if (table == null || table[i] == null) continue;
+                    Regions.Chunk was = Regions.readInPlace(old, folder, e.key());
+                    wasExternal[i] = was != null && (was.compression() & Pack.EXTERNAL) != 0;
+                }
+                Regions.write(side, i -> {
+                    Pack.Entry e = changed[i];
+                    if (e != null) return e.gone() ? null : new Regions.Chunk(e.compression(), e.time(), data.get(e));
+                    if (table == null || table[i] == null) return null;
+                    return Regions.readInPlace(old, folder, new Pack.ChunkKey(any.folder(), any.dimension(), any.rx(), any.rz(), i));
+                }, slots, (index, bytes) -> {
+                    Pack.ChunkKey k = new Pack.ChunkKey(any.folder(), any.dimension(), any.rx(), any.rz(), index);
+                    Path to = Names.place(world, folderPath + Names.externalName(k.chunkX(), k.chunkZ()));
+                    mccs.put(to, writeSide(to, bytes));
+                });
+            }
+            if (Arrays.stream(slots).allMatch(Objects::isNull)) Files.deleteIfExists(file);
+            else move(side, file);
+            // A rewrite that stops before here leaves the old region file with its old .mcc files.
+            for (Map.Entry<Path, Path> mcc : mccs.entrySet()) move(mcc.getValue(), mcc.getKey());
+        } finally {
+            Files.deleteIfExists(side);
+            for (Path p : mccs.values()) Files.deleteIfExists(p);
+        }
+        for (Pack.Entry e : changes) {
+            if (e.gone()) m.chunks.remove(e.key());
+            else m.chunks.put(e.key(), new Manifest.ChunkState(slots[e.key().index()], e.compression(), e.length(), e.sha(), seqs.getOrDefault(e.key(), 0L)));
+        }
+        // Places that kept their chunk moved in the file: only this region's places, not the world's.
+        for (int i = 0; i < 1024; i++) {
+            Pack.ChunkKey k = new Pack.ChunkKey(any.folder(), any.dimension(), any.rx(), any.rz(), i);
+            Manifest.ChunkState c = m.chunks.get(k);
+            if (c != null) m.chunks.put(k, new Manifest.ChunkState(slots[i], c.compression(), c.length(), c.sha(), c.seq()));
+        }
+        // .mcc files of chunks that are no longer large, or gone.
+        for (Pack.Entry e : changes) {
+            int i = e.key().index();
+            if (!wasExternal[i] || !e.gone() && (e.compression() & Pack.EXTERNAL) != 0) continue;
+            Files.deleteIfExists(folder.resolve(Names.externalName(e.key().chunkX(), e.key().chunkZ())));
+        }
+    }
+
+    /** Writes a file to a new name in its folder, then moves it over the old one. */
+    static Path writeFile(Path world, String path, byte[] b) throws IOException {
+        Path to = Names.place(world, path);
+        Path side = writeSide(to, b);
+        try {
+            move(side, to);
+        } finally {
+            Files.deleteIfExists(side);
+        }
+        return to;
+    }
+
+    /** Writes the bytes to a new name next to {@code to}, for the caller to move over it. */
+    private static Path writeSide(Path to, byte[] b) throws IOException {
+        Path side = to.resolveSibling(Scanner.TEMP_PREFIX + UUID.randomUUID() + ".tmp");
+        try (FileChannel c = FileChannel.open(side, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+            ByteBuffer buf = ByteBuffer.wrap(b);
+            while (buf.hasRemaining()) c.write(buf);
+            c.force(true);
+        } catch (IOException | RuntimeException e) {
+            Files.deleteIfExists(side);
+            throw e;
+        }
+        return side;
+    }
+
+    /**
+     * Deletes a file of the world, never through a link (PROTOCOL 14.2, 7): every folder on the way must
+     * be a real one. Folders it leaves empty go too, so that a file may take their name.
+     */
+    static void delete(Path world, String path) throws IOException {
+        Path at = world;
+        String[] segments = path.split("/");
+        for (int i = 0; i < segments.length; i++) {
+            at = at.resolve(segments[i]);
+            BasicFileAttributes a;
+            try {
+                a = Files.readAttributes(at, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            } catch (NoSuchFileException e) {
+                return;
+            }
+            if (a.isSymbolicLink() || a.isOther()) throw new IOException("a link in the world");
+            if (i < segments.length - 1 && !a.isDirectory()) return;
+        }
+        Files.deleteIfExists(at);
+        for (Path p = at.getParent(); p != null && !p.equals(world) && p.startsWith(world); p = p.getParent()) {
+            try (DirectoryStream<Path> d = Files.newDirectoryStream(p)) {
+                if (d.iterator().hasNext()) break;
+            }
+            Files.delete(p);
+        }
+    }
+
+    static void move(Path side, Path to) throws IOException {
+        for (int tries = 1; ; tries++) {
+            try {
+                Files.move(side, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                return;
+            } catch (AtomicMoveNotSupportedException e) {
+                throw e;
+            } catch (FileSystemException e) {
+                // Windows refuses while a virus scanner reads the file or folder.
+                if (tries == 5) throw e;
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException i) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
+    }
+
+    /**
+     * Whether the world is still what the manifest says: every chunk and file it lists, by its place and
+     * time on this disk where those are known and the same, else by its hash. level.dat is compared as it
+     * goes into a pack, with the host's player taken out ({@code level}). False at the first that differs.
+     */
+    static boolean matches(Path world, Manifest m, Scanner.Level level) {
+        try {
+            Map<String, List<Pack.ChunkKey>> byRegion = new HashMap<>();
+            for (Pack.ChunkKey k : m.chunks.keySet()) byRegion.computeIfAbsent(k.regionPath(), x -> new ArrayList<>()).add(k);
+            for (Map.Entry<String, List<Pack.ChunkKey>> r : byRegion.entrySet()) {
+                Path file = world;
+                for (String s : r.getKey().split("/")) file = file.resolve(s);
+                try (FileChannel c = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+                    Regions.Slot[] table = Regions.table(c);
+                    if (table == null) return false;
+                    for (Pack.ChunkKey k : r.getValue()) {
+                        Manifest.ChunkState want = m.chunks.get(k);
+                        if (want.slot() != null && want.slot().equals(table[k.index()])) continue;
+                        Regions.Chunk ch = Regions.read(c, file.getParent(), k);
+                        if (ch == null || !MessageDigest.isEqual(Pack.sha256(ch.data()), want.sha())) return false;
+                    }
+                }
+            }
+            for (Map.Entry<String, Manifest.FileState> f : m.files.entrySet()) {
+                Manifest.FileState want = f.getValue();
+                // The host's player taken out of level.dat: compared with level.dat.
+                if (want.size() == -1) continue;
+                Path file = world;
+                for (String s : f.getKey().split("/")) file = file.resolve(s);
+                BasicFileAttributes a = Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                if (!a.isRegularFile()) return false;
+                if (a.size() == want.size() && a.lastModifiedTime().toMillis() == want.modified()) continue;
+                if (a.size() > Pack.MAX_FILE) return false;
+                byte[] b = Files.readAllBytes(file);
+                if (Scanner.level(f.getKey())) b = level.take(b).levelDat();
+                if (!MessageDigest.isEqual(Pack.sha256(b), want.sha())) return false;
+            }
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Removes what a killed write left in the world: our temporary files. Never through a link. */
+    static void tidy(Path world) {
+        try {
+            tidy(world, 0);
+        } catch (IOException | RuntimeException e) {
+            // Next time.
+        }
+    }
+
+    private static void tidy(Path folder, int depth) throws IOException {
+        if (depth > Names.MAX_SEGMENTS) return;
+        try (DirectoryStream<Path> d = Files.newDirectoryStream(folder)) {
+            for (Path p : d) {
+                boolean real = isRealFolder(p);
+                if (p.getFileName().toString().startsWith(Scanner.TEMP_PREFIX) && !real) Files.deleteIfExists(p);
+                else if (real) tidy(p, depth + 1);
+            }
+        }
+    }
+
+    /** Deletes a folder and everything in it; a link of any kind inside is deleted, never what it points at. */
+    static void deleteAll(Path folder) throws IOException {
+        if (!Files.exists(folder, LinkOption.NOFOLLOW_LINKS)) return;
+        if (isRealFolder(folder)) {
+            try (DirectoryStream<Path> d = Files.newDirectoryStream(folder)) {
+                for (Path p : d) deleteAll(p);
+            }
+        }
+        try {
+            Files.delete(folder);
+        } catch (NoSuchFileException e) {
+            // Gone.
+        }
+    }
+
+    /** A folder of its own, read without following links: false for a missing one, a link and a junction. */
+    static boolean isRealFolder(Path p) throws IOException {
+        try {
+            return isRealFolder(Files.readAttributes(p, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
+        } catch (NoSuchFileException e) {
+            return false;
+        }
+    }
+
+    /**
+     * On Windows a junction or other reparse point reads as a folder that is neither a symbolic link nor
+     * plain: {@code isOther}. Going into one would reach files outside the world.
+     */
+    static boolean isRealFolder(BasicFileAttributes a) {
+        return a.isDirectory() && !a.isSymbolicLink() && !a.isOther();
+    }
+}

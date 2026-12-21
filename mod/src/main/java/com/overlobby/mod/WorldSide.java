@@ -1,20 +1,15 @@
 package com.overlobby.mod;
 
-import com.overlobby.core.Overlobby.Kind;
 import com.overlobby.core.Overlobby.State;
-import com.overlobby.shared.Folders;
 import com.overlobby.shared.Person;
-import com.overlobby.shared.Settings;
 import com.overlobby.shared.Sharing;
 import com.overlobby.shared.VoicePort;
 import com.overlobby.shared.Words;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -45,10 +40,14 @@ public final class WorldSide {
 
     private WorldSide(MinecraftServer server) {
         this.server = server;
-        Path folder = Folders.perUser();
-        Executor disk = Sharing.disk();
-        Settings settings = new Settings(folder.resolve("settings.properties"), disk, false);
-        sharing = new Sharing(Mod.setup(Kind.WORLD, folder), settings, disk, state -> watcher.accept(this));
+        // One core for every world of this game, since shared worlds outlive the world that is open.
+        sharing = Local.sharing();
+    }
+
+    /** The core said something; for the screens of the world that is open. */
+    static void changed() {
+        WorldSide world = current;
+        if (world != null) watcher.accept(world);
     }
 
     public static void watch(Consumer<WorldSide> listener) {
@@ -81,7 +80,9 @@ public final class WorldSide {
         if (world == null) return;
         current = null;
         VoicePort.use(null);
-        world.sharing.stop();
+        SharedWorld.left(server);
+        world.sharing.hostedWorld(0);
+        world.sharing.close();
     }
 
     /** The world is open to the local network now. */
@@ -97,6 +98,7 @@ public final class WorldSide {
 
     /** Called by the server every tick. */
     public static void tick(MinecraftServer server) {
+        SharedWorld.tick(server);
         WorldSide world = of(server);
         if (world == null || world.ticks++ % 10 != 0) return;
         world.look();
@@ -165,14 +167,35 @@ public final class WorldSide {
 
     public void share() {
         if (sharing.isShared()) return;
-        refusal = !server.usesAuthentication() ? Words.get("refuse.accounts")
-                : !Hooks.canShareWorld() ? Words.get("refuse.login")
-                : !sharing.people().readable() ? Words.get("refuse.people") : "";
+        refusal = whyNot();
         if (refusal.isEmpty()) {
             sharing.open(server.getPort());
             server.execute(this::sendPermissions);
         }
         watcher.accept(this);
+    }
+
+    /**
+     * The shared world hosted here goes on as this world, online at the same address if it may be, with
+     * whom the world's lists kept out still kept out.
+     */
+    public void becameGame() {
+        wanted = true;
+        refusal = whyNot();
+        sharing.worldBecameGame(refusal.isEmpty() ? server.getPort() : 0);
+        server.execute(this::sendPermissions);
+        watcher.accept(this);
+    }
+
+    /** Why this world can't take players from the internet, or empty. Shared worlds hold to it too. */
+    public String whyNot() {
+        return !server.usesAuthentication() ? Words.get("refuse.accounts")
+                : !Hooks.canShareWorld() ? Words.get("refuse.login")
+                : !sharing.people().readable() ? Words.get("refuse.people") : "";
+    }
+
+    public MinecraftServer server() {
+        return server;
     }
 
     public void unshare() {
@@ -206,10 +229,13 @@ public final class WorldSide {
         }
     }
 
-    public void remove(UUID id) {
-        kick(id, Words.get("join.removed"));
+    /** Out of the world. A shared world that is hosted keeps it: they ask again at every host. */
+    public void remove(Person person) {
+        sharing.door().remove(person);
+        kick(person.id(), Words.get("join.removed"));
     }
 
+    /** Kept on this computer, or with the shared world that is hosted. */
     public void block(Person person) {
         mayUseCommands.remove(person.id());
         sharing.door().block(person);

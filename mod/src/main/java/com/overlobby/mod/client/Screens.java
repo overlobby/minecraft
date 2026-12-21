@@ -20,6 +20,7 @@ public final class Screens {
     private Screens() {}
 
     public static void tick() {
+        SharedScreens.tick();
         WorldSide world = WorldSide.current();
         if (world != seen) {
             seen = world;

@@ -20,6 +20,8 @@ final class FakeCore implements Overlobby {
     private final boolean server;
     private volatile State state;
     private volatile boolean voice;
+    /** Signed in as this account; empty: a guest. Set by the smoke test, or by "Sign in". */
+    private volatile String account = System.getProperty("overlobby.smoke.account", "");
 
     FakeCore(Setup setup) {
         last = this;
@@ -42,7 +44,7 @@ final class FakeCore implements Overlobby {
                 new Location("fra", "Frankfurt", OptionalInt.of(21), open ? Use.BACKUP : Use.NONE),
                 new Location("nyc", "New York", OptionalInt.of(78), Use.NONE),
                 new Location("sin", "Singapore", OptionalInt.empty(), Use.NONE));
-        return new State(phase, problem, address, address.isEmpty() ? 0 : in5Days, "",
+        return new State(phase, problem, address, address.isEmpty() || !account.isEmpty() ? 0 : in5Days, account,
                 phase == Phase.CLOSED ? List.of() : locations, site,
                 open && voice ? List.of(new Extra(VOICE, "voice.example.com:4242", true)) : List.of(), "");
     }
@@ -51,6 +53,16 @@ final class FakeCore implements Overlobby {
         String address = phase == Phase.CLOSED || phase == Phase.STARTING ? state.address()
                 : "cozy-otter-4821.play.example.com";
         set(make(phase, problem, address, state.chosenSite()));
+    }
+
+    /** The person signed in, as the API would say once they finished in the browser. */
+    void signedIn(String as) {
+        account = as;
+        set(make(state.phase(), state.problem(), state.address(), state.chosenSite()));
+    }
+
+    String account() {
+        return account;
     }
 
     void newer(String version) {
@@ -122,4 +134,14 @@ final class FakeCore implements Overlobby {
 
     @Override
     public void awaitClosed(long atMostMs) {}
+
+    @Override
+    public com.overlobby.core.Worlds worlds() {
+        // By name: the plugin's smoke jar has no FakeWorlds, as it needs the mod.
+        try {
+            return (com.overlobby.core.Worlds) Class.forName("com.overlobby.smoke.FakeWorlds").getDeclaredField("INSTANCE").get(null);
+        } catch (ReflectiveOperationException e) {
+            return com.overlobby.core.Worlds.NONE;
+        }
+    }
 }

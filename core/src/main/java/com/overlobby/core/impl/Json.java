@@ -24,22 +24,47 @@ final class Json {
         return v;
     }
 
-    /** An object of strings and lists of strings. */
-    static String write(Map<String, ?> fields) {
-        StringBuilder b = new StringBuilder("{");
-        fields.forEach((k, v) -> {
-            if (b.length() > 1) b.append(',');
-            quote(b, k);
-            b.append(':');
-            if (v instanceof List<?> all) {
-                b.append('[');
-                for (int i = 0; i < all.size(); i++) quote(i == 0 ? b : b.append(','), String.valueOf(all.get(i)));
-                b.append(']');
-            } else {
-                quote(b, String.valueOf(v));
+    /** Any value: maps with text keys, lists, text, whole numbers, booleans and null. */
+    static String encode(Object v) {
+        StringBuilder b = new StringBuilder();
+        encode(b, v, 0);
+        return b.toString();
+    }
+
+    private static void encode(StringBuilder b, Object v, int depth) {
+        if (depth > MAX_DEPTH) throw new IllegalArgumentException("too deep");
+        if (v == null) {
+            b.append("null");
+        } else if (v instanceof Map<?, ?> m) {
+            b.append('{');
+            boolean first = true;
+            for (Map.Entry<?, ?> e : m.entrySet()) {
+                if (!first) b.append(',');
+                first = false;
+                quote(b, String.valueOf(e.getKey()));
+                b.append(':');
+                encode(b, e.getValue(), depth + 1);
             }
-        });
-        return b.append('}').toString();
+            b.append('}');
+        } else if (v instanceof List<?> l) {
+            b.append('[');
+            for (int i = 0; i < l.size(); i++) {
+                if (i > 0) b.append(',');
+                encode(b, l.get(i), depth + 1);
+            }
+            b.append(']');
+        } else if (v instanceof Long || v instanceof Integer) {
+            b.append(v);
+        } else if (v instanceof Double d) {
+            // As parsed: whole numbers without a fraction, so that they read back the same.
+            if (!Double.isFinite(d)) b.append("null");
+            else if (d == Math.rint(d) && Math.abs(d) < 1e15) b.append(d.longValue());
+            else b.append(d);
+        } else if (v instanceof Boolean) {
+            b.append(v);
+        } else {
+            quote(b, String.valueOf(v));
+        }
     }
 
     private static void quote(StringBuilder b, String v) {
@@ -84,6 +109,8 @@ final class Json {
                 expect('"');
                 String k = string();
                 expect(':');
+                // Two readers could take different ones of the two.
+                if (m.containsKey(k)) throw new Bytes.Malformed("JSON");
                 m.put(k, value(depth + 1));
             } while (take(','));
             expect('}');
@@ -102,13 +129,31 @@ final class Json {
         if (s.startsWith("true", at)) return word(4, Boolean.TRUE);
         if (s.startsWith("false", at)) return word(5, Boolean.FALSE);
         if (s.startsWith("null", at)) return word(4, null);
+        return number();
+    }
+
+    /** JSON's grammar exactly: {@code -?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?}. */
+    private Double number() throws Bytes.Malformed {
         int from = at;
-        while (at < s.length() && "+-.eE0123456789".indexOf(s.charAt(at)) >= 0) at++;
-        try {
-            return Double.valueOf(s.substring(from, at));
-        } catch (NumberFormatException e) {
-            throw new Bytes.Malformed("JSON");
+        if (at < s.length() && s.charAt(at) == '-') at++;
+        if (at < s.length() && s.charAt(at) == '0') at++;
+        else if (digits() == 0) throw new Bytes.Malformed("JSON");
+        if (at < s.length() && s.charAt(at) == '.') {
+            at++;
+            if (digits() == 0) throw new Bytes.Malformed("JSON");
         }
+        if (at < s.length() && (s.charAt(at) == 'e' || s.charAt(at) == 'E')) {
+            at++;
+            if (at < s.length() && (s.charAt(at) == '+' || s.charAt(at) == '-')) at++;
+            if (digits() == 0) throw new Bytes.Malformed("JSON");
+        }
+        return Double.valueOf(s.substring(from, at));
+    }
+
+    private int digits() {
+        int from = at;
+        while (at < s.length() && s.charAt(at) >= '0' && s.charAt(at) <= '9') at++;
+        return at - from;
     }
 
     private Object word(int length, Object v) {
@@ -143,6 +188,12 @@ final class Json {
                 }
                 default -> throw new Bytes.Malformed("JSON");
             }
+        }
+        // Half of a pair is no character: it can't be written as UTF-8, shown or compared.
+        for (int i = 0; i < b.length(); i++) {
+            char c = b.charAt(i);
+            if (Character.isHighSurrogate(c) && i + 1 < b.length() && Character.isLowSurrogate(b.charAt(i + 1))) i++;
+            else if (Character.isSurrogate(c)) throw new Bytes.Malformed("JSON");
         }
         return b.toString();
     }

@@ -51,7 +51,12 @@ public final class Gate {
     }
 
     private static boolean isLocal(Connection connection) {
-        return connection.getRemoteAddress() instanceof InetSocketAddress address && isLoopback(address.getAddress());
+        return isLocal(connection.getRemoteAddress());
+    }
+
+    /** Came in through the game's address: our side connects from this computer, the local network does not. */
+    static boolean isLocal(java.net.SocketAddress from) {
+        return from instanceof InetSocketAddress address && isLoopback(address.getAddress());
     }
 
     private static boolean isLoopback(InetAddress address) {

@@ -1,0 +1,692 @@
+{
+  "comment": "Shared worlds (PROTOCOL.md 9.1, 11, 13, 14), made by the service's own code, which checks this same file. Test-only keys. Bytes are base64, hashes lowercase hex. paths.refused[].rule and dimensions[].rule: the first rule of 14.2 broken, null for none; left_out[].reason: rule 1 session_lock, 2 database, 3 cache of 14.1, null for none; together[].collide: the first two paths that break 14.2 rule 5, or null. A chunk's file for rule 5 is <dimension>/<region|entities|poi>/r.<x>.<z>.mca.",
+  "requests": [
+    {
+      "name": "the state",
+      "gate_private_key": "YP42xzf6LbvMbN8E1xQAH3TOsESOaTcyp6CEfOA+2a8=",
+      "gate_public_key": "aF7XpW67cLL0zghBXJtIEgGKYEoF15o6R5weVNp+Lgs=",
+      "mod_private_key": "mRumpc0+Gv+2DO2I31jVZKZNsqyU0X59/vJH43E2iIw=",
+      "mod_public_key": "zccWi4lRhrlvs4h//w601dZXdhT6mvY1kAdY5flsew8=",
+      "shared_secret": "wuKIuaUIHzEQdapDzs+5OuxdRguMg54MyVYWJ8Op2VA=",
+      "method": "GET",
+      "path": "/v1/worlds/0123456789abcdef0123456789abcdef",
+      "t": 1797000000,
+      "body": "",
+      "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "mac_input": "b3ZlcmxvYmJ5IHdvcmxkIHJlcXVlc3QgdjEDR0VUACsvdjEvd29ybGRzLzAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAAGscC0DjsMRCmPwcFJr79MiZb7kkJ65B5GSbk0yklZkbeFK4VQ==",
+      "mac": "wj9TfQLH4kjJ6IrEmCmxnLO7vLKaV8OyLXkTNXj27IE=",
+      "authorization": "Overlobby key=zccWi4lRhrlvs4h//w601dZXdhT6mvY1kAdY5flsew8=, t=1797000000, mac=wj9TfQLH4kjJ6IrEmCmxnLO7vLKaV8OyLXkTNXj27IE="
+    },
+    {
+      "name": "a claim",
+      "gate_private_key": "YP42xzf6LbvMbN8E1xQAH3TOsESOaTcyp6CEfOA+2a8=",
+      "gate_public_key": "aF7XpW67cLL0zghBXJtIEgGKYEoF15o6R5weVNp+Lgs=",
+      "mod_private_key": "mRumpc0+Gv+2DO2I31jVZKZNsqyU0X59/vJH43E2iIw=",
+      "mod_public_key": "zccWi4lRhrlvs4h//w601dZXdhT6mvY1kAdY5flsew8=",
+      "shared_secret": "wuKIuaUIHzEQdapDzs+5OuxdRguMg54MyVYWJ8Op2VA=",
+      "method": "POST",
+      "path": "/v1/worlds/0123456789abcdef0123456789abcdef/claim",
+      "t": 1797000123,
+      "body": "eyJyZXYiOjcsImhhdmUiOm51bGwsIm1vZHNfaGFzaCI6ImFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIiLCJnYW1lX3ZlcnNpb24iOiIxLjIxLjQifQ==",
+      "body_sha256": "fa56e731f8084c083c6c14c1f7a0eb0f65021f754eef8413066e25f51f932d48",
+      "mac_input": "b3ZlcmxvYmJ5IHdvcmxkIHJlcXVlc3QgdjEEUE9TVAAxL3YxL3dvcmxkcy8wMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZi9jbGFpbQAAAABrHAu7+lbnMfgITAg8bBTB96DrD2UCH3VO74QTBm4l9R+TLUg=",
+      "mac": "7a0R62uu8p1J/4PJ8/2QaQ8Dbs0/zZJwJ9cjTjsmYQQ=",
+      "authorization": "Overlobby key=zccWi4lRhrlvs4h//w601dZXdhT6mvY1kAdY5flsew8=, t=1797000123, mac=7a0R62uu8p1J/4PJ8/2QaQ8Dbs0/zZJwJ9cjTjsmYQQ="
+    },
+    {
+      "name": "the index, with a query",
+      "gate_private_key": "YP42xzf6LbvMbN8E1xQAH3TOsESOaTcyp6CEfOA+2a8=",
+      "gate_public_key": "aF7XpW67cLL0zghBXJtIEgGKYEoF15o6R5weVNp+Lgs=",
+      "mod_private_key": "SjwWVLIVCDfwCubMDF5hztycIculZFJ5LSpbGGNEUSY=",
+      "mod_public_key": "z60xfKRROuCK1M9UvKJ3BzQRnxqOBzBiGnb2L75bZnc=",
+      "shared_secret": "gouN5mcB13U0F2dUBIxFtg5RKl4bZ1Z7LngAWYVfcho=",
+      "method": "GET",
+      "path": "/v1/worlds/0123456789abcdef0123456789abcdef/index?from=65",
+      "t": 1797003600,
+      "body": "",
+      "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "mac_input": "b3ZlcmxvYmJ5IHdvcmxkIHJlcXVlc3QgdjEDR0VUADkvdjEvd29ybGRzLzAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmL2luZGV4P2Zyb209NjUAAAAAaxwZUOOwxEKY/BwUmvv0yJlvuSQnrkHkZJuTTKSVmRt4UrhV",
+      "mac": "L3x/SU1EaV2UVvrtfwKV8oPeqPb8BgpOP/Tq2wTeoTM=",
+      "authorization": "Overlobby key=z60xfKRROuCK1M9UvKJ3BzQRnxqOBzBiGnb2L75bZnc=, t=1797003600, mac=L3x/SU1EaV2UVvrtfwKV8oPeqPb8BgpOP/Tq2wTeoTM="
+    },
+    {
+      "name": "a body outside ASCII",
+      "gate_private_key": "YP42xzf6LbvMbN8E1xQAH3TOsESOaTcyp6CEfOA+2a8=",
+      "gate_public_key": "aF7XpW67cLL0zghBXJtIEgGKYEoF15o6R5weVNp+Lgs=",
+      "mod_private_key": "SjwWVLIVCDfwCubMDF5hztycIculZFJ5LSpbGGNEUSY=",
+      "mod_public_key": "z60xfKRROuCK1M9UvKJ3BzQRnxqOBzBiGnb2L75bZnc=",
+      "shared_secret": "gouN5mcB13U0F2dUBIxFtg5RKl4bZ1Z7LngAWYVfcho=",
+      "method": "POST",
+      "path": "/v1/worlds/0123456789abcdef0123456789abcdef/done",
+      "t": 1797007200,
+      "body": "eyJ0ZXJtIjozLCJyZXF1ZXN0IjoicjEiLCJyZXN1bHQiOiJyZWZ1c2VkIiwicmVhc29uIjoiYnVzeSIsIm5vdGUiOiJab8OrIn0=",
+      "body_sha256": "d0245478a2b253f2030407a16e5acb5e50576fccda724f7de1618f2087c94666",
+      "mac_input": "b3ZlcmxvYmJ5IHdvcmxkIHJlcXVlc3QgdjEEUE9TVAAwL3YxL3dvcmxkcy8wMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZi9kb25lAAAAAGscJ2DQJFR4orJT8gMEB6FuWsteUFdvzNpyT33hYY8gh8lGZg==",
+      "mac": "AwJYFEoOa9dldzUeZ0iswWIdC/a7CtYevEjjfkhmXJw=",
+      "authorization": "Overlobby key=z60xfKRROuCK1M9UvKJ3BzQRnxqOBzBiGnb2L75bZnc=, t=1797007200, mac=AwJYFEoOa9dldzUeZ0iswWIdC/a7CtYevEjjfkhmXJw="
+    }
+  ],
+  "permissions": {
+    "context": "overlobby-world-permit-v1\n",
+    "gate_signing_seed": "4e+ev4MpwqCttjI1gYOmAE/0Jq6NOXMedu0kHd2cF0Q=",
+    "gate_public_key": "rj2rb9Q5ptnSkI71SDdO8JrmPCrjogaLUuVjHaQeWnI=",
+    "good": [
+      {
+        "name": "term 1",
+        "world": "0123456789abcdef0123456789abcdef",
+        "term": 1,
+        "host_key": "zccWi4lRhrlvs4h//w601dZXdhT6mvY1kAdY5flsew8=",
+        "game": "42",
+        "issued": 1797000000,
+        "body": "AQEjRWeJq83vASNFZ4mrze8AAAAAAAAAAc3HFouJUYa5b7OIf/8OtNXWV3YU+pr2NZAHWOX5bHsPAAAAAAAAACoAAAAAaxwLQA==",
+        "permission": "AQEjRWeJq83vASNFZ4mrze8AAAAAAAAAAc3HFouJUYa5b7OIf/8OtNXWV3YU+pr2NZAHWOX5bHsPAAAAAAAAACoAAAAAaxwLQIDekYKfnNypIT66BrZ/Up+MFNrnUxq/MagVwqn+wVHpsSDUIgjC7tUfWsbRIb6KI4f8F/+XpGbvy7iumA8XYww="
+      },
+      {
+        "name": "a large game id and term",
+        "world": "ffeeddccbbaa99887766554433221100",
+        "term": 123456789,
+        "host_key": "zccWi4lRhrlvs4h//w601dZXdhT6mvY1kAdY5flsew8=",
+        "game": "18000000000000000001",
+        "issued": 1797086400,
+        "body": "Af/u3cy7qpmId2ZVRDMiEQAAAAAAB1vNFc3HFouJUYa5b7OIf/8OtNXWV3YU+pr2NZAHWOX5bHsP+czYocUIAAEAAAAAax1cwA==",
+        "permission": "Af/u3cy7qpmId2ZVRDMiEQAAAAAAB1vNFc3HFouJUYa5b7OIf/8OtNXWV3YU+pr2NZAHWOX5bHsP+czYocUIAAEAAAAAax1cwMxS1yEWQTaKbCa3hpI/H3t4SXN3jmMyspuPQV4vU/apcYFQPIhvXik4IQDJ9GRW82Wk+FJILN88fTPFgXzyjwM="
+      }
+    ],
+    "bad": [
+      {
+        "name": "a bit of the body changed",
+        "permission": "AQEjRWeJq83vASJFZ4mrze8AAAAAAAAAAc3HFouJUYa5b7OIf/8OtNXWV3YU+pr2NZAHWOX5bHsPAAAAAAAAACoAAAAAaxwLQIDekYKfnNypIT66BrZ/Up+MFNrnUxq/MagVwqn+wVHpsSDUIgjC7tUfWsbRIb6KI4f8F/+XpGbvy7iumA8XYww="
+      },
+      {
+        "name": "signed over another context",
+        "permission": "AQEjRWeJq83vASNFZ4mrze8AAAAAAAAAAc3HFouJUYa5b7OIf/8OtNXWV3YU+pr2NZAHWOX5bHsPAAAAAAAAACoAAAAAaxwLQIYFElVW04HjmIrt0RX0I1oKi98B7Z1HOOB3vmjC1LZubBZzxkhh/42VLloZshkSgBa+wsWmvD3ehm0VVo1wcQs="
+      },
+      {
+        "name": "version 2",
+        "permission": "AgEjRWeJq83vASNFZ4mrze8AAAAAAAAAAc3HFouJUYa5b7OIf/8OtNXWV3YU+pr2NZAHWOX5bHsPAAAAAAAAACoAAAAAaxwLQEsAg1QljeHr538z/VKQedv25lhQonGhYiYoGrUby8iIQQi7HGBk/v1hz+WgCqvzMcYwbOnNRSqkG3C7aQcRTQM="
+      },
+      {
+        "name": "signed by another key",
+        "permission": "AQEjRWeJq83vASNFZ4mrze8AAAAAAAAAAc3HFouJUYa5b7OIf/8OtNXWV3YU+pr2NZAHWOX5bHsPAAAAAAAAACoAAAAAaxwLQD+IYhZBFOSQ3KZWJ04XSJDvYSn5HGygJZEYtDLcS9LieCfZyYV9aSDnw0kWAgColghGq9xxUIWTDBzk5i9DFgI="
+      },
+      {
+        "name": "one byte short",
+        "permission": "AQEjRWeJq83vASNFZ4mrze8AAAAAAAAAAc3HFouJUYa5b7OIf/8OtNXWV3YU+pr2NZAHWOX5bHsPAAAAAAAAACoAAAAAaxwLQIDekYKfnNypIT66BrZ/Up+MFNrnUxq/MagVwqn+wVHpsSDUIgjC7tUfWsbRIb6KI4f8F/+XpGbvy7iumA8XYw=="
+      }
+    ]
+  },
+  "statements": {
+    "context": "overlobby-world-gone-v1\n",
+    "pop_seed": "LfmV3NhisLNNyQYFOWgBqPKK0st7wiQlBFmcZgIYYPU=",
+    "pop_public_key": "oaPJUODezWnmT4YcYqlzMYPMiXErP1cTS7u/v0Je4hc=",
+    "good": [
+      {
+        "name": "last seen known",
+        "world": "0123456789abcdef0123456789abcdef",
+        "term": 5,
+        "pop": 7,
+        "at": 1797000100,
+        "last_seen": 1797000040,
+        "body": "AQEjRWeJq83vASNFZ4mrze8AAAAAAAAABQAHAAAAAGscC6QAAAAAaxwLaA==",
+        "statement": "AQEjRWeJq83vASNFZ4mrze8AAAAAAAAABQAHAAAAAGscC6QAAAAAaxwLaEe9PH3Sm5LuyPaCRbHkJIN4LbP2uHx5b5vO8aXMnmHjSHI54nqc2rpQ7tDtyy1Ar/W4U7jZwIRM6IVSKBcTNgQ="
+      },
+      {
+        "name": "last seen unknown",
+        "world": "0123456789abcdef0123456789abcdef",
+        "term": 6,
+        "pop": 7,
+        "at": 1797000200,
+        "last_seen": 0,
+        "body": "AQEjRWeJq83vASNFZ4mrze8AAAAAAAAABgAHAAAAAGscDAgAAAAAAAAAAA==",
+        "statement": "AQEjRWeJq83vASNFZ4mrze8AAAAAAAAABgAHAAAAAGscDAgAAAAAAAAAAKEPcY9MX5NQymeAp/nDF43BxoOOzxyaHylsFBYF+Wfql+4oGdMEOTUP5LOW0Y8t6Nm3rz3Oq6qNfMJD23xKvAY="
+      }
+    ],
+    "bad": [
+      {
+        "name": "a bit of the body changed",
+        "statement": "AQEjRWeJq83vASNFZ4mrze8AAAABAAAABQAHAAAAAGscC6QAAAAAaxwLaEe9PH3Sm5LuyPaCRbHkJIN4LbP2uHx5b5vO8aXMnmHjSHI54nqc2rpQ7tDtyy1Ar/W4U7jZwIRM6IVSKBcTNgQ="
+      },
+      {
+        "name": "signed over another context",
+        "statement": "AQEjRWeJq83vASNFZ4mrze8AAAAAAAAABQAHAAAAAGscC6QAAAAAaxwLaKQX37d0136Aj55c5xjTxzqFHpIrU3/Gip6hto4csu6DBKpEPhCZid1gzhcKF6qGs8AxMzan+hH1eQWSncnPhww="
+      },
+      {
+        "name": "signed by another PoP's key",
+        "statement": "AQEjRWeJq83vASNFZ4mrze8AAAAAAAAABQAHAAAAAGscC6QAAAAAaxwLaAMA5Fb8bONUFEiw2oMva5o8x3M6b3c0XrHy916baSPd0/G4U2C/Ft3v/HY4Y1yfh8+qQDQHx1Jtma4BdLxz8gU="
+      }
+    ]
+  },
+  "packs": {
+    "good": [
+      {
+        "name": "a base pack",
+        "pack_name": "0000000000000001-0000000000000001",
+        "world": "0123456789abcdef0123456789abcdef",
+        "seq": 1,
+        "term": 1,
+        "prev": "",
+        "base": true,
+        "continues": false,
+        "entries": [
+          {
+            "kind": 1,
+            "folder": 1,
+            "dimension": "",
+            "region_x": 0,
+            "region_z": 0,
+            "index": 0,
+            "compression": 2,
+            "time": 1797000000,
+            "data": "AQgPFh0kKzI5QEdOVVxjanF4f4aNlJuiqbC3vsXM09rh6O/2/QQLEhkgJy41PENKUVhfZm10e4KJkJeepayzusHIz9bd5Ovy+QAHDhUcIyoxOD9GTVRbYmlwd36FjJOaoaivtg==",
+            "offset": 39,
+            "length": 100,
+            "sha256": "4303a0db0805657f94896cbe70712284dd3d74b1324a92b677b792b63b5d7538"
+          },
+          {
+            "kind": 1,
+            "folder": 1,
+            "dimension": "",
+            "region_x": -1,
+            "region_z": 2,
+            "index": 1023,
+            "compression": 2,
+            "time": 1797000001,
+            "data": "CRAXHiUsMzpBSE9WXWRrcnmAh46VnKOqsbi/xs3U2+Lp8Pf+BQ==",
+            "offset": 139,
+            "length": 37,
+            "sha256": "5397189018e5ef4d0add23c03db8a4a0edf6151c18b4eb1146dc80746e188ba8"
+          },
+          {
+            "kind": 1,
+            "folder": 2,
+            "dimension": "DIM-1",
+            "region_x": 0,
+            "region_z": -1,
+            "index": 33,
+            "compression": 130,
+            "time": 1797000002,
+            "data": "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dzj6vH4/wYNFBsiKTA3PkVMU1phaG92fYSLkpmgp661vA==",
+            "offset": 176,
+            "length": 64,
+            "sha256": "39e3d7b6b5d075d37d053ad89b24b41bef4f3c29760c84447cab3f3be1882241"
+          },
+          {
+            "kind": 2,
+            "path": "level.dat",
+            "data": "BQwTGiEoLzY9REtSWWBnbnV8g4qRmJ+mrbS7wsnQ197l7PP6AQgPFh0kKzI5QEdOVVw=",
+            "offset": 240,
+            "length": 50,
+            "sha256": "6ac9f5974643c7e5bd142199c2ec0649438b61cd134ebb9afc720672a2f9e162"
+          },
+          {
+            "kind": 2,
+            "path": "playerdata/069a79f4-44e9-4726-a5be-fca90e38aaf5.dat",
+            "data": "CxIZICcuNTxDSlFYX2ZtdHuCiZA=",
+            "offset": 290,
+            "length": 20,
+            "sha256": "fd08207e07397a122c5cdf3601f889d02cfe59f94c4c1eb1efc4bf097a60e926"
+          }
+        ],
+        "pack": "T1ZMUAEBASNFZ4mrze8BI0VniavN7wAAAAAAAAABAAAAAAAAAAEAAQgPFh0kKzI5QEdOVVxjanF4f4aNlJuiqbC3vsXM09rh6O/2/QQLEhkgJy41PENKUVhfZm10e4KJkJeepayzusHIz9bd5Ovy+QAHDhUcIyoxOD9GTVRbYmlwd36FjJOaoaivtgkQFx4lLDM6QUhPVl1ka3J5gIeOlZyjqrG4v8bN1Nvi6fD3/gUDChEYHyYtNDtCSVBXXmVsc3qBiI+WnaSrsrnAx87V3OPq8fj/Bg0UGyIpMDc+RUxTWmFob3Z9hIuSmaCnrrW8BQwTGiEoLzY9REtSWWBnbnV8g4qRmJ+mrbS7wsnQ197l7PP6AQgPFh0kKzI5QEdOVVwLEhkgJy41PENKUVhfZm10e4KJkAAAAAUBAQAAAAAAAAAAAAAAAAJrHAtAAAAAAAAAACcAAABkQwOg2wgFZX+UiWy+cHEihN09dLEySpK2d7eStjtddTgBAQAA/////wAAAAID/wJrHAtBAAAAAAAAAIsAAAAlU5cYkBjl700K3SPAPbikoO32FRwYtOsRRtyAdG4Yi6gBAgAFRElNLTEAAAAA/////wAhgmscC0IAAAAAAAAAsAAAAEA549e2tdB1030FOtibJLQb7088KXYMhER8qz874YgiQQIACWxldmVsLmRhdAAAAAAAAADwAAAAMmrJ9ZdGQ8flvRQhmcLsBklDi2HNE067mvxyBnKi+eFiAgAzcGxheWVyZGF0YS8wNjlhNzlmNC00NGU5LTQ3MjYtYTViZS1mY2E5MGUzOGFhZjUuZGF0AAAAAAAAASIAAAAU/Qggfgc5ehIsXN82AfiJ0Cz+WflMTB6x78S/CXpg6SYAAAAAAAABNgAAAAWyCXmapIl3obNuBxoWh0oGPaT5TS1YyjOIhDRxKQ/Ui09WTEU=",
+        "sha256": "baaf6f5b35796aa239fb6e4377db34affebb77ffbb0c4d6f14f7341b276bad40"
+      },
+      {
+        "name": "a pack that goes on, with gone entries and a dimension of a data pack",
+        "pack_name": "0000000000000002-0000000000000001",
+        "world": "0123456789abcdef0123456789abcdef",
+        "seq": 2,
+        "term": 1,
+        "prev": "0000000000000001-0000000000000001",
+        "base": false,
+        "continues": true,
+        "entries": [
+          {
+            "kind": 1,
+            "folder": 3,
+            "dimension": "dimensions/minecraft/the_end",
+            "region_x": 3,
+            "region_z": 4,
+            "index": 5,
+            "compression": 2,
+            "time": 1797000060,
+            "data": "AgkQFx4lLDM6QQ==",
+            "offset": 72,
+            "length": 10,
+            "sha256": "f59f6b84765cfd55cb6a6af43b2a12cb7bb5bda368ce0dc4f4c0f5072eb9986a"
+          },
+          {
+            "kind": 3,
+            "folder": 1,
+            "dimension": "",
+            "region_x": -1,
+            "region_z": 2,
+            "index": 1023
+          },
+          {
+            "kind": 4,
+            "path": "data/raids.dat"
+          },
+          {
+            "kind": 2,
+            "path": "datapacks/Zoë's pack/pack.mcmeta",
+            "data": "AAcOFRw=",
+            "offset": 82,
+            "length": 5,
+            "sha256": "26a8ccb73711d258c230ec4321d8f6922cd051b2b803c030b4cf04de043099b6"
+          }
+        ],
+        "pack": "T1ZMUAECASNFZ4mrze8BI0VniavN7wAAAAAAAAACAAAAAAAAAAEhMDAwMDAwMDAwMDAwMDAwMS0wMDAwMDAwMDAwMDAwMDAxAgkQFx4lLDM6QQAHDhUcAAAABAEDABxkaW1lbnNpb25zL21pbmVjcmFmdC90aGVfZW5kAAAAAwAAAAQABQJrHAt8AAAAAAAAAEgAAAAK9Z9rhHZc/VXLamr0OyoSy3u1vaNozg3E9MD1By65mGoDAQAA/////wAAAAID/wQADmRhdGEvcmFpZHMuZGF0AgAhZGF0YXBhY2tzL1pvw6sncyBwYWNrL3BhY2subWNtZXRhAAAAAAAAAFIAAAAFJqjMtzcR0ljCMOxDIdj2kizQUbK4A8AwtM8E3gQwmbYAAAAAAAAAVwAAAAS5q1NO8aft2r+xCfNr0uwvOWK2cmfALYbKn82HyMQILE9WTEU=",
+        "sha256": "6dac5ec5ae39e42e4bb50021462a22214713e1335de2ae6429fc6daa6e5034a0"
+      }
+    ],
+    "bad": [
+      {
+        "name": "the end mark is not OVLE",
+        "pack": "T1ZMUAEAASNFZ4mrze8BI0VniavN7wAAAAAAAAADAAAAAAAAAAIhMDAwMDAwMDAwMDAwMDAwMi0wMDAwMDAwMDAwMDAwMDAxAQgPFh0kKzICCRAXHiUsMwAAAAICAAVhLmRhdAAAAAAAAABIAAAACFyqBI4C5SAwxSH4lmqOHxojPdFl2+Mmw2k2KmIn14gfAgAFYi5kYXQAAAAAAAAAUAAAAAjpy84v+ad/+JkogKvyqu4ilXCEjBu8h7jOYMf5Ia0xIAAAAAAAAABYAAAAApinXBGzQRg1MComaoWi/us7waSvXg+RkMdGslqHBJpFT1ZMRg=="
+      },
+      {
+        "name": "the trailer's hash is wrong",
+        "pack": "T1ZMUAEAASNFZ4mrze8BI0VniavN7wAAAAAAAAADAAAAAAAAAAIhMDAwMDAwMDAwMDAwMDAwMi0wMDAwMDAwMDAwMDAwMDAxAQgPFh0kKzICCRAXHiUsMwAAAAICAAVhLmRhdAAAAAAAAABIAAAACFyqBI4C5SAwxSH4lmqOHxojPdFl2+Mmw2k2KmIn14gfAgAFYi5kYXQAAAAAAAAAUAAAAAjpy84v+ad/+JkogKvyqu4ilXCEjBu8h7jOYMf5Ia0xIAAAAAAAAABYAAAAApmnXBGzQRg1MComaoWi/us7waSvXg+RkMdGslqHBJpFT1ZMRQ=="
+      },
+      {
+        "name": "an entry's data doesn't match its hash",
+        "pack": "T1ZMUAEAASNFZ4mrze8BI0VniavN7wAAAAAAAAADAAAAAAAAAAIhMDAwMDAwMDAwMDAwMDAwMi0wMDAwMDAwMDAwMDAwMDAxAQgPFh0kKzICCRAXHiUsMgAAAAICAAVhLmRhdAAAAAAAAABIAAAACFyqBI4C5SAwxSH4lmqOHxojPdFl2+Mmw2k2KmIn14gfAgAFYi5kYXQAAAAAAAAAUAAAAAjpy84v+ad/+JkogKvyqu4ilXCEjBu8h7jOYMf5Ia0xIAAAAAAAAABYAAAAApinXBGzQRg1MComaoWi/us7waSvXg+RkMdGslqHBJpFT1ZMRQ=="
+      },
+      {
+        "name": "a gap between entries",
+        "pack": "T1ZMUAEAASNFZ4mrze8BI0VniavN7wAAAAAAAAADAAAAAAAAAAIhMDAwMDAwMDAwMDAwMDAwMi0wMDAwMDAwMDAwMDAwMDAxAQgPFh0kKzICCRAXHiUsMwAAAAICAAVhLmRhdAAAAAAAAABIAAAACFyqBI4C5SAwxSH4lmqOHxojPdFl2+Mmw2k2KmIn14gfAgAFYi5kYXQAAAAAAAAAUQAAAAjpy84v+ad/+JkogKvyqu4ilXCEjBu8h7jOYMf5Ia0xIAAAAAAAAABYAAAAApCPvVpNJh4phIZzU1w6MACHbdG6dnYgM/gOdfVZIx52T1ZMRQ=="
+      },
+      {
+        "name": "a refused path",
+        "pack": "T1ZMUAEAASNFZ4mrze8BI0VniavN7wAAAAAAAAADAAAAAAAAAAIhMDAwMDAwMDAwMDAwMDAwMi0wMDAwMDAwMDAwMDAwMDAxAQgPFh0kKzICCRAXHiUsMwAAAAICAAguLi9hLmRhdAAAAAAAAABIAAAACFyqBI4C5SAwxSH4lmqOHxojPdFl2+Mmw2k2KmIn14gfAgAFYi5kYXQAAAAAAAAAUAAAAAjpy84v+ad/+JkogKvyqu4ilXCEjBu8h7jOYMf5Ia0xIAAAAAAAAABYAAAAAvMbJZ/2KsHNP2IbUoj0Fm3aKlw6ZQ51L5Tv5b0RYl8lT1ZMRQ=="
+      },
+      {
+        "name": "two paths equal after lower case",
+        "pack": "T1ZMUAEAASNFZ4mrze8BI0VniavN7wAAAAAAAAADAAAAAAAAAAIhMDAwMDAwMDAwMDAwMDAwMi0wMDAwMDAwMDAwMDAwMDAxAQgPFh0kKzICCRAXHiUsMwAAAAICAAVBLmRhdAAAAAAAAABIAAAACFyqBI4C5SAwxSH4lmqOHxojPdFl2+Mmw2k2KmIn14gfAgAFYS5kYXQAAAAAAAAAUAAAAAjpy84v+ad/+JkogKvyqu4ilXCEjBu8h7jOYMf5Ia0xIAAAAAAAAABYAAAAApB7wj7o9aqOjldqpQ1pi0GYn6Ice4In4TzS0DyDx81iT1ZMRQ=="
+      },
+      {
+        "name": "a file 14.1 leaves out",
+        "pack": "T1ZMUAEAASNFZ4mrze8BI0VniavN7wAAAAAAAAADAAAAAAAAAAIhMDAwMDAwMDAwMDAwMDAwMi0wMDAwMDAwMDAwMDAwMDAxAQgPFh0kKzICCRAXHiUsMwAAAAICAAVhLmRhdAAAAAAAAABIAAAACFyqBI4C5SAwxSH4lmqOHxojPdFl2+Mmw2k2KmIn14gfAgAMY2FjaGUuc3FsaXRlAAAAAAAAAFAAAAAI6cvOL/mnf/iZKICr8qruIpVwhIwbvIe4zmDH+SGtMSAAAAAAAAAAWAAAAAIKwtbhPZRYugD+z7im0UHyFlJ6DXRNSK85FoJzWAowQU9WTEU="
+      },
+      {
+        "name": "the first byte missing",
+        "pack": "VkxQAQABI0VniavN7wEjRWeJq83vAAAAAAAAAAMAAAAAAAAAAiEwMDAwMDAwMDAwMDAwMDAyLTAwMDAwMDAwMDAwMDAwMDEBCA8WHSQrMgIJEBceJSwzAAAAAgIABWEuZGF0AAAAAAAAAEgAAAAIXKoEjgLlIDDFIfiWao4fGiM90WXb4ybDaTYqYifXiB8CAAViLmRhdAAAAAAAAABQAAAACOnLzi/5p3/4mSiAq/Kq7iKVcISMG7yHuM5gx/khrTEgAAAAAAAAAFgAAAACmKdcEbNBGDUwKiZqhaL+6zvBpK9eD5GQx0ayWocEmkVPVkxF"
+      }
+    ]
+  },
+  "summaries": [
+    {
+      "name": "two packs",
+      "world": "0123456789abcdef0123456789abcdef",
+      "seq": 2,
+      "pack": "0000000000000002-0000000000000001",
+      "packs": [
+        "0000000000000001-0000000000000001",
+        "0000000000000002-0000000000000001"
+      ],
+      "entries": [
+        {
+          "kind": 1,
+          "folder": 1,
+          "dimension": "",
+          "region_x": 0,
+          "region_z": 0,
+          "index": 0,
+          "compression": 2,
+          "time": 1797000000,
+          "pack": 0,
+          "offset": 72,
+          "length": 100,
+          "sha256": "4303a0db0805657f94896cbe70712284dd3d74b1324a92b677b792b63b5d7538"
+        },
+        {
+          "kind": 2,
+          "path": "level.dat",
+          "pack": 1,
+          "offset": 72,
+          "length": 50,
+          "sha256": "6ac9f5974643c7e5bd142199c2ec0649438b61cd134ebb9afc720672a2f9e162"
+        }
+      ],
+      "summary": "T1ZMUwEBI0VniavN7wEjRWeJq83vAAAAAAAAAAIhMDAwMDAwMDAwMDAwMDAwMi0wMDAwMDAwMDAwMDAwMDAxAAAAAiEwMDAwMDAwMDAwMDAwMDAxLTAwMDAwMDAwMDAwMDAwMDEhMDAwMDAwMDAwMDAwMDAwMi0wMDAwMDAwMDAwMDAwMDAxAAAAAgEBAAAAAAAAAAAAAAAAAmscC0AAAAAAAAAAAAAAAEgAAABkQwOg2wgFZX+UiWy+cHEihN09dLEySpK2d7eStjtddTgCAAlsZXZlbC5kYXQAAAABAAAAAAAAAEgAAAAyasn1l0ZDx+W9FCGZwuwGSUOLYc0TTrua/HIGcqL54WI="
+    }
+  ],
+  "mod_lists": [
+    {
+      "name": "three mods, not in order",
+      "game_version": "1.21.4",
+      "loader": "fabric",
+      "loader_version": "0.16.10",
+      "mods": [
+        {
+          "id": "lithium",
+          "name": "Lithium",
+          "version": "mc1.21.4-0.14.7",
+          "sha512": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        },
+        {
+          "id": "Fabric-API",
+          "name": "Fabric API",
+          "version": "0.119.2+1.21.4",
+          "sha512": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+        },
+        {
+          "id": "create",
+          "name": "Create",
+          "version": "6.0.4",
+          "sha512": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+        }
+      ],
+      "lines": "minecraft 1.21.4\nloader fabric 0.16.10\nmod Fabric-API 0.119.2+1.21.4 b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\nmod create 6.0.4 c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\nmod lithium mc1.21.4-0.14.7 a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\n",
+      "hash": "5b183b9667fc012fdc9e9a9ca3c9110a051b3e72297cdbc495a4ec7288ae1a1e"
+    },
+    {
+      "name": "no mods",
+      "game_version": "26.4",
+      "loader": "neoforge",
+      "loader_version": "26.4.1-beta",
+      "mods": [],
+      "lines": "minecraft 26.4\nloader neoforge 26.4.1-beta\n",
+      "hash": "90d6b588d2bf81b81bf8b43a65d34f7d4c363925c108691abc7a626ce21a7846"
+    }
+  ],
+  "paths": {
+    "left_out": [
+      {
+        "path": "session.lock",
+        "reason": "session_lock"
+      },
+      {
+        "path": "DIM1/session.lock",
+        "reason": "session_lock"
+      },
+      {
+        "path": "data/cache.SQLITE",
+        "reason": "database"
+      },
+      {
+        "path": "mods/thing/store.db-wal",
+        "reason": "database"
+      },
+      {
+        "path": "x/db.ldb",
+        "reason": "database"
+      },
+      {
+        "path": "a.lock",
+        "reason": "database"
+      },
+      {
+        "path": "DistantHorizons/data.bin",
+        "reason": "cache"
+      },
+      {
+        "path": "data/XaeroWorldMap/a/b.dat",
+        "reason": "cache"
+      },
+      {
+        "path": "BlueMap/web/index.html",
+        "reason": "cache"
+      },
+      {
+        "path": "journeymap/x",
+        "reason": "cache"
+      }
+    ],
+    "taken": [
+      "level.dat",
+      "level.dat_old",
+      "playerdata/069a79f4-44e9-4726-a5be-fca90e38aaf5.dat",
+      "data/raids.dat",
+      "datapacks/Zoë's pack/pack.mcmeta",
+      "icon.png",
+      "dbx/a.dbx",
+      "region.txt",
+      "region/notes.txt",
+      "CONSOLE.txt",
+      "COM10.dat",
+      "a.b. c/d",
+      "conın$.txt"
+    ],
+    "chunk_files": [
+      "region/r.0.0.mca",
+      "DIM-1/entities/r.-1.2.mca",
+      "dimensions/minecraft/the_end/poi/r.3.-4.mca",
+      "region/c.31.-64.mcc"
+    ],
+    "refused": [
+      {
+        "path": "",
+        "rule": 1
+      },
+      {
+        "path": "/level.dat",
+        "rule": 2
+      },
+      {
+        "path": "a//b",
+        "rule": 2
+      },
+      {
+        "path": "./a",
+        "rule": 2
+      },
+      {
+        "path": "a/../b",
+        "rule": 2
+      },
+      {
+        "path": "a\\b",
+        "rule": 2
+      },
+      {
+        "path": "C:a",
+        "rule": 2
+      },
+      {
+        "path": "a*",
+        "rule": 2
+      },
+      {
+        "path": "a?",
+        "rule": 2
+      },
+      {
+        "path": "a\"",
+        "rule": 2
+      },
+      {
+        "path": "a<b",
+        "rule": 2
+      },
+      {
+        "path": "a>b",
+        "rule": 2
+      },
+      {
+        "path": "a|b",
+        "rule": 2
+      },
+      {
+        "path": "a\u0001b",
+        "rule": 2
+      },
+      {
+        "path": "ab",
+        "rule": 2
+      },
+      {
+        "path": "a.",
+        "rule": 3
+      },
+      {
+        "path": "a ",
+        "rule": 3
+      },
+      {
+        "path": "a./b",
+        "rule": 3
+      },
+      {
+        "path": "CON",
+        "rule": 4
+      },
+      {
+        "path": "con.txt",
+        "rule": 4
+      },
+      {
+        "path": "Aux .dat",
+        "rule": 4
+      },
+      {
+        "path": "x/nul",
+        "rule": 4
+      },
+      {
+        "path": "COM1.log",
+        "rule": 4
+      },
+      {
+        "path": "lpt9",
+        "rule": 4
+      },
+      {
+        "path": "COM²",
+        "rule": 4
+      },
+      {
+        "path": "conin$.x",
+        "rule": 4
+      },
+      {
+        "path": "CONOUT$",
+        "rule": 4
+      },
+      {
+        "path": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "rule": 1
+      },
+      {
+        "path": "a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a",
+        "rule": 1
+      },
+      {
+        "path": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé/éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé/a",
+        "rule": 1
+      },
+      {
+        "path": "session.lock",
+        "rule": 6
+      },
+      {
+        "path": "region/r.0.0.mca",
+        "rule": 6
+      },
+      {
+        "path": "entities/c.1.1.mcc",
+        "rule": 6
+      },
+      {
+        "path": "Region/r.0.0.mca",
+        "rule": 6
+      },
+      {
+        "path": "DIM1/POI/C.1.-2.MCC",
+        "rule": 6
+      }
+    ],
+    "dimensions": [
+      {
+        "dimension": "",
+        "rule": null
+      },
+      {
+        "dimension": "DIM-1",
+        "rule": null
+      },
+      {
+        "dimension": "dimensions/minecraft/the_end",
+        "rule": null
+      },
+      {
+        "dimension": "../x",
+        "rule": 2
+      },
+      {
+        "dimension": "CON",
+        "rule": 4
+      }
+    ],
+    "together": [
+      {
+        "paths": [
+          "level.dat",
+          "Level.DAT"
+        ],
+        "collide": [
+          "level.dat",
+          "Level.DAT"
+        ]
+      },
+      {
+        "paths": [
+          "café/a",
+          "café/a"
+        ],
+        "collide": [
+          "café/a",
+          "café/a"
+        ]
+      },
+      {
+        "paths": [
+          "data",
+          "data/raids.dat"
+        ],
+        "collide": [
+          "data",
+          "data/raids.dat"
+        ]
+      },
+      {
+        "paths": [
+          "a/b/c",
+          "a/b"
+        ],
+        "collide": [
+          "a/b/c",
+          "a/b"
+        ]
+      },
+      {
+        "paths": [
+          "region/r.0.0.mca",
+          "region/r.0.0.mca/x"
+        ],
+        "collide": [
+          "region/r.0.0.mca",
+          "region/r.0.0.mca/x"
+        ]
+      },
+      {
+        "paths": [
+          "level.dat",
+          "data/raids.dat",
+          "datapacks/a/pack.mcmeta"
+        ],
+        "collide": null
+      },
+      {
+        "paths": [
+          "ΣΑΣ",
+          "σας"
+        ],
+        "collide": [
+          "ΣΑΣ",
+          "σας"
+        ]
+      }
+    ]
+  }
+}

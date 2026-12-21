@@ -19,7 +19,7 @@ import java.util.function.Predicate;
 
 /** Some locations, an API and a signed list of them, with the test settings that lead there. */
 public final class FakeNet implements AutoCloseable {
-    private static final List<String> PROPERTIES = List.of("api", "poplist", "poplistUrl", "poplistKeys", "trust", "udpPort");
+    private static final List<String> PROPERTIES = List.of("api", "poplist", "poplistUrl", "poplistKeys", "trust", "udpPort", "modrinth");
 
     public final FakeApi api;
     public final List<FakePop> pops = new ArrayList<>();
@@ -57,12 +57,35 @@ public final class FakeNet implements AutoCloseable {
         return Base64.getEncoder().encodeToString(Arrays.copyOfRange(der, der.length - 32, der.length));
     }
 
+    /** The extension bytes of the lists made from now on (PROTOCOL 8). */
+    public volatile byte[] extensions = new byte[0];
+
+    /** Tag 1: where the gate and storage are, and the gate's keys. */
+    public static byte[] worldsTag(String gate, String storage, byte[]... keys) {
+        ByteArrayOutputStream v = new ByteArrayOutputStream();
+        for (String s : List.of(gate, storage)) {
+            v.write(s.length());
+            v.writeBytes(s.getBytes(StandardCharsets.UTF_8));
+        }
+        v.write(keys.length);
+        for (byte[] k : keys) v.writeBytes(k);
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        b.write(1);
+        b.write(v.size() >> 8);
+        b.write(v.size());
+        b.writeBytes(v.toByteArray());
+        return b.toByteArray();
+    }
+
     /** A list as the operator signs it. */
     public byte[] signedList(long serial, List<FakePop> pops) throws Exception {
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         b.writeBytes("GSPL".getBytes(StandardCharsets.US_ASCII));
         b.write(1);
-        b.writeBytes(ByteBuffer.allocate(20).putLong(serial).putLong(1).putShort((short) 0).putShort((short) pops.size()).array());
+        byte[] ext = extensions;
+        b.writeBytes(ByteBuffer.allocate(18).putLong(serial).putLong(1).putShort((short) ext.length).array());
+        b.writeBytes(ext);
+        b.writeBytes(ByteBuffer.allocate(2).putShort((short) pops.size()).array());
         for (FakePop p : pops) {
             ByteArrayOutputStream r = new ByteArrayOutputStream();
             r.write(p.id >> 8);

@@ -3,6 +3,7 @@ package com.overlobby.mod.client;
 import com.overlobby.core.Overlobby;
 import com.overlobby.core.Overlobby.Phase;
 import com.overlobby.core.Overlobby.State;
+import com.overlobby.core.Worlds;
 import com.overlobby.mod.WorldSide;
 import com.overlobby.mod.WorldSide.Guest;
 import com.overlobby.shared.BrowserLink;
@@ -12,14 +13,17 @@ import com.overlobby.shared.Words;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 
-/** Pause menu, Friends: the address, who is on, who waits, and what is wrong. */
+/**
+ * Pause menu, Friends: the address, who is on, who waits, and what is wrong; and "Shared world", the one
+ * way to the world's copy with us.
+ */
 final class FriendsPage extends Page {
     private static final URI TERMS = URI.create("https://overlobby.com/terms");
     private static final URI DOWNLOAD = URI.create("https://overlobby.com/minecraft");
 
-    private int page;
     private int copiedTicks;
     /** The sign-in link, if no browser came for it. */
     private volatile URI unopened;
@@ -29,12 +33,12 @@ final class FriendsPage extends Page {
     }
 
     /** One line of the list: someone who waits, or someone who plays. */
-    private record Row(Person person, boolean waits, boolean commands) {}
+    private record Row(Person person, boolean waits) {}
 
     private List<Row> rows() {
         List<Row> rows = new ArrayList<>();
-        for (Waiting one : world.sharing().door().waiting()) rows.add(new Row(one.person(), true, false));
-        for (Guest one : world.guests()) rows.add(new Row(one.person(), false, one.commands()));
+        for (Waiting one : world.sharing().door().waiting()) rows.add(new Row(one.person(), true));
+        for (Guest one : world.guests()) rows.add(new Row(one.person(), false));
         return rows;
     }
 
@@ -42,8 +46,9 @@ final class FriendsPage extends Page {
     Object contents() {
         State state = world.state();
         return List.of(rows(), world.sharing().isShared(), world.refusal(), state.phase(), state.problem(),
-                state.address(), guestLine(), state.newerVersion(), location(), world.canGiveCommands(),
-                world.sharing().people().blocked().size(), voiceFails(), copiedTicks > 0, world.sharing().door().asks(), unopened != null);
+                address(), guestLine(), state.newerVersion(), location(), world.sharing().door().blocked().size(),
+                voiceFails(), copiedTicks > 0, world.sharing().door().asks(), unopened != null,
+                ShareSwitch.on(world), SharedScreens.saveLine(), world.sharing().gameOnline(), ShareSwitch.gettingReady());
     }
 
     @Override
@@ -66,6 +71,32 @@ final class FriendsPage extends Page {
                 .orElse(Words.clean(state.chosenSite(), 40));
     }
 
+    /**
+     * The address friends join with. While the world is shared, the world's, which works whoever hosts:
+     * the same one the game had when it was turned on here.
+     */
+    private String address() {
+        if (ShareSwitch.on(world)) return ShareSwitch.address();
+        return world.state().address();
+    }
+
+    /** What the line under the address says, and whether all is well. */
+    private String status() {
+        if (!world.refusal().isEmpty()) return world.refusal();
+        if (ShareSwitch.on(world)) return Words.get(sharedOpen() ? "status.open" : "status.closed");
+        return Words.status(world.state());
+    }
+
+    private boolean good() {
+        if (!world.refusal().isEmpty()) return false;
+        if (ShareSwitch.on(world)) return sharedOpen();
+        return world.state().phase() == Phase.OPEN;
+    }
+
+    private static boolean sharedOpen() {
+        return SharedScreens.hosted() != null && SharedScreens.status().phase() == Worlds.Phase.HOSTING;
+    }
+
     private boolean voiceFails() {
         State state = world.state();
         return state.phase() == Phase.OPEN && world.sharing().has(Overlobby.VOICE)
@@ -79,19 +110,20 @@ final class FriendsPage extends Page {
         boolean ended = state.phase() == Phase.SIGN_IN;
         int right = left + WIDTH;
         int top = 28;
+        String address = address();
 
-        if (shared && !state.address().isEmpty()) {
-            String address = fit(Words.clean(state.address(), 253), WIDTH - 110);
-            draw(draw -> draw.text(address, left, 34, ended ? Ui.GREY : Ui.LIME));
+        if (shared && !address.isEmpty()) {
+            String shown = fit(Words.clean(address, 253), WIDTH - 110);
+            draw(draw -> draw.text(shown, left, 34, ended ? Ui.GREY : Ui.LIME));
             button(right - 100, top, 100, Words.get(copiedTicks > 0 ? "friends.copied" : "friends.copy"), () -> {
-                Ui.copy(state.address());
-                copiedTicks = 30;
+                Ui.copy(address);
+                copiedTicks = COPIED_TICKS;
             });
             top += ROW;
         }
 
-        String status = fit(world.refusal().isEmpty() ? Words.status(state) : world.refusal(), WIDTH - 14);
-        boolean good = world.refusal().isEmpty() && state.phase() == Phase.OPEN;
+        String status = fit(status(), WIDTH - 14);
+        boolean good = good();
         int statusY = top + 4;
         draw(draw -> {
             draw.box(left, statusY, 7, 7, good ? Ui.LIME : shared ? Ui.AMBER : Ui.GREY);
@@ -101,65 +133,79 @@ final class FriendsPage extends Page {
 
         // From the bottom up, so the list gets what is left.
         int bottom = height - 28;
-        button(width / 2 + 5, bottom, 150, Words.get("friends.done"), this::onClose);
-        if (shared) {
-            button(width / 2 - 155, bottom, 150, Words.get("friends.stop"), world::unshare);
+        if (!shared) {
+            pair(left, bottom, Words.get("friends.start"), this::goOnline, Words.get("friends.done"), this::onClose);
+            return;
+        }
+        int blocked = world.sharing().door().blocked().size();
+        if (blocked > 0) {
+            pair(left, bottom, Words.get("friends.blocked", blocked), () -> Ui.show(new BlockedPage(world, this)),
+                    Words.get("friends.done"), this::onClose);
         } else {
-            button(width / 2 - 155, bottom, 150, Words.get("friends.start"), this::goOnline);
+            centred(bottom, Words.get("friends.done"), this::onClose);
         }
-        if (shared) {
-            bottom -= ROW;
-            int blocked = world.sharing().people().blocked().size();
-            button(left, bottom, 150, fit(Words.get("location.button", location()), 140),
-                    () -> Ui.show(new LocationPage(world, this)));
-            if (blocked > 0) {
-                button(left + 160, bottom, 150, Words.get("friends.blocked", blocked),
-                        () -> Ui.show(new BlockedPage(world, this)));
-            }
-            bottom -= ROW;
-            boolean asks = world.sharing().door().asks();
-            button(left, bottom, WIDTH, Words.get("lan.ask", Words.get(asks ? "on" : "off")), () -> {
-                world.sharing().ask(!asks);
-                rebuild();
-            });
+        // Two rows above Done, and the line of the shared world between.
+        int second = bottom - ROW - 16;
+        boolean on = ShareSwitch.on(world);
+        Button sharedButton = button(left, second, HALF, Words.get("shared.button", Words.get(on ? "on" : "off")), () -> {
+            if (on) Ui.show(new SharedWorldPage(world, this));
+            else ShareSwitch.turnOn(world, this);
+        });
+        // Its page has nothing to show until the world is shared.
+        sharedButton.active = !ShareSwitch.gettingReady();
+        // Shared, the game is the world's: "Turn off" in its page is the way back.
+        if (world.sharing().gameOnline() && !on) button(left + HALF + 10, second, HALF, Words.get("friends.stop"), world::unshare);
+        SharedScreens.Line line = SharedScreens.saveLine();
+        if (on || ShareSwitch.failedToTurnOn()) {
+            String text = fit(line.text(), WIDTH);
+            int lineY = second + ROW;
+            int center = text.equals(line.text()) && font.width(text) <= HALF ? left + HALF / 2 : width / 2;
+            draw(draw -> draw.centered(text, center, lineY, line.wrong() ? Ui.AMBER : Ui.GREY));
         }
+        int first = second - ROW;
+        boolean asks = world.sharing().door().asks();
+        button(left, first, HALF, fit(Words.get("lan.ask", Words.get(asks ? "on" : "off")), HALF - 10), () -> {
+            world.sharing().ask(!asks);
+            rebuild();
+        });
+        button(left + HALF + 10, first, HALF, fit(Words.get("location.button", location()), HALF - 10),
+                () -> Ui.show(new LocationPage(world, this)));
+        int above = first;
         if (!state.newerVersion().isEmpty()) {
-            bottom -= ROW;
+            above -= ROW;
             String update = Words.get("friends.update", Words.clean(state.newerVersion(), 20));
-            button(left, bottom, WIDTH, update, () -> Ui.browse(DOWNLOAD));
+            button(left, above, WIDTH, update, () -> Ui.browse(DOWNLOAD));
         }
         if (!state.account().isEmpty()) unopened = null;
         URI link = unopened;
         String guest = link == null ? guestLine() : Words.get("friends.no_browser");
-        if (shared && (ended || !guest.isEmpty())) {
-            bottom -= ROW;
-            int y = bottom + 6;
+        if (world.sharing().gameOnline() && !on && (ended || !guest.isEmpty())) {
+            above -= ROW;
+            int y = above + 6;
             draw(draw -> draw.text(guest, left, y, Ui.WHITE));
             if (link != null) {
-                button(right - 110, bottom, 110, Words.get("friends.copy_link"), () -> {
+                button(right - 110, above, 110, Words.get("friends.copy_link"), () -> {
                     Ui.copy(link.toString());
                     // It doesn't work for long. Pressing "Sign in" again gives a new one.
                     unopened = null;
                 });
             } else {
-                button(right - 110, bottom, 110, Words.get(ended ? "friends.sign_in" : "friends.keep"), this::signIn);
+                button(right - 110, above, 110, Words.get(ended ? "sign_in" : "friends.keep"), this::signIn);
             }
-            button(right - 155, bottom, 42, Words.get("friends.terms"), () -> Ui.browse(TERMS));
+            button(right - 155, above, 42, Words.get("friends.terms"), () -> Ui.browse(TERMS));
         }
         if (voiceFails()) {
-            bottom -= 12;
-            int y = bottom;
+            above -= 12;
+            int y = above;
             draw(draw -> draw.text(Words.get("friends.voice"), left, y, Ui.AMBER));
         }
-        if (shared) list(left, top, bottom);
+        list(left, top, above - 4);
     }
 
     private void list(int left, int top, int bottom) {
         List<Row> rows = rows();
         if (rows.isEmpty()) {
-            if (world.state().phase() == Phase.OPEN) {
-                draw(draw -> draw.text(Words.get("friends.nobody"), left, top + 6, Ui.GREY));
-            }
+            if (good()) draw(draw -> draw.text(Words.get("friends.nobody"), left, top + 6, Ui.GREY));
             return;
         }
         int fits = Math.max(1, (bottom - top) / ROW);
@@ -172,45 +218,37 @@ final class FriendsPage extends Page {
             row(row, left, y);
             y += ROW;
         }
-        if (pages) {
-            button(left, y, WIDTH, (page + 1) + " / " + (last + 1), () -> {
-                page = page == last ? 0 : page + 1;
-                rebuild();
-            });
-        }
+        if (pages) pager(left, y, WIDTH, last);
     }
 
     private void row(Row row, int left, int y) {
         int right = left + WIDTH;
         Person person = row.person();
+        String name = Words.clean(person.name(), 32);
         if (row.waits()) {
-            String text = fit(person.name() + " " + Words.get("friends.waiting"), WIDTH - 88);
-            draw(draw -> draw.text(text, left, y + 6, Ui.WHITE));
-            button(right - 83, y, 44, Words.get("friends.let_in"), () -> world.sharing().door().letIn(person));
-            button(right - 36, y, 36, Words.get("friends.block"), () -> world.block(person));
+            String text = fit(name + " " + Words.get("friends.waiting"), WIDTH - 100);
+            draw(draw -> {
+                draw.face(name, left, y + 5);
+                draw.text(text, left + 14, y + 6, Ui.WHITE);
+            });
+            button(right - 92, y, 50, Words.get("friends.let_in"), () -> world.sharing().door().letIn(person));
+            button(right - 38, y, 38, Words.get("friends.block"), () -> world.block(person));
             return;
         }
-        boolean commands = world.canGiveCommands();
-        // Room for 16 of the widest letters, the longest name there is, and for the ping.
-        int buttons = commands ? 171 : 83;
-        String name = fit(person.name(), WIDTH - buttons - 42);
+        String shown = fit(name, WIDTH - 70);
         draw(draw -> {
-            draw.text(name, left, y + 6, Ui.WHITE);
+            draw.face(name, left, y + 5);
             // Nothing until the game has measured it.
             world.guests().stream()
                     .filter(guest -> guest.person().id().equals(person.id()) && guest.pingMs() > 0)
                     .findFirst()
-                    .ifPresent(guest -> draw.text(Words.get("friends.ping", guest.pingMs()),
-                            right - buttons - 40, y + 6, Ui.GREY));
+                    .ifPresent(guest -> {
+                        String ping = Words.get("friends.ping", guest.pingMs());
+                        draw.text(ping, right - draw.font().width(ping), y + 6, Ui.GREY);
+                    });
         });
-        if (commands) {
-            button(right - 171, y, 85,
-                    Words.get("friends.commands", Words.get(row.commands() ? "on" : "off")),
-                    Words.get("friends.commands.hint"),
-                    () -> world.allowCommands(person.id(), !row.commands()));
-        }
-        button(right - 83, y, 44, Words.get("friends.remove"), () -> world.remove(person.id()));
-        button(right - 36, y, 36, Words.get("friends.block"), () -> world.block(person));
+        // The name opens what can be done about this player.
+        name(left + 14, y + 6, WIDTH - 70, shown, () -> Ui.show(new PlayerPage(world, person, this)));
     }
 
     private void goOnline() {

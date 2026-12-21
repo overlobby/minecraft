@@ -6,19 +6,32 @@
   "compatibilityLevel": "JAVA_${java}",
   "mixins": [
     "BanIpMixin",
+    "ChunkWritesMixin",
     "CommandsMixin",
     "ConnectionMixin",
+    "DataWritesMixin",
     "DedicatedServerMixin",
     "LoginMixin",
+    "PayloadMixin",
+    "PlayerListMixin",
     "ServerMixin",
+    "ServerConnectionMixin",
+    "ServerPayloadMixin",
     "StatusMixin"
   ],
   "client": [
+    "client.ClientLevelMixin",
+    "client.ClientLoginMixin",
+    "client.ClientPayloadMixin",
     "client.IntegratedServerMixin",
     "client.KeyboardMixin",
     "client.LanScreenMixin",
+    "client.LevelSummaryMixin",
     "client.MinecraftMixin",
-    "client.PauseScreenMixin"
+    "client.PauseScreenMixin",
+    "client.SelectWorldScreenMixin",
+    "client.WorldListEntryMixin",
+    "client.WorldSelectionListMixin"
   ],
   "injectors": {
     "defaultRequire": 0

@@ -23,6 +23,7 @@ import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.worldselection.WorldSelectionList;
 //? if >=1.21.9
 import net.minecraft.client.input.KeyEvent;
 
@@ -101,9 +102,66 @@ final class Remote {
             case "back" -> show(null);
             case "core" -> {
                 if (value.startsWith("newer")) FakeCore.last.newer(value.substring(6));
+                else if (value.startsWith("account")) FakeCore.last.signedIn(value.substring(8));
                 else if (value.startsWith("problem"))
                     FakeCore.last.push(Phase.PROBLEM, Problem.valueOf(value.substring(8)));
                 else FakeCore.last.push(Phase.valueOf(value), Problem.NONE);
+            }
+            case "worlds" -> {
+                return FakeWorlds.INSTANCE.command(value);
+            }
+            case "type" -> {
+                for (AbstractWidget widget : widgets()) {
+                    if (widget instanceof net.minecraft.client.gui.components.EditBox box) {
+                        box.setValue(value);
+                        return "ok";
+                    }
+                }
+                return "no box";
+            }
+            case "missing" -> {
+                // A page that only a server's message opens: made here, as the game would.
+                try {
+                    var world = FakeWorlds.INSTANCE.worldMods();
+                    var ours = com.overlobby.mod.Local.mods();
+                    if (world == null || ours == null) return "no mods yet";
+                    var check = com.overlobby.core.Worlds.ModCheck.of(world, ours);
+                    var make = Class.forName("com.overlobby.mod.client.MissingModsPage").getDeclaredConstructors()[0];
+                    make.setAccessible(true);
+                    show((Screen) make.newInstance(world, check, value));
+                } catch (ReflectiveOperationException e) {
+                    return "error " + e;
+                }
+            }
+            case "connect" -> {
+                // Joins from the title screen: a game that joins as it starts may draw before it has loaded.
+                try {
+                    Class<?> ui = Class.forName("com.overlobby.mod.client.Ui");
+                    var server = ui.getDeclaredMethod("server", String.class, String.class);
+                    server.setAccessible(true);
+                    var connect = ui.getDeclaredMethod("connect", Screen.class, net.minecraft.client.multiplayer.ServerData.class);
+                    connect.setAccessible(true);
+                    connect.invoke(null, screen(), server.invoke(null, "World", value));
+                } catch (ReflectiveOperationException e) {
+                    return "error " + e;
+                }
+            }
+            case "select" -> {
+                // The first world of the game's list, as a click on it would.
+                if (screen() == null) return "no screen";
+                for (GuiEventListener one : screen().children()) {
+                    if (one instanceof WorldSelectionList list) {
+                        for (Object entry : list.children()) {
+                            if (entry instanceof WorldSelectionList.WorldListEntry world) {
+                                list.setSelected(world);
+                                return "ok";
+                            }
+                        }
+                    }
+                }
+                return "no world in " + (screen().children().stream().filter(WorldSelectionList.class::isInstance)
+                        .map(l -> ((WorldSelectionList) l).children().stream().map(e -> e.getClass().getSimpleName()).toList().toString())
+                        .findFirst().orElse("no list"));
             }
             case "calls" -> {
                 return String.join(" | ", FakeCore.CALLS);
@@ -111,7 +169,7 @@ final class Remote {
             case "hooks" -> {
                 StringBuilder placed = new StringBuilder();
                 for (String hook : List.of("door", "commands", "status", "stop", "loaded", "published", "tick",
-                        "clientTick", "keys", "pause", "lan")) {
+                        "clientTick", "keys", "pause", "lan", "openShared", "worldInfo", "worldList", "signIn", "staySignedOut")) {
                     placed.append(hook).append('=').append(Hooks.has(hook)).append(' ');
                 }
                 return placed.toString();

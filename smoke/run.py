@@ -5,10 +5,12 @@
     smoke/run.sh voice 26.4 fabric 0.20.1 --mod VOICECHAT.jar
     smoke/run.sh server 26.4 fabric 0.20.1
     smoke/run.sh server 26.4 paper latest
+    smoke/run.sh worlds 26.4 fabric 0.20.1 [--shots FOLDER]
 
 client: one player opens a world; a second one, without any mod, joins, waits, is let in, removed and
-blocked. voice: the same with the voice chat mod. server: a dedicated server starts and answers its command. Needs Docker, the JDKs in ~/.jdks,
-and the jars of :mod:<target>:build and :mod:<target>:smokeJars.
+blocked. voice: the same with the voice chat mod. server: a dedicated server starts and answers its
+command. worlds: every screen of Shared world, against sample worlds, with a second player who has the
+mod and a third who is new to it (fresh: only that one). Needs Docker, the JDKs in ~/.jdks, and the jars of :mod:<target>:build and :mod:<target>:smokeJars.
 """
 
 import argparse
@@ -27,6 +29,17 @@ from accounts import Accounts, account_id
 from game import Box, CACHE, client_command, server_command
 
 HERE = pathlib.Path(__file__).resolve().parent
+# The id FakeWorlds gives the world Anna shares.
+OURS_ID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+TEXTS = HERE.parent / "shared/src/main/resources/com/overlobby/shared/en_us.properties"
+
+
+def text(key):
+    """One of the mod's texts, as the game shows it."""
+    for line in TEXTS.read_text(encoding="utf-8").splitlines():
+        if line.startswith(key + "="):
+            return line[len(key) + 1:]
+    raise KeyError(key)
 
 
 def free_port():
@@ -96,7 +109,7 @@ def status(port):
 
 
 class Player:
-    def __init__(self, test, name, loader, display, extra=(), remote=False, mods=()):
+    def __init__(self, test, name, loader, display, extra=(), remote=False, mods=(), props=None):
         self.test, self.name, self.display = test, name, display
         self.folder = test.work / name
         (self.folder / "mods").mkdir(parents=True, exist_ok=True)
@@ -108,7 +121,7 @@ class Player:
         (self.folder / "config").mkdir(exist_ok=True)
         (self.folder / "config/fml.toml").write_text("earlyWindowControl = false\n")
         # 26.x draws with Vulkan, and only in software when told to.
-        properties = test.accounts.properties() | {"renderpearl.vulkan.allowcpudevice": "1"}
+        properties = test.accounts.properties() | {"renderpearl.vulkan.allowcpudevice": "1"} | (props or {})
         if remote:
             self.port = free_port()
             properties |= {"overlobby.smoke.port": self.port}
@@ -190,8 +203,7 @@ class Test:
         host.on_screen("Singleplayer", 240)
         ok("started")
         host.click("Singleplayer", 30)
-        host.on_screen("Create New World", 60)
-        time.sleep(1)
+        self.create_world(host)
         # A world with commands, so we see that nobody is given them.
         self.more_commands(host)
         host.click("Create New World", 240)
@@ -274,7 +286,7 @@ class Test:
         time.sleep(20)
         host.ask("pause")
         host.click("Friends")
-        screen = host.on_screen("Commands: OFF")
+        host.on_screen("mossy_kay")
         host.shot("friends-playing")
         host.click("Location: Automatic")
         host.shot("location")
@@ -292,9 +304,13 @@ class Test:
         time.sleep(0.5)
         host.shot("friends-signin")
         host.ask("core OPEN")
+        # The player's name opens what the host can do about them.
+        host.click("mossy_kay")
+        host.on_screen("Commands: OFF")
+        host.shot("player")
         host.click("Commands: OFF")
         host.on_screen("Commands: ON")
-        host.click("Remove")
+        host.click("Kick")
         wait("removed", lambda: "mossy_kay" not in host.ask("players"), 20)
         time.sleep(1)
         friend.shot("friend-removed")
@@ -304,6 +320,7 @@ class Test:
         # Let in before: no question now. Then blocked, and blocked means out.
         friend = Player(self, "mossy_kay", "vanilla", 94, self.join(port))
         friend = self.enters(host, friend, port, "in without asking")
+        host.click("mossy_kay")
         host.on_screen("Commands: ON")
         host.click("Block")
         wait("blocked", lambda: "mossy_kay" not in host.ask("players"), 20)
@@ -329,16 +346,416 @@ class Test:
         host.ask("pause")
         host.click("Friends")
         host.click("Go offline")
-        wait("closed", lambda: "closeGame" in host.ask("calls"), 10)
+        # The second time: going offline while someone waited was the first.
+        wait("closed", lambda: host.ask("calls").count("closeGame") == 2, 10)
         host.on_screen("Go online")
         host.click("Go online")
         wait("shared again from the pause menu", lambda: host.ask("calls").count("| open ") == 3, 10)
         host.ask("back")
         host.ask("pause")
         host.click("Save and Quit")
-        wait("left", lambda: host.ask("calls").endswith("| close"), 30)
-        ok("leaving the world closes everything")
+        # The core lives as long as the game: leaving the world only takes it offline.
+        wait("left", lambda: host.ask("calls").count("closeGame") == 3, 30)
+        ok("leaving the world takes it offline")
         host.end()
+
+    def worlds(self):
+        """
+        Walks every screen of Shared world against sample worlds (FakeWorlds), and shoots each: Anna turns
+        it on for her open world, Ben, who has the mod too, joins, is asked to host it and is moved on, Anna turns it off
+        (a player joins it as any world) and on again, and Cleo, new to the mod, signs in from the world list and finds it there.
+        A player without the mod, over the local network, is moved on with the game's transfer; and a world opened from the
+        list, put online with the game's own Open to LAN screen, is turned on and off.
+        """
+        signed = {"overlobby.smoke.account": "acct"}
+        host = Player(self, "Anna", self.loader, 91, remote=True, props=signed)
+        wait("the game starts", lambda: host.try_ask("screen"), 240)
+        host.on_screen("Singleplayer", 240)
+        host.click("Singleplayer", 30)
+        self.create_world(host)
+        ok("name: " + host.ask("type Our base"))
+        self.more_commands(host)
+        host.click("Create New World", 240)
+        wait("the world", lambda: "world true" in host.try_ask("screen"), 240)
+        time.sleep(5)
+        ok("hooks: " + host.ask("hooks"))
+
+        # Online, and Ben joins with the mod.
+        host.ask("back")
+        host.ask("pause")
+        host.click("Friends")
+        host.click("Go online")
+        self.start_lan(host)
+        host.ask("back")
+        calls = wait("the core is opened", lambda: "open " in (c := host.ask("calls")) and c, 20)
+        port = int(re.search(r"open (\d+)", calls).group(1))
+        ben = Player(self, "Ben", self.loader, 92, remote=True, props=signed)
+        ben.on_screen("Singleplayer", 240)
+        # The title screen shows before the game has loaded all it draws with; joining then may fail on 1.18.
+        time.sleep(15)
+        ben.ask(f"connect 127.0.0.1:{port}")
+        wait("Ben is in", lambda: "Ben" in host.ask("players"), 300)
+        time.sleep(8)
+        if "Ben" not in host.ask("players"):
+            raise Failed(f"Ben's game left as it joined, see {ben.log}")
+        ok("Ben is in")
+
+        host.ask("pause")
+        host.click("Friends")
+        host.on_screen("Shared world: OFF")
+        host.shot("01-friends")
+        host.click("Shared world: OFF")
+        host.on_screen("Turn on")
+        host.shot("02-turn-on")
+        self.turn_on(host)
+        host.shot("03-getting-ready")
+        print("  open: " + host.ask("worlds open"), flush=True)
+        wait("hosted", lambda: "HOSTING" in host.ask("worlds status"), 60)
+        host.ask("worlds upload 40")
+        time.sleep(1.5)
+        host.shot("04-uploading")
+        host.ask("worlds failing")
+        time.sleep(1.5)
+        host.shot("05-not-saved")
+        host.ask("worlds hosting 20")
+        time.sleep(1.5)
+        host.shot("06-saved")
+
+        host.click("Shared world: ON")
+        host.on_screen("Invite a host")
+        time.sleep(1.5)
+        host.shot("07-shared-world")
+        host.click("Ben")
+        host.on_screen("Make owner")
+        host.shot("08-member")
+        host.click("Make owner")
+        host.on_screen("AskPage")
+        host.shot("09-make-owner")
+        host.click("Cancel")
+        host.click("Invite a host")
+        host.on_screen("Copy link")
+        time.sleep(1)
+        host.shot("10-invite")
+        host.click("Done")
+        host.click("Rewind")
+        host.on_screen("10 minutes ago")
+        host.shot("11-rewind-pick")
+        host.click("Before a")
+        host.on_screen("Everything")
+        host.click("Everything")
+        # FakeWorlds says something else is under way: the refusal shows.
+        host.on_screen("NoticePage")
+        time.sleep(1)
+        host.shot("11b-rewind-refused")
+        host.click("Done")
+        host.ask("pause")
+        host.click("Friends")
+        host.click("Shared world: ON")
+        host.click("Rewind")
+        host.on_screen("10 minutes ago")
+        host.click("10 minutes ago")
+        host.on_screen("Everything")
+        host.shot("12-rewind-what")
+        host.click("Only one player")
+        host.on_screen("Ben")
+        host.shot("13-rewind-who")
+        host.click("Cancel")
+        host.click("Cancel")
+        host.click("Cancel")
+        host.click("Turn off")
+        host.on_screen("AskPage")
+        host.shot("14-turn-off")
+        host.click("Cancel")
+        host.click("Done")
+
+        # The player menu: Anna lets Ben host; Ben is asked, signs in, and takes it.
+        ben.ask("worlds unavailable NOT_SIGNED_IN")
+        host.on_screen("FriendsPage")
+        host.click("Ben")
+        host.on_screen("Let Ben host: OFF")
+        host.shot("15-player-menu")
+        host.click("Let Ben host: OFF")
+        host.on_screen("Let Ben host: Asked")
+        host.shot("16-asked")
+        ben.on_screen("InviteAskPage", 30)
+        time.sleep(1)
+        ben.shot("17-ben-asked-signed-out")
+        ben.click("Sign in")
+        time.sleep(2)
+        ben.shot("18-ben-sign-in-link")
+        if "accept the code" in ben.log.read_text(errors="replace"):
+            raise Failed("the invite was taken before signing in")
+        ben.ask("worlds available")
+        wait("Ben takes the invite once signed in",
+             lambda: "[fake worlds] accept the code" in ben.log.read_text(errors="replace"), 30)
+        ben.ask("back")
+        time.sleep(0.5)
+        ben.shot("19-ben-toast")
+        ok("Ben is asked, signs in, and takes the invite")
+        host.ask("worlds accepted " + str(account_id("Ben")))
+        host.click("Done")
+        host.click("Ben")
+        host.on_screen("Let Ben host: ON", 30)
+        host.shot("20-can-host")
+
+        # Off again, then asked again: "Not now" takes nothing, and that server asks no more.
+        host.click("Let Ben host: ON")
+        host.on_screen("Let Ben host: OFF", 30)
+        time.sleep(11)
+        host.click("Let Ben host: OFF")
+        host.on_screen("Let Ben host: Asked")
+        ben.on_screen("InviteAskPage", 30)
+        time.sleep(1)
+        ben.shot("21-ben-asked")
+        ben.click("Not now")
+        host.click("Let Ben host: Asked")
+        host.on_screen("Let Ben host: OFF")
+        wait("the invite is cancelled", lambda: "cancelInvite" in host.log.read_text(errors="replace"), 10)
+        time.sleep(11)
+        host.click("Let Ben host: OFF")
+        host.on_screen("Let Ben host: Asked")
+        time.sleep(6)
+        if "InviteAskPage" in ben.ask("screen"):
+            raise Failed("asked again after Not now")
+        if ben.log.read_text(errors="replace").count("accept the code") != 1:
+            raise Failed("an invite was taken without a yes")
+        ok("Not now takes nothing, and asks no more")
+        host.click("Let Ben host: Asked")
+        # A player without the mod who came over the local network is moved on with the game's transfer
+        # (1.20.5 and newer), or told to join again.
+        lan = socket.gethostbyname(socket.gethostname())
+        friend = self.enters(host, Player(self, "mossy_kay", "vanilla", 98, self.join(port, lan)), port,
+                             "a player joins over the local network", lan)
+        # Moved on as at a hand-over: Ben came over this computer, so his mod gets MOVING, waits, and joins
+        # again at the address he came by.
+        print("  move away: " + host.ask("worlds moveaway"), flush=True)
+        # The page is up for a few seconds only: that Ben's game comes back by itself says it was there.
+        wait("Ben's game left", lambda: "Ben" not in host.ask("players"), 30)
+        wait("Ben is back", lambda: "Ben" in host.ask("players"), 90)
+        ok("MOVING reaches Ben, who joins again")
+        wait("mossy_kay is moved on", lambda: "mossy_kay" not in host.ask("players"), 30)
+        if self.at_least(1, 20, 5):
+            wait(f"mossy_kay's game goes to the world's address, see {friend.log}",
+                 lambda: "cozy-otter-4821.play.example.com" in friend.log.read_text(errors="replace"), 30)
+            ok("the game's transfer reaches a player over the local network")
+        else:
+            wait("mossy_kay is told", lambda: text("closing.moved") in host.log.read_text(errors="replace"), 30)
+            ok("a player over the local network is told to join again")
+        friend.end()
+        ben.end()
+        wait("Ben left", lambda: "Ben" not in host.ask("players"), 30)
+
+        # Turn off: the world stays open here, at the same address.
+        host.ask("back")
+        host.ask("pause")
+        host.click("Friends")
+        host.on_screen("FriendsPage")
+        host.click("Shared world: ON")
+        host.click("Turn off")
+        host.on_screen("AskPage")
+        host.click("Turn off")
+        host.on_screen("Shared world: OFF", 30)
+        time.sleep(2)
+        if "world true" not in host.ask("screen"):
+            raise Failed("the world closed on Turn off")
+        host.shot("22-turned-off")
+        ok("turned off, the world stays open")
+        # Online as any world at the same address: someone without the mod joins.
+        friend = self.enters(host, Player(self, "mossy_kay", "vanilla", 97, self.join(port)), port, "a player joins after Turn off")
+        friend.end()
+        wait("mossy_kay left", lambda: "mossy_kay" not in host.ask("players"), 30)
+        ok("joinable after Turn off")
+        host.click("Shared world: OFF")
+        self.turn_on(host)
+        print("  open: " + host.ask("worlds open"), flush=True)
+        wait("hosted again", lambda: "HOSTING" in host.ask("worlds status"), 60)
+        host.ask("worlds hosting 20")
+        host.click("Done") if "Done" in host.ask("screen") else None
+
+        # Save and quit: the world goes to Ben by itself.
+        host.ask("back")
+        host.ask("pause")
+        host.click("Save and quit")
+        host.on_screen("LeavingPage")
+        host.ask("worlds leaving 60")
+        time.sleep(1.5)
+        host.shot("23-taking-over")
+        host.ask("worlds anyway")
+        host.on_screen("Quit anyway")
+        host.shot("24-quit-anyway")
+        host.ask("worlds handing")
+        time.sleep(1.5)
+        host.shot("25-handing-over")
+        host.ask("worlds hosting 5")
+        wait("back in the world", lambda: host.try_ask("screen").startswith("none"), 20)
+        print("  moved: " + host.ask("worlds moved"), flush=True)
+        host.on_screen("MovingPage", 120)
+        time.sleep(2)
+        host.shot("26-ben-is-opening")
+        host.click("Cancel")
+        host.on_screen("Singleplayer", 60)
+
+        # The world list: who is on, and opening it when nobody is.
+        host.ask("worlds hostedby Ben")
+        time.sleep(1)
+        host.click("Singleplayer")
+        host.on_screen("Create New World")
+        host.ask("select")
+        time.sleep(1.5)
+        host.shot("27-list-playing")
+        host.click("Back") if "Back" in host.ask("screen") else host.click("Cancel")
+        host.ask("worlds hostedby ")
+        time.sleep(1)
+        host.click("Singleplayer")
+        host.on_screen("Create New World")
+        host.ask("select")
+        time.sleep(1.5)
+        host.shot("28-list-nobody")
+        host.click("Play Selected")
+        host.on_screen("HostingPage")
+        host.ask("worlds progress 35")
+        time.sleep(1.5)
+        host.shot("29-opening")
+        host.ask("worlds question")
+        host.on_screen("Continue from")
+        time.sleep(1)
+        host.shot("30-takeover-question")
+        host.click("Wait for Ben")
+        host.on_screen("MovingPage")
+        time.sleep(1)
+        host.shot("31-waiting-for-ben")
+        host.click("Cancel")
+        host.on_screen("Singleplayer", 30)
+
+        # Mods differ: the owner's question, and what a host lacks.
+        host.ask("worlds idle")
+        time.sleep(0.5)
+        host.ask("worlds modsdiffer owner")
+        host.on_screen("Use new mods")
+        time.sleep(1)
+        host.shot("32-use-new-mods")
+        host.click("Not now")
+        host.ask("worlds idle")
+        time.sleep(0.5)
+        host.ask("worlds modsdiffer trusted")
+        host.on_screen("Get them")
+        time.sleep(1)
+        host.shot("33-missing-mods")
+        host.click("Cancel")
+        # Last: Turn off takes our world off the fake list.
+        self.from_the_list(host)
+        host.end()
+        self.fresh()
+
+    def fresh(self):
+        """A friend new to the mod, with no worlds: the list stays, they sign in there, and Anna's is listed."""
+        cleo = Player(self, "Cleo", self.loader, 93, remote=True, props={"overlobby.smoke.friend": "true"})
+        cleo.on_screen("Singleplayer", 240)
+        time.sleep(15)
+        cleo.click("Singleplayer", 30)
+        cleo.on_screen("Sign in", 60)
+        time.sleep(1.5)
+        cleo.shot("34-cleo-sign-in")
+        cleo.click("Sign in")
+        time.sleep(2)
+        cleo.shot("35-cleo-link")
+        cleo.ask("core account cleo")
+        wait("Our base is listed", lambda: cleo.try_ask("select") == "ok", 30)
+        time.sleep(1.5)
+        cleo.shot("36-cleo-list")
+        if (self.work / "Cleo/saves").exists():
+            ok("saves: " + ", ".join(p.name for p in (self.work / "Cleo/saves").iterdir()))
+        cleo.click("Play Selected")
+        cleo.on_screen("HostingPage", 30)
+        time.sleep(1)
+        cleo.shot("37-cleo-opening")
+        if "host " + OURS_ID not in cleo.log.read_text(errors="replace"):
+            raise Failed("opening the listed world did not download it")
+        ok("a friend new to the mod finds the world and opens it")
+        cleo.click("Cancel")
+        cleo.end()
+
+    def from_the_list(self, host):
+        """
+        A world opened from the Singleplayer list, and put online with the game's own Open to LAN screen,
+        not with the Friends screen: Shared world on, then off, and the world stays open.
+        """
+        host.ask("worlds idle")
+        time.sleep(1)
+        if "Create New World" not in host.ask("screen"):
+            host.click("Singleplayer")
+        host.on_screen("Create New World")
+        host.click("Create New World")
+        time.sleep(1)
+        ok("name: " + host.ask("type Second base"))
+        host.click("Create New World", 240)
+        wait("the second world", lambda: "world true" in host.try_ask("screen"), 240)
+        time.sleep(5)
+        host.ask("pause")
+        self.save_and_quit(host)
+        host.click("Singleplayer")
+        host.on_screen("Create New World")
+        # Played last, so first in the list.
+        wait("a world selected", lambda: host.ask("select") == "ok", 10)
+        host.click("Play Selected")
+        wait("the world from the list", lambda: "world true" in host.try_ask("screen"), 240)
+        time.sleep(5)
+        opened = host.ask("calls").count("| open ")
+        host.ask("pause")
+        self.open_lan(host)
+        host.click("Friends online: OFF")
+        host.on_screen("Friends online: ON")
+        self.start_lan(host)
+        wait("online", lambda: host.ask("calls").count("| open ") > opened, 20)
+        host.ask("back")
+        host.ask("pause")
+        host.click("Friends")
+        host.click("Shared world: OFF")
+        self.turn_on(host)
+        print("  open: " + host.ask("worlds open"), flush=True)
+        wait("hosted", lambda: "HOSTING" in host.ask("worlds status"), 60)
+        if "share Second base" not in host.log.read_text(errors="replace"):
+            raise Failed("the world from the list was not the one shared")
+        ok("a world from the list, online by the game's own screen, is shared")
+        host.click("Shared world: ON")
+        host.click("Turn off")
+        host.on_screen("AskPage")
+        host.click("Turn off")
+        host.on_screen("Shared world: OFF", 30)
+        time.sleep(2)
+        if "world true" not in host.ask("screen"):
+            raise Failed("the world from the list closed on Turn off")
+        host.shot("22b-list-world-turned-off")
+        ok("and turned off, it stays open")
+        host.ask("back")
+        host.ask("pause")
+        self.save_and_quit(host)
+
+    def create_world(self, host):
+        """
+        From Singleplayer to the game's Create World screen. Signed out, the mod keeps the empty list
+        of worlds on screen, for its Sign in button: its Create New World leads on.
+        """
+        host.on_screen("Create New World", 60)
+        time.sleep(1)
+        screen = host.ask("screen")
+        if "Select World" in screen or "Play Selected" in screen:
+            host.click("Create New World")
+        time.sleep(1)
+
+    def save_and_quit(self, host):
+        """The game's own button, from the pause menu, back to the title."""
+        host.click("Save and Quit")
+        host.on_screen("Singleplayer", 60)
+
+    def at_least(self, *version):
+        return tuple(int(n) for n in self.mc.split(".")) >= version
+
+    def turn_on(self, host):
+        host.on_screen("Turn on")
+        host.click("Turn on")
+        host.on_screen("Shared world: ON")
+        time.sleep(1)
 
     def voice(self):
         """With the voice chat mod on both sides, given with --mod."""
@@ -371,6 +788,14 @@ class Test:
         ok("the voice port is taken back")
         host.end()
 
+    def open_lan(self, host):
+        """The game's own screen that opens the world to the network, from the pause menu."""
+        screen = host.ask("screen")
+        if "Open to LAN" in screen:
+            host.click("Open to LAN")
+        else:
+            host.click("World Options" if self.at_least(26, 3) else "Other Players")
+
     def start_lan(self, host):
         host.click("Start LAN World" if "Start LAN World" in host.ask("screen") else "Apply")
 
@@ -380,16 +805,17 @@ class Test:
             if label in screen:
                 host.click(label)
 
-    def join(self, port):
+    def join(self, port, at="127.0.0.1"):
         newer = tuple(int(n) for n in self.mc.split(".")[:2]) >= (1, 20)
-        return ["--quickPlayMultiplayer", f"127.0.0.1:{port}"] if newer else ["--server", "127.0.0.1", "--port", str(port)]
+        return ["--quickPlayMultiplayer", f"{at}:{port}"] if newer else ["--server", at, "--port", str(port)]
 
-    def enters(self, host, friend, port, what):
+    def enters(self, host, friend, port, what, at="127.0.0.1"):
         """
         NeoForge 26.4 beta drops some players without mods at this point, also in a world that only
         the local network sees: two of its threads add or remove the same filter. They join again, as people do.
         """
-        faults = ("Duplicate handler name: neoforge:vanilla_filter", "NoSuchElementException: neoforge:vanilla_filter")
+        faults = ("Duplicate handler name: neoforge:vanilla_filter", "NoSuchElementException: neoforge:vanilla_filter",
+                  "NoSuchElementException: net.neoforged.neoforge.network.filters.VanillaConnectionNetworkFilter")
         dropped = lambda: sum(host.log.read_text(errors="replace").count(fault) for fault in faults)
         for display in range(101, 106):
             before = dropped()
@@ -398,7 +824,7 @@ class Test:
                 return friend
             print("  note  dropped by a fault of NeoForge, joins again", flush=True)
             friend.end()
-            friend = Player(self, "mossy_kay", "vanilla", display, self.join(port))
+            friend = Player(self, "mossy_kay", "vanilla", display, self.join(port, at))
         raise Failed(what + ": dropped every time")
 
     def waiting(self, host, peek=False):
@@ -476,7 +902,7 @@ class Test:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("side", choices=["client", "voice", "server"])
+    parser.add_argument("side", choices=["client", "voice", "server", "worlds", "fresh"])
     parser.add_argument("mc")
     parser.add_argument("loader", choices=["fabric", "neoforge", "forge", "paper"])
     parser.add_argument("loader_version", help="for paper: latest")

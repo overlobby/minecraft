@@ -10,8 +10,8 @@ A security problem goes to security@overlobby.com, not into an issue: [SECURITY.
 
 | Folder | What | Minecraft classes |
 |---|---|---|
-| `core` | Keys, files, the connections to our locations, the API. Its interface is `com.overlobby.core.Overlobby` | none; only the JDK, Java 17 |
-| `shared` | What the mod and the plugin have in common: who may join, the texts, the server's command, finding what runs next to the game | none |
+| `core` | Keys, files, the connections to our locations, the API, shared worlds (the gate, storage, the world's files). Its interface is `com.overlobby.core.Overlobby`, with `Worlds`, the game's side `WorldHooks`, and `JsonReader` for the JSON the game's side reads | none; only the JDK, Java 17 |
+| `shared` | What the mod and the plugin have in common: who may join, the texts, the server's command, finding what runs next to the game; and the mod's parts of shared worlds that need no game (level.dat's bytes, the `overlobby:world` messages, the mod list) | none |
 | `mod` | Fabric, NeoForge and Forge, one source for every version | yes |
 | `plugin` | Paper and Spigot, one jar from 1.18.2 on: only their stable API | Bukkit's |
 | `smoke` | Tests in the real game | |
@@ -41,19 +41,25 @@ own, and a core that has no network, so it needs no Minecraft account and reache
 
 ## Rules
 
-- **Nothing waits on the game's thread.** Every method of `Overlobby` returns at once. Its
-  listeners are called on a thread of the core, so move to the game's thread before touching the
+- **Nothing waits on the game's thread.** Every method of `Overlobby` and `Worlds` returns at
+  once, but `awaitClosed`, for when the game stops. When the game closes, `Local.exit` waits up to
+  11 s on purpose: 10 s for a shared world's last save to be sent, then 1 s for the core to stop.
+  Listeners are called on a thread of the core, so move to the game's thread before touching the
   game (`server.execute`, `Minecraft.execute`, Bukkit's scheduler).
-- **The core has one network thread** (`Loop`), which owns nearly everything in `core.impl`. What
-  may wait (files, DNS, HTTP) runs elsewhere and comes back with `loop.execute`.
+- **The core has one network thread** (`Loop`), which owns nearly everything in `core.impl`, and
+  shared worlds one of their own (`control` in `SharedWorlds`). What may wait (files, DNS, HTTP)
+  runs elsewhere and comes back with `loop.execute`, or `onControl`.
 - **No libraries.** `core` and `shared` use only the JDK, and the jars hold only our own code.
 - **Everything from outside is checked.** That is what a location, the API, a player, a settings
   file or another program on the computer says. Lengths are capped before anything is allocated,
   and text is cleaned (`Text.clean`, `Words.clean`) before it is shown or logged.
 - **Never log or show** a player's address, a key, a token or the sign-in link. Error messages of
   the JDK can hold addresses: log the class of an exception, not its message.
-- **Only the signed list says what is dialled**: its hosts and addresses, the API,
-  the one URL for a newer list (`Settings`), and this computer.
+- **Only the signed list says what is dialled**: its hosts and addresses (the gate and storage of
+  shared worlds too), the API, the one URL for a newer list (`Settings`), and this computer. Modrinth
+  is asked only when the person presses the button to fetch a world's mods. A player's game asks
+  the server it was just playing on whether a moved world is open there again, as its server list
+  would.
 - **Every change to the game's classes is optional** (`require = 0`), so the game starts whatever
   another mod did. `Hooks` knows which are in place; what security depends on is checked there
   before a world is shared.
@@ -63,7 +69,8 @@ own, and a core that has no network, so it needs no Minecraft account and reache
 
 ## Tests and what is only for tests
 
-- `core` is tested against a location, an API and a network of its own (`core/src/test/.../fake`).
+- `core` is tested against a location, an API, a gate with its storage and a network of its own
+  (`core/src/test/.../fake`).
 - The `overlobby.test.*` system properties point the core at those. They count only when the file
   `overlobby-test.marker` is on the class path: add `project(path = ":core", configuration =
   "testSupport")` to a test's class path. `./gradlew :core:cli` shares a local port without the game,

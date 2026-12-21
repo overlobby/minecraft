@@ -2,9 +2,11 @@ package com.overlobby.mod.client;
 
 import com.overlobby.mod.Game;
 import com.overlobby.mod.WorldSide;
+import com.overlobby.shared.Words;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 //? if >=26.1 {
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -15,16 +17,27 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 *///?}
 
 /**
- * A screen of ours: built anew when what it shows has changed, and gone when the world is.
+ * A screen of ours: built anew when what it shows has changed, and gone when its world is. Pages of
+ * shared worlds have no world of this computer ({@code world} null): they also show on the title screen.
  */
 abstract class Page extends Screen {
     static final int WIDTH = 310;
+    /** Two buttons side by side fill {@link #WIDTH}, 10 apart. */
+    static final int HALF = WIDTH / 2 - 5;
+    /** A button alone in its row, in the middle. */
+    static final int BUTTON = 150;
     static final int ROW = 24;
+    /** The height of a line of text. */
+    static final int LINE = 11;
+    /** How long "Copied" stays on a button that copied something, in ticks. */
+    static final int COPIED_TICKS = 30;
 
     final WorldSide world;
     private final Screen back;
     private final List<Consumer<Draw>> drawn = new ArrayList<>();
     private Object built;
+    /** Which page of a long list shows, for pages that have one. */
+    int page;
 
     Page(WorldSide world, Screen back, String title) {
         super(Game.text(title));
@@ -42,14 +55,23 @@ abstract class Page extends Screen {
     protected void init() {
         drawn.clear();
         built = contents();
-        drawn.add(draw -> draw.centered(title.getString(), width / 2, 12, Ui.WHITE));
         build(width / 2 - WIDTH / 2);
+        int y = titleY();
+        // A long world's name would run off a narrow screen.
+        String shown = fit(title.getString(), width - 20);
+        if (y >= 0) drawn.add(0, draw -> draw.centered(shown, width / 2, y, Ui.WHITE));
+    }
+
+    /** Where the title goes, once the page is built; below 0 for none. */
+    int titleY() {
+        return 12;
     }
 
     @Override
     public void tick() {
-        if (WorldSide.current() != world) {
-            Ui.show(null);
+        if (world != null && WorldSide.current() != world) {
+            // A page of a world that is gone; pages without one stay.
+            if (Ui.shown() == this) Ui.show(null);
         } else if (!contents().equals(built)) {
             rebuild();
         }
@@ -63,26 +85,69 @@ abstract class Page extends Screen {
         *///?}
     }
 
-    final void button(int x, int y, int width, String text, String hint, Runnable action) {
-        addRenderableWidget(Ui.button(x, y, width, text, hint, action));
+    final Button button(int x, int y, int width, String text, String hint, Runnable action) {
+        return addRenderableWidget(Ui.button(x, y, width, text, hint, action));
     }
 
-    final void button(int x, int y, int width, String text, Runnable action) {
-        button(x, y, width, text, "", action);
+    final Button button(int x, int y, int width, String text, Runnable action) {
+        return button(x, y, width, text, "", action);
     }
+
+    /** A button alone in its row, in the middle of the screen. */
+    final void centred(int y, String text, Runnable action) {
+        button(width / 2 - BUTTON / 2, y, BUTTON, fit(text, BUTTON - 8), action);
+    }
+
+    /** Two buttons side by side, across the page from {@code left}. */
+    final void pair(int left, int y, String first, Runnable firstAction, String second, Runnable secondAction) {
+        button(left, y, HALF, fit(first, HALF - 8), firstAction);
+        button(left + HALF + 10, y, HALF, fit(second, HALF - 8), secondAction);
+    }
+
+    /** "2 / 3": turns to the next page of a list of {@code last + 1} pages, and from the last to the first. */
+    final void pager(int x, int y, int width, int last) {
+        button(x, y, width, Words.get("page.of", page + 1, last + 1), () -> {
+            page = page == last ? 0 : page + 1;
+            turned();
+            rebuild();
+        });
+    }
+
+    /** Called as another page of the list comes. */
+    void turned() {}
 
     final void draw(Consumer<Draw> what) {
         drawn.add(what);
     }
 
+    /** Text over as many lines as it takes, as wide as {@code width}, centred on the page; returns the y below it. */
+    final int lines(int y, String text, int color, int width) {
+        for (String line : Ui.wrap(font, text, width)) {
+            int at = y;
+            draw(draw -> draw.centered(line, this.width / 2, at, color));
+            y += LINE;
+        }
+        return y;
+    }
+
+    /** A name the person can click, in the game's plain-text style. */
+    final void name(int x, int y, int width, String text, Runnable action) {
+        addRenderableWidget(Ui.plain(x, y, Math.min(width, font.width(text)), text, font, action));
+    }
+
     /** Cut to fit, so nothing runs into a button. */
     final String fit(String text, int width) {
-        return font.width(text) <= width ? text : font.plainSubstrByWidth(text, width - font.width("…")) + "…";
+        return Ui.fit(font, text, width);
     }
 
     @Override
     public void onClose() {
         Ui.show(back);
+    }
+
+    /** The screen this page goes back to. */
+    final Screen back() {
+        return back;
     }
 
     @Override

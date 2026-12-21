@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
  * The signed list of locations: besides the API and where a newer list is, the only machines ever
  * dialled. Its format is that of {@code poplist.rs} in github.com/overlobby/agent; fields the mod doesn't need are skipped.
  */
-record PopList(long serial, long issuedAt, List<Pop> pops) {
+record PopList(long serial, long issuedAt, List<Pop> pops, WorldHosts worlds) {
     static final int MAX_BYTES = 1 << 20;
     private static final int MAX_POPS = 1024;
     private static final byte[] CONTEXT = "overlobby-poplist-v1\n".getBytes(StandardCharsets.US_ASCII);
@@ -24,6 +24,21 @@ record PopList(long serial, long issuedAt, List<Pop> pops) {
     /** At most two at a time, so that one can replace the other. */
     static final List<byte[]> TRUSTED = List.of(
             Base64.getDecoder().decode("KEkiS9ZBrSj0Z1XMpts6LoQtheQ1YS1ol1e0IqBFZbw="));
+
+    /**
+     * Where the gate and the storage of shared worlds are (PROTOCOL 8): the only other hosts these
+     * dial. Null in a list without them.
+     *
+     * @param gateKeys X25519 keys of the gate, the one to use first
+     */
+    record WorldHosts(String gate, int gatePort, String storage, int storagePort, List<byte[]> gateKeys) {
+        @Override
+        public String toString() {
+            return "WorldHosts";
+        }
+    }
+
+    private static final int TAG_WORLDS = 1;
 
     /**
      * @param host     without the port
@@ -70,7 +85,7 @@ record PopList(long serial, long issuedAt, List<Pop> pops) {
         if (r.u8() != 1) throw new Bytes.Malformed("format");
         long serial = r.u64();
         long issued = r.u64();
-        r.skip(r.u16());
+        WorldHosts worlds = extensions(r.part(r.u16()));
         int count = r.u16();
         if (count > MAX_POPS) throw new Bytes.Malformed("too many locations");
         List<Pop> pops = new ArrayList<>();
@@ -80,7 +95,49 @@ record PopList(long serial, long issuedAt, List<Pop> pops) {
             if (p.id == 0 || !ids.add(p.id)) throw new Bytes.Malformed("location id");
             pops.add(p);
         }
-        return new PopList(serial, issued, List.copyOf(pops));
+        return new PopList(serial, issued, List.copyOf(pops), worlds);
+    }
+
+    /** Items of u8 tag, u16 length, value. A broken one costs only what it says, never the locations. */
+    private static WorldHosts extensions(Bytes r) {
+        WorldHosts worlds = null;
+        Set<Integer> seen = new HashSet<>();
+        try {
+            while (r.left() > 0) {
+                int tag = r.u8();
+                Bytes value = r.part(r.u16());
+                if (!seen.add(tag)) return null;
+                if (tag == TAG_WORLDS) worlds = worlds(value);
+            }
+        } catch (Bytes.Malformed e) {
+            return null;
+        }
+        return worlds;
+    }
+
+    private static WorldHosts worlds(Bytes r) throws Bytes.Malformed {
+        String gate = r.str8();
+        String storage = r.str8();
+        int count = r.u8();
+        if (count < 1 || count > 2) return null;
+        List<byte[]> keys = new ArrayList<>();
+        for (int i = 0; i < count; i++) keys.add(r.bytes(32));
+        // Bytes after the keys are not what PROTOCOL 8 says: malformed, so no shared worlds.
+        if (r.left() != 0) return null;
+        String[] g = hostPort(gate);
+        String[] s = hostPort(storage);
+        if (g == null || s == null) return null;
+        return new WorldHosts(g[0], Integer.parseInt(g[1]), s[0], Integer.parseInt(s[1]), List.copyOf(keys));
+    }
+
+    /** {@code host} or {@code host:port}, 443 if none; null if it is anything else. */
+    private static String[] hostPort(String s) {
+        int colon = s.indexOf(':');
+        String host = colon < 0 ? s : s.substring(0, colon);
+        String port = colon < 0 ? "443" : s.substring(colon + 1);
+        if (!HOST.matcher(host).matches() || !port.matches("[0-9]{1,5}")) return null;
+        int p = Integer.parseInt(port);
+        return p < 1 || p > 65535 ? null : new String[] {host, String.valueOf(p)};
     }
 
     private static Pop pop(Bytes r) throws Bytes.Malformed {

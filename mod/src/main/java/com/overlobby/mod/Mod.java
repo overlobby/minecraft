@@ -22,12 +22,29 @@ public final class Mod {
         loader = loaderName;
     }
 
-    static Setup setup(Kind kind, Path folder) {
+    static String loader() {
+        return loader;
+    }
+
+    public static String gameVersion() {
         //? if >=1.21.6 {
-        String game = SharedConstants.getCurrentVersion().name();
+        return SharedConstants.getCurrentVersion().name();
         //?} else {
-        /*String game = SharedConstants.getCurrentVersion().getName();
+        /*return SharedConstants.getCurrentVersion().getName();
         *///?}
+    }
+
+    /** The game's data version, which its files carry. */
+    public static int dataVersion() {
+        //? if >=1.21.6 {
+        return SharedConstants.getCurrentVersion().dataVersion().version();
+        //?} else {
+        /*return SharedConstants.getCurrentVersion().getDataVersion().getVersion();
+        *///?}
+    }
+
+    static Setup setup(Kind kind, Path folder) {
+        String game = gameVersion();
         return new Setup(kind, folder, version(), game, loader, new Log() {
             @Override
             public void info(String message) {

@@ -41,6 +41,16 @@ public final class Words {
         return out.toString();
     }
 
+    /** A size in binary units, as the website shows it: "740 MB", "1.5 GB", "20 GB". */
+    public static String size(long bytes) {
+        long b = Math.max(0, bytes);
+        if (b < 1L << 30) return get("size.mb", Math.max(1, Math.round(b / (double) (1L << 20))));
+        double gb = b / (double) (1L << 30);
+        long tenths = Math.round(gb * 10);
+        String shown = gb >= 10 || tenths % 10 == 0 ? String.valueOf(Math.round(gb)) : tenths / 10 + "." + tenths % 10;
+        return get("size.gb", shown);
+    }
+
     /** The one status line. */
     public static String status(State state) {
         return switch (state.phase()) {
