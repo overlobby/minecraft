@@ -836,10 +836,10 @@ it downloads against its line.
 `kind`: `hour` (by the gate, at most one an hour), `rollback` (before a rollback), `mods`
 (by the API, before the mod list or game version changes). When the gate set the lock's
 `last_mark_at` but its write of that `hour` mark failed, the API writes it within the
-day, at the first pack of that second that ends a save. The API keeps `hour` marks of
-the last 24 hours, and of the last 7 days the first of each UTC day; `rollback` and `mods`
-marks for 7 days; it deletes the rest. Only the owner deletes one sooner (6.1), and the
-API when the world nears its ceiling, that is when less is left under it than the world
+day, at the first pack of that second that ends a save. The API keeps the newest 24
+`hour` marks, and of the last days the owner's plan gives (1 or more) the first of each UTC
+day; `rollback` and `mods` marks of those days, or newer than the oldest of the 24;
+it deletes the rest. Only the owner deletes one sooner (6.1), and the API when the world nears its ceiling, that is when less is left under it than the world
 grew in the last hour times 26 (at least the size limit or 256 MiB, whichever is less,
 at most twice the size limit): then the oldest half, never the newest, at most once in
 26 hours. A pack or summary goes only after two of the API's hourly passes, a day
