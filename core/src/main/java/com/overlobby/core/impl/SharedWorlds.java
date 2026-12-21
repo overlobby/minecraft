@@ -970,8 +970,7 @@ final class SharedWorlds implements Worlds {
             long stopTook = 0;
             // Whether the game's saving is to be turned on again: after every save but the last, whatever happened.
             boolean[] resume = {false};
-            // Whether this save scanned the world, with the repack it was given; sending packs made before
-            // is no repack.
+            // Whether this save scanned the world, with the repack it was given.
             boolean[] scanned = {false};
             try {
                 if (!n.saver.hasPending() && !roomToSave(n, lock, limit)) {
@@ -997,6 +996,8 @@ final class SharedWorlds implements Worlds {
                             resume[0] = false;
                             h.resumeSaving();
                         }
+                        // The gate would refuse it only once its first pack is up, at every try.
+                        if (x.changed() > 0 && limit > 0 && x.next().size() > limit) throw new Gate.Refused(413, "too_large", Map.of("limit", limit));
                         return x;
                     };
                     // How far the upload is, for the host's screens: a first one takes long.
@@ -1052,7 +1053,17 @@ final class SharedWorlds implements Worlds {
             throws IOException {
         Saver.Result r = saver.save(at, term, scan, repack, sent);
         if (!r.code().isEmpty() || r.complete()) return r;
-        return saver.save(r.lock() != null ? r.lock() : at, term, scan, repack, sent);
+        return saver.andAgain(r, r.lock() != null ? r.lock() : at, term, scan, repack, sent);
+    }
+
+    /**
+     * The lock as a save left it, unless a newer one is known: also after one that failed with a part of it
+     * pointed at, or the next save would take its own part for somebody else's. On {@link #control}.
+     */
+    void movedOn(WorldSession n, WorldState.Lock lock) {
+        if (s != n || n.machine == null || lock == null) return;
+        if (n.last != null && lock.rev() > n.last.lock().rev()) n.last = n.last.withLock(lock);
+        if (lock.rev() > n.machine.rev()) n.machine.lock(lock);
     }
 
     private static WorldState.Lock withRev(WorldState.Lock l, long rev) {
@@ -1068,6 +1079,7 @@ final class SharedWorlds implements Worlds {
     private void saved(WorldSession n, Saver.Result r, boolean last, long gameTook, String repacked) {
         if (s != n) return;
         n.progress = Progress.NONE;
+        if (!r.code().isEmpty()) movedOn(n, r.lock());
         long limit = n.last == null ? 0 : n.last.sizeLimit();
         n.clock.ended(r.code(), now(), wall(), r.size(), limit);
         if (gameTook >= 0) n.clock.gameTook(gameTook);
@@ -1089,8 +1101,8 @@ final class SharedWorlds implements Worlds {
                     n.last.modsHash(), n.last.gameVersion(), r.lock(), n.last.summary(), n.last.requests(), n.last.permission());
             n.machine.copyAt(n.saver.sent().head);
             if (r.changed() > 0) head(n, n.saver.sent().head);
-            // Done only by a save that scanned with it, whole: one that began before the request came, or
-            // sent packs made before, repacked nothing.
+            // Done only by a save that scanned with it, whole: one that began before the request came
+            // repacked nothing.
             if (!n.repackRequest.isEmpty() && n.repackRequest.equals(repacked) && r.complete()) {
                 requests.done(n, n.repackRequest, "done", null);
                 n.repackRequest = "";

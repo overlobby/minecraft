@@ -31,7 +31,8 @@ final class Saver {
      * What a save came to: {@code code} empty when it reached the gate; {@code not_at_head} when this
      * copy is not what the lock points at, so a save of it would lay a change over the wrong world.
      * {@code complete} false: something could not be read, and is read at the next save. {@code size}:
-     * the world's size as sent, 0 unknown.
+     * the world's size as sent, 0 unknown. {@code lock}: as this save left it, also when it failed after a
+     * part of it was pointed at: the next save goes on from there.
      */
     record Result(String code, WorldState.Lock lock, List<WorldState.Request> requests, int changed, List<String> leftOut,
             Map<?, ?> body, boolean complete, long size) {
@@ -50,6 +51,8 @@ final class Saver {
     private final List<Pending> pending = new ArrayList<>();
     /** The term the pending packs were made for. */
     private long pendingTerm;
+    /** The most bytes of entries in one pack; less only in tests. */
+    long packBytes = Pack.MAX_BYTES;
 
     Saver(Gate gate, String world, Path dir) throws IOException {
         this.gate = gate;
@@ -104,7 +107,7 @@ final class Saver {
     /**
      * One save: first what is pending from before, then what changed since.
      *
-     * @param scan   finds what changed and writes it with the sink; called only when nothing is pending
+     * @param scan   finds what changed and writes it with the sink; called once nothing is pending
      * @param lock   the lock as last seen, held by this computer
      * @param repack {@code before} of a repack request, 0 none
      */
@@ -135,10 +138,12 @@ final class Saver {
                 retag(term);
             }
         }
-        if (pending.isEmpty()) {
-            boolean base = at.head() == null;
+        boolean older = !pending.isEmpty();
+        if (!older) {
             // A delta counts only over the pack it was made from.
-            if (!base && !sent.head.equals(head)) return new Result("not_at_head", at, List.of(), 0, List.of(), Map.of(), true, 0);
+            if (at.head() != null && !sent.head.equals(head)) return new Result("not_at_head", at, List.of(), 0, List.of(), Map.of(), true, 0);
+            // An empty manifest at a head: the rest of that save was dropped (dropTooLarge).
+            boolean base = at.head() == null || sent.chunks.isEmpty() && sent.files.isEmpty();
             Manifest from = base ? new Manifest() : sent;
             Packer packer = new Packer(at.nextSeq(), term, at.head() == null ? "" : at.head(), base);
             Scanner.Result r;
@@ -181,6 +186,7 @@ final class Saver {
         while (!pending.isEmpty()) {
             Pending p = pending.get(0);
             Path file = outbox.resolve(p.name + ".pack");
+            boolean pointing = false;
             try {
                 Map<?, ?> u = gate.post(world, "/upload", body("term", term, "length", p.length, "sha256", HexFormat.of().formatHex(p.sha)));
                 if (!p.name.equals(Fields.text(u, "pack", 33))) {
@@ -202,12 +208,15 @@ final class Saver {
                     // an earlier try of ours whose answer was lost. Point decides whether it is ours.
                     if (e.status != 412) throw e;
                 }
+                pointing = true;
                 Map<?, ?> a = gate.post(world, "/point", body("rev", at.rev(), "term", term, "pack", p.name, "prev", at.head(),
                         "length", p.length, "sha256", HexFormat.of().formatHex(p.sha), "base", p.base, "continues", p.continues, "size", size));
                 WorldState.Lock l = WorldState.Lock.read(Fields.map(a, "lock"));
                 if (l == null) throw new IOException("the gate's answer makes no sense");
                 at = l;
                 requests = WorldState.Request.all(a);
+                done += p.length;
+                pointed();
             } catch (Gate.Refused e) {
                 WorldState.Lock now = WorldState.Lock.read(Fields.map(e.body, "lock"));
                 if ((e.code.equals("conflict") || e.code.equals("wrong_pack")) && now != null) {
@@ -223,17 +232,55 @@ final class Saver {
                         continue;
                     }
                 }
-                // Only a pack the gate can never take is dropped. One refused as not_holder (the lock was given up,
-                // "Quit anyway") goes on after the next claim, or is dropped at the top of save() if it no
-                // longer fits the lock; a first upload of hours never starts from zero again.
+                // Only a pack the gate can never take is dropped. A too large one was sized as the world was when
+                // it was made; /upload says too_large whatever the pack, and before it tells whether the lock
+                // moved on, so there it stays. One refused as not_holder (the lock was given up, "Quit anyway")
+                // goes on after the next claim, or is dropped at the top of save() if it no longer fits the
+                // lock; a first upload of hours never starts from zero again.
                 if (e.code.equals("wrong_pack")) dropPending();
+                if (e.code.equals("too_large") && pointing) dropTooLarge(at);
                 return new Result(e.code, at, requests, changed, leftOut, e.body, complete, 0);
+            } catch (IOException e) {
+                // The packs before this one moved the lock: the caller must learn of it.
+                if (Objects.equals(at.head(), lock.head())) throw e;
+                return new Result("offline", at, requests, changed, leftOut, Map.of(), false, 0);
             }
-            done += p.length;
-            pointed();
             told.sent(done, total);
         }
-        return new Result("", at, requests, changed, leftOut, Map.of(), complete, sent.size());
+        Result r = new Result("", at, requests, changed, leftOut, Map.of(), complete, sent.size());
+        if (!older) return r;
+        // Those packs were made at an earlier save: what changed since goes too, or this is no whole save.
+        long before = done;
+        return andAgain(r, at, term, scan, repack, (d, t) -> told.sent(before + d, before + t));
+    }
+
+    /**
+     * Another save right after {@code first}, which went: one result for both, which is what the second came
+     * to. Also when that throws: {@code first} moved the lock, and may have brought requests.
+     */
+    Result andAgain(Result first, WorldState.Lock at, long term, Scan scan, long repack, Sent told) {
+        Result r;
+        try {
+            r = save(at, term, scan, repack, told);
+        } catch (IOException | RuntimeException e) {
+            r = Result.failed(e instanceof Gate.Refused g ? g.code : "offline", e instanceof Gate.Refused g ? g.body : Map.of());
+        }
+        return new Result(r.code, r.lock != null ? r.lock : at, r.requests.isEmpty() ? first.requests : r.requests, first.changed + r.changed,
+                r.leftOut.isEmpty() ? first.leftOut : r.leftOut, r.body, r.code.isEmpty() && r.complete, r.size);
+    }
+
+    /**
+     * The pending packs are over the world's limit: dropped, and the next save reads the world as it is then.
+     * With a part of them pointed at, the lock's head is half a save that no manifest here describes: the
+     * next save is a whole one ({@code base}) over it.
+     */
+    private void dropTooLarge(WorldState.Lock at) throws IOException {
+        if (at.head() != null && !at.head().equals(sent.head)) {
+            sent = new Manifest();
+            sent.head = at.head();
+            sent.save(dir.resolve("sent.manifest"));
+        }
+        dropPending();
     }
 
     /**
@@ -313,6 +360,7 @@ final class Saver {
         private String prev;
         private boolean base;
         private String name;
+        private long filled;
 
         Packer(long seq, long term, String prev, boolean base) {
             this.seq = seq;
@@ -323,12 +371,14 @@ final class Saver {
 
         @Override
         public long put(Pack.Entry e, byte[] data) throws IOException {
-            if (w != null && !w.fits(e)) close(true);
+            if (w != null && (!w.fits(e) || filled + e.length() > packBytes)) close(true);
             if (w == null) {
+                filled = 0;
                 name = Fields.packName(seq, term);
                 w = new Pack.Writer(outbox.resolve(name + ".pack"), worldBytes, seq, term, prev, base);
             }
             w.add(e, data);
+            filled += e.length();
             return seq;
         }
 

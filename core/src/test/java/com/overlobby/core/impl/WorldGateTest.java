@@ -114,7 +114,15 @@ class WorldGateTest {
         Saver.Result save() throws IOException {
             Saver.Result r = saver.save(lock, term, (from, repack, sink) -> Scanner.scan(world, from, WorldFilesTest.LEVEL,
                     System.currentTimeMillis() / 1000, repack, sink), 0);
-            if (r.code().isEmpty()) lock = r.lock();
+            if (r.lock() != null) lock = r.lock();
+            return r;
+        }
+
+        /** The save of a world that stands still, as at "Save and quit". */
+        Saver.Result saveStill(Saver.Sent told) throws IOException {
+            Saver.Result r = SharedWorlds.saveStill(saver, lock, term, (from, repack, sink) -> Scanner.scan(world, from, WorldFilesTest.LEVEL,
+                    System.currentTimeMillis() / 1000, repack, sink), 0, told);
+            if (r.lock() != null) lock = r.lock();
             return r;
         }
 
@@ -474,10 +482,7 @@ class WorldGateTest {
         change(anna.world, "three");
         Saver.Result r = anna.save();
         assertEquals("", r.code());
-        assertEquals(pack(2), r.lock().whole());
         assertFalse(anna.saver.hasPending());
-        r = anna.save();
-        assertEquals("", r.code());
         assertEquals(pack(3), r.lock().whole());
         ben.copy();
         assertEquals(WorldFilesTest.contents(anna.world), WorldFilesTest.contents(ben.world));
@@ -642,6 +647,111 @@ class WorldGateTest {
         assertEquals(P1, r.lock().whole());
         assertFalse(anna.saver.hasPending());
         assertEquals(List.of("upload " + P1, "upload " + P1), fake.uploads);
+        ben.copy();
+        assertEquals(WorldFilesTest.contents(anna.world), WorldFilesTest.contents(ben.world));
+    }
+
+    @Test
+    void aSaveAfterACutOffOneAlsoSendsWhatWasPlayedSince() throws Exception {
+        WorldFilesTest.world(anna.world);
+        anna.claim(Map.of());
+        anna.save();
+        change(anna.world, "one");
+        fake.cutPuts.set(1);
+        assertThrows(IOException.class, anna::save);
+        change(anna.world, "two: played since");
+        List<long[]> told = new ArrayList<>();
+        Saver.Result r = anna.saveStill((done, total) -> told.add(new long[] {done, total}));
+        assertEquals("", r.code());
+        assertTrue(r.complete());
+        assertEquals(pack(3), r.lock().whole());
+        assertTrue(r.changed() > 0);
+        long done = 0;
+        for (long[] t : told) {
+            assertTrue(t[0] >= done && t[0] <= t[1], "never back");
+            done = t[0];
+        }
+        assertEquals(done, told.get(told.size() - 1)[1]);
+        ben.copy();
+        assertEquals("two: played since", Files.readString(ben.world.resolve("data/raids.dat")));
+        assertEquals(WorldFilesTest.contents(anna.world), WorldFilesTest.contents(ben.world));
+    }
+
+    @Test
+    void aSaveWhoseSecondPartFailsSaysSoAndGoesOnFromTheFirst() throws Exception {
+        WorldFilesTest.world(anna.world);
+        anna.claim(Map.of());
+        anna.save();
+        change(anna.world, "one");
+        fake.cutPuts.set(1);
+        assertThrows(IOException.class, anna::save);
+        change(anna.world, "two");
+        w.request("r1", "repack", Map.of("before", 1L));
+        // The pack from before goes; the one of what was played since is cut off.
+        fake.onPoint = () -> {
+            fake.onPoint = null;
+            fake.cutPuts.set(1);
+        };
+        Saver.Result r = anna.saveStill((done, total) -> {});
+        assertEquals("offline", r.code());
+        assertFalse(r.complete());
+        assertEquals(pack(2), r.lock().head(), "the lock as the first part left it");
+        assertEquals(List.of("r1"), r.requests().stream().map(WorldState.Request::id).toList());
+        r = anna.saveStill((done, total) -> {});
+        assertEquals("", r.code());
+        ben.copy();
+        assertEquals(WorldFilesTest.contents(anna.world), WorldFilesTest.contents(ben.world));
+    }
+
+    @Test
+    void aWorldTrimmedAfterItWasTooLargeIsSavedAgain() throws Exception {
+        WorldFilesTest.world(anna.world);
+        anna.claim(Map.of());
+        anna.save();
+        w.sizeLimit = anna.saver.sent().size() + 1_000;
+        Path big = anna.world.resolve("data/big.dat");
+        Files.write(big, new byte[5_000]);
+        assertEquals("too_large", anna.save().code());
+        assertFalse(anna.saver.hasPending());
+        Files.delete(big);
+        change(anna.world, "trimmed");
+        assertEquals("", anna.save().code());
+        ben.copy();
+        assertEquals(WorldFilesTest.contents(anna.world), WorldFilesTest.contents(ben.world));
+    }
+
+    @Test
+    void aSaveTooLargeAfterItsFirstPacksWentGoesOnWhole() throws Exception {
+        WorldFilesTest.world(anna.world);
+        anna.claim(Map.of());
+        anna.save();
+        long limit = w.sizeLimit;
+        Path big = anna.world.resolve("data/a.dat");
+        Files.write(big, new byte[5_000]);
+        Files.write(anna.world.resolve("data/b.dat"), new byte[5_000]);
+        Files.delete(anna.world.resolve("region/notes.txt"));
+        anna.saver.packBytes = 6_000;
+        // The first pack is pointed at, then the limit is lowered.
+        fake.onPoint = () -> fake.onPoint = () -> w.sizeLimit = 6_000;
+        Saver.Result r = anna.save();
+        fake.onPoint = null;
+        assertEquals("too_large", r.code());
+        assertEquals(pack(2), r.lock().head());
+        assertEquals(P1, r.lock().whole());
+        assertFalse(anna.saver.hasPending());
+        // Trimmed, also of what the pack pointed at holds, and the game started again.
+        w.sizeLimit = limit;
+        Files.delete(big);
+        anna.saver = new Saver(anna.gate, ID, anna.home.resolve("save"));
+        r = anna.save();
+        assertEquals("", r.code());
+        assertEquals(pack(3), r.lock().whole());
+        ben.copy();
+        assertEquals(WorldFilesTest.contents(anna.world), WorldFilesTest.contents(ben.world));
+        // And from there as ever.
+        change(anna.world, "later");
+        assertEquals("", anna.save().code());
+        assertEquals(Boolean.FALSE, ((Map<?, ?>) w.lines.get(3).get("flags")).get("base"));
         ben.copy();
         assertEquals(WorldFilesTest.contents(anna.world), WorldFilesTest.contents(ben.world));
     }

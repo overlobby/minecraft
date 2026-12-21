@@ -532,7 +532,8 @@ behind (10.4).
 
 - After a save that changed something: `upload`, the `PUT`, `point`. A world larger than
   one pack goes in several, all but the last with `continues`. The first upload of a world,
-  and the first after `deleted`, is one save whose first pack has `base`.
+  and the first after `deleted`, is one save whose first pack has `base`. So is the one after
+  a save of several packs that was refused as `too_large` with some of them pointed at.
 - After a save that changed nothing: `synced`, if `synced_at` is 60 s old or more.
 - A `point` whose answer was lost counts as done when the lock's `head` is that pack and
   its line has the pack's length and SHA-256.

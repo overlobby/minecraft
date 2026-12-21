@@ -1108,6 +1108,43 @@ class SharedWorldsTest extends WholeCore {
     }
 
     @Test
+    void aWorldOverItsLimitIsNotSentToBeRefused() throws Exception {
+        FakeGate.World w = setUp();
+        w.sizeLimit = 10;
+        Started a = start(w, true);
+        a.worlds().host(ID, a.world(), a.mods());
+        until(20, "hosting", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING);
+        a.worlds().saved();
+        until(20, "too large", () -> a.worlds().status().save().reason().equals("too_large"));
+        assertEquals(0, calls("POST /upload"));
+        until(10, "saving on again", () -> a.game().did.contains("resume saving"));
+    }
+
+    @Test
+    void theLastSaveGoesOnAfterItsFirstPartWent() throws Exception {
+        FakeGate.World w = setUp();
+        Started a = start(w, true);
+        a.worlds().host(ID, a.world(), a.mods());
+        until(20, "hosting", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING);
+        a.worlds().saved();
+        until(20, "saved", () -> w.lines.size() == 1 && a.worlds().status().save().savedAt() > 0);
+        Files.writeString(a.world().resolve("data/raids.dat"), "one");
+        gate.cutPuts.set(1);
+        a.worlds().saved();
+        until(20, "cut off", () -> a.worlds().status().save().failing());
+        Files.writeString(a.world().resolve("data/raids.dat"), "two: played since");
+        // The cut-off pack goes up now, and what was played since is cut off in turn.
+        gate.onPoint = () -> {
+            gate.onPoint = null;
+            gate.cutPuts.set(1);
+        };
+        a.worlds().quit();
+        until(30, "given up", () -> a.worlds().status().phase() == Worlds.Phase.ENDED && w.holder() == null);
+        assertEquals(3, w.lines.size());
+        assertEquals(Boolean.TRUE, w.lock.get("finished"), "the last save is whole");
+    }
+
+    @Test
     void afterTheFilesWereDeletedTheOwnerGoesOnFromTheCopyHere() throws Exception {
         FakeGate.World w = setUp();
         Started a = start(w, true);

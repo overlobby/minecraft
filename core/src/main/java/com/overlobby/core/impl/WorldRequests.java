@@ -305,6 +305,8 @@ final class WorldRequests {
                 if (lock == null || !lock.heldBy(c.ownKey()) || lock.term() != term) throw new IOException("the lock is not ours");
                 Saver.Scan scan = (from, rp, sink) -> Scanner.scan(n.folder, from, h::takeHostPlayer, wall() / 1000, rp, sink);
                 Saver.Result r = SharedWorlds.saveStill(n.saver, lock, term, scan, repack, (done, total) -> {});
+                // Whatever comes of the rollback, the next save goes on from here.
+                w.onControl(() -> w.movedOn(n, r.lock()));
                 if (!r.code().isEmpty()) throw new IOException("the last save did not work");
                 if (!r.complete()) {
                     // What it would undo is not all saved: "Before a rewind" would not bring it back.
