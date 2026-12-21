@@ -103,6 +103,12 @@ final class SharedWorlds implements Worlds {
 
         /** The locations of the signed list, for statements (11.2). */
         List<PopList.Pop> pops();
+
+        /**
+         * The list in use doesn't say where shared worlds are: a newer one is asked for now, at most once a
+         * minute, as the list refreshes by itself only while the game is online.
+         */
+        default void newerList() {}
     }
 
     private final WorldsContext c;

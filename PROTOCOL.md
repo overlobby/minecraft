@@ -295,6 +295,9 @@ first.
 
 - A list without tag 1: no shared worlds, and the mod says so. So does a list whose
   extension bytes are malformed or repeat a tag; its locations are used as ever.
+- While the list in use has no tag 1 and shared worlds are asked for, the mod asks for a
+  newer list (5) at once, online or not, and at most once a minute: at up to three
+  locations, then at the one URL. So a jar whose list is older than shared worlds has them.
 - A link (9.2) is used only if it is `https` to the storage host exactly. Otherwise it is
   refused and not dialled.
 

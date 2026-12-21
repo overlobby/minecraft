@@ -1013,6 +1013,22 @@ class SharedWorldsTest extends WholeCore {
         until(10, "started", () -> worlds.availability().why() != Worlds.Unavailable.STARTING);
         assertEquals(Worlds.Unavailable.NOT_IN_LIST, worlds.availability().why());
     }
+
+    /** The list a jar came with may be older than shared worlds: asking for them fetches a newer one. */
+    @Test
+    void aListWithoutTheGateIsReplacedByANewerOneWhenAskedForWorlds() throws Exception {
+        net = new FakeNet(folder, "ams");
+        net.extensions = FakeNet.worldsTag("localhost:1", "localhost:1", new byte[32]);
+        // Not at the location: where the list is while none can be reached. The game is not online.
+        net.api.popList = net.signedList(6, net.pops);
+        Overlobby core = net.core();
+        Worlds worlds = core.worlds();
+        worlds.hooks(new Game(EnumSet.allOf(WorldHooks.Hook.class)));
+        until(10, "a newer list", () -> {
+            Worlds.Unavailable why = worlds.availability().why();
+            return why != Worlds.Unavailable.STARTING && why != Worlds.Unavailable.NOT_IN_LIST;
+        });
+    }
     @Test
     void signedInIsKeptForWhenTheApiCantBeReached() throws Exception {
         setUp();

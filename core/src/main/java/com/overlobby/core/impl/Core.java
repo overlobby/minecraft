@@ -43,6 +43,8 @@ public final class Core implements Overlobby {
     private static final long LOST_AFTER = 30_000;
     private static final long LOST_FIRST_GAP = 2 * 60_000;
     private static final long LOST_LAST_GAP = 30 * 60_000;
+    /** A list that doesn't say where shared worlds are: a newer one is asked for at most this often. */
+    private static final long WORLDS_LIST_EVERY = 60_000;
     private static final long PAUSED_EVERY = 5 * 60_000;
     private static final long SIGN_IN_POLL = 3_000;
     private static final long LAST_WORDS = 300;
@@ -128,6 +130,7 @@ public final class Core implements Overlobby {
     /** Null until the API said who we are. Read on the worlds' threads. */
     private volatile Boolean signedIn;
     private volatile boolean linksUp;
+    private volatile long worldsListNext = Long.MIN_VALUE;
 
     public Core(Setup setup) {
         this.setup = setup;
@@ -252,6 +255,23 @@ public final class Core implements Overlobby {
         public List<PopList.Pop> pops() {
             PopList l = list;
             return l == null ? List.of() : l.pops();
+        }
+
+        @Override
+        public void newerList() {
+            long now = Loop.now();
+            if (now < worldsListNext) return;
+            worldsListNext = now + WORLDS_LIST_EVERY;
+            loop.execute(() -> {
+                if (closed || list == null || list.worlds() != null) return;
+                List<PopList.Pop> from = new ArrayList<>(list.pops());
+                from.removeIf(p -> p.host().isEmpty());
+                Collections.shuffle(from);
+                List<URI> at = new ArrayList<>(from.stream().limit(MAX_LIST_SOURCES).map(ListRefresh::at).toList());
+                // Also where it is while no location can be reached: nothing here says that one can.
+                at.add(settings.listElsewhere());
+                refreshList(at);
+            });
         }
     }
 

@@ -147,7 +147,8 @@ final class FriendsPage extends Page {
         // Two rows above Done, and the line of the shared world between.
         int second = bottom - ROW - 16;
         boolean on = ShareSwitch.on(world);
-        Button sharedButton = button(left, second, HALF, Words.get("shared.button", Words.get(on ? "on" : "off")), () -> {
+        Button sharedButton = button(left, second, HALF, Words.get("shared.button", Words.get(on ? "on" : "off")),
+                on ? "" : Words.get("turn_on.line"), () -> {
             if (on) Ui.show(new SharedWorldPage(world, this));
             else ShareSwitch.turnOn(world, this);
         });

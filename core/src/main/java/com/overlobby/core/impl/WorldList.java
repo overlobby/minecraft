@@ -86,10 +86,23 @@ final class WorldList {
         return c.dir.resolve("account");
     }
 
+    private volatile boolean folderMade;
+
     /** Signed in with an account, as the API says now, or as it said last time while it can't be asked. */
     private boolean signedIn() {
         Boolean now = signedIn.get();
         if (now == null) return keptAccount;
+        if (!folderMade) {
+            // The folder alone says that the API was asked: without it, the game doesn't take this computer for signed out.
+            folderMade = true;
+            c.work.execute(() -> {
+                try {
+                    Files.createDirectories(c.dir);
+                } catch (IOException e) {
+                    // Made with the first thing kept in it.
+                }
+            });
+        }
         if (now != keptAccount) {
             keptAccount = now;
             c.work.execute(() -> {
@@ -112,7 +125,11 @@ final class WorldList {
         if (server) return new Availability(Unavailable.SERVER, List.of());
         PopList l = c.list.get();
         if (l == null || c.api == null) return new Availability(Unavailable.STARTING, List.of());
-        if (l.worlds() == null) return new Availability(Unavailable.NOT_IN_LIST, List.of());
+        if (l.worlds() == null) {
+            // The list that came with an older or a new jar: a newer one may say where they are.
+            c.links.newerList();
+            return new Availability(Unavailable.NOT_IN_LIST, List.of());
+        }
         WorldHooks h = c.hooks;
         List<WorldHooks.Hook> missing = new ArrayList<>();
         for (WorldHooks.Hook k : WorldHooks.Hook.values()) {

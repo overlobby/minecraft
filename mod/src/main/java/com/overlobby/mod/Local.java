@@ -32,6 +32,7 @@ public final class Local {
     private static boolean counting;
     private static volatile boolean used;
     private static volatile boolean signedInBefore;
+    private static volatile boolean neverAsked;
 
     private Local() {}
 
@@ -99,6 +100,8 @@ public final class Local {
         FILES.execute(() -> {
             Path worlds = Folders.perUser().resolve("worlds");
             signedInBefore = Files.exists(worlds.resolve("account"));
+            // A folder from a version before shared worlds: it has a key, and nothing says whether it is signed in.
+            neverAsked = !Files.isDirectory(worlds) && Files.exists(Folders.perUser().resolve("identity"));
             used = signedInBefore || Files.exists(worlds.resolve("worlds.json"));
         });
     }
@@ -114,6 +117,14 @@ public final class Local {
         }
         if (s != null && s.worldsIfMade() != null && !s.state().account().isEmpty()) return true;
         return signedInBefore;
+    }
+
+    /**
+     * Whether this computer was used before shared worlds and has not asked since whether it is signed
+     * in: then nobody is told to sign in before the core says so.
+     */
+    public static boolean neverAsked() {
+        return neverAsked;
     }
 
     /**

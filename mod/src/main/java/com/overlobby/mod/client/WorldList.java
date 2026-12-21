@@ -186,7 +186,7 @@ public final class WorldList {
         // Right of the game's search box, which is 200 wide in the middle: narrower where the screen is.
         int room = (width - SEARCH_WIDTH) / 2 - 10;
         int w = Math.min(100, room);
-        return Ui.button(width - 5 - w, 22, w, Words.get("sign_in"), "", () -> {
+        return Ui.button(width - 5 - w, 22, w, Words.get("sign_in"), Words.get("list.sign_in.line"), () -> {
             signedInFromList = true;
             SharedScreens.watch();
             Hosts.signIn();

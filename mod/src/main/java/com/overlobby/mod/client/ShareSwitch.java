@@ -137,7 +137,8 @@ final class ShareSwitch {
         turnFailed = "";
         Worlds.Availability a = worlds.availability();
         if (!a.available()) {
-            unavailable(a, back);
+            // Someone not signed in reads what it is first, as they would before turning it on.
+            unavailable(a, back, a.why() == Unavailable.NOT_SIGNED_IN ? Words.get("turn_on.line") + " " : "");
             return;
         }
         Ui.show(new AskPage(Words.get("shared.title"), Words.get("turn_on.line"), Words.get("turn_on.go"), () -> {
@@ -148,7 +149,11 @@ final class ShareSwitch {
 
     /** Why shared worlds can't be had here; signing in, when that is what they need. */
     static void unavailable(Worlds.Availability a, Screen back) {
-        String why = SharedScreens.why(a);
+        unavailable(a, back, "");
+    }
+
+    private static void unavailable(Worlds.Availability a, Screen back, String before) {
+        String why = before + SharedScreens.why(a);
         if (a.why() == Unavailable.NOT_SIGNED_IN) {
             Ui.show(new AskPage(Words.get("shared.title"), why, Words.get("sign_in"), () -> {
                 // Away first: the page with the link to copy goes back to what was under the question.

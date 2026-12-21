@@ -245,6 +245,7 @@ final class Hosts {
     /** Whether this computer is not signed in. */
     static boolean signedOut() {
         Worlds made = Local.worldsIfMade();
-        return made != Worlds.NONE ? made.availability().why() == Unavailable.NOT_SIGNED_IN : !Local.signedIn();
+        return made != Worlds.NONE ? made.availability().why() == Unavailable.NOT_SIGNED_IN
+                : !Local.signedIn() && !Local.neverAsked();
     }
 }
