@@ -94,7 +94,7 @@ public final class FakeNet implements AutoCloseable {
             byte[] key = new byte[32];
             key[0] = (byte) p.id;
             r.writeBytes(key);
-            for (String s : List.of(p.name, "Here", "localhost:" + p.server.getLocalPort())) {
+            for (String s : List.of(p.name, "Here", "localhost:" + p.port)) {
                 r.write(s.length());
                 r.writeBytes(s.getBytes(StandardCharsets.UTF_8));
             }

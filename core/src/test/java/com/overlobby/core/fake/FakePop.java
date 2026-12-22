@@ -1,5 +1,6 @@
 package com.overlobby.core.fake;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -9,6 +10,8 @@ import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.SocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -36,7 +39,6 @@ import javax.crypto.KeyAgreement;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
 
 /**
@@ -53,7 +55,7 @@ public final class FakePop implements AutoCloseable {
     public final String name;
     public final String site;
     public final InetAddress udpAddr;
-    public final SSLServerSocket server;
+    public final int port;
     public final DatagramSocket udp;
 
     // What the test wants.
@@ -71,6 +73,8 @@ public final class FakePop implements AutoCloseable {
     /** Sent in place of HELLO. */
     public volatile byte[] garbage;
     public volatile InetAddress claimedUdpAddr;
+    /** Null: what Java takes by itself. */
+    public volatile String[] tlsVersions;
 
     // What happened.
     public final BlockingQueue<Auth> auths = new LinkedBlockingQueue<>();
@@ -108,7 +112,11 @@ public final class FakePop implements AutoCloseable {
     public final AtomicInteger goneRequests = new AtomicInteger();
 
     private final Map<String, Pending> pending = new ConcurrentHashMap<>();
-    private final Set<SSLSocket> sockets = ConcurrentHashMap.newKeySet();
+    private final Map<String, Login> logins = new ConcurrentHashMap<>();
+    private final SSLContext tls;
+    private ServerSocket server;
+    private Thread accepting;
+    private final Set<Socket> sockets = ConcurrentHashMap.newKeySet();
     private final SecureRandom random = new SecureRandom();
     private volatile boolean closed;
 
@@ -119,16 +127,16 @@ public final class FakePop implements AutoCloseable {
         this.name = name;
         this.site = site;
         statementKey = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
-        server = (SSLServerSocket) tls.getServerSocketFactory().createServerSocket();
-        server.bind(new InetSocketAddress("127.0.0.1", 0), 512);
+        this.tls = tls;
+        listen();
+        port = server.getLocalPort();
         udpAddr = InetAddress.getByAddress(new byte[] {127, 0, 0, (byte) (id + 1)});
         claimedUdpAddr = udpAddr;
         udp = new DatagramSocket(new InetSocketAddress(udpAddr, udpPort));
-        run("accept", this::accept);
         run("udp", this::udpLoop);
     }
 
-    private static void run(String what, Job j) {
+    private static Thread run(String what, Job j) {
         Thread t = new Thread(null, () -> {
             try {
                 j.run();
@@ -138,22 +146,56 @@ public final class FakePop implements AutoCloseable {
         }, "fake " + what, 256 * 1024);
         t.setDaemon(true);
         t.start();
+        return t;
+    }
+
+    /** At the same port as before, if it did. */
+    public void listen() throws IOException {
+        ServerSocket s = new ServerSocket();
+        s.setReuseAddress(true);
+        s.bind(new InetSocketAddress("127.0.0.1", port()), 512);
+        server = s;
+        accepting = run("accept", () -> accept(s));
+    }
+
+    private int port() {
+        return server == null ? 0 : server.getLocalPort();
+    }
+
+    /** New connections are refused; those there are go on. */
+    public void stopListening() throws Exception {
+        server.close();
+        // The port still takes connections until the thread waiting in accept() has left it.
+        accepting.join();
     }
 
     private interface Job {
         void run() throws Exception;
     }
 
-    private void accept() throws Exception {
+    private void accept(ServerSocket server) throws Exception {
         while (!closed) {
-            SSLSocket s = (SSLSocket) server.accept();
+            Socket raw = server.accept();
             connections.incrementAndGet();
-            sockets.add(s);
+            sockets.add(raw);
             run("connection", () -> {
+                Socket now = raw;
                 try {
+                    raw.setTcpNoDelay(true);
+                    // TLS starts with 0x16, a plain connection with 0x00.
+                    int first = raw.getInputStream().read();
+                    if (first <= 0) {
+                        if (first == 0) plain(raw);
+                        else raw.close();
+                        return;
+                    }
+                    SSLSocket s = (SSLSocket) tls.getSocketFactory().createSocket(raw, new ByteArrayInputStream(new byte[] {(byte) first}), true);
+                    now = s;
+                    sockets.add(s);
+                    sockets.remove(raw);
+                    if (tlsVersions != null) s.setEnabledProtocols(tlsVersions);
                     s.setHandshakeApplicationProtocolSelector((x, offered) ->
                             offered.contains("ovmod/1") ? "ovmod/1" : offered.contains("ovmod-data/1") ? "ovmod-data/1" : "");
-                    s.setTcpNoDelay(true);
                     s.startHandshake();
                     switch (s.getApplicationProtocol()) {
                         case "ovmod/1" -> new Control(s).serve();
@@ -161,7 +203,7 @@ public final class FakePop implements AutoCloseable {
                         default -> http(s);
                     }
                 } catch (Exception e) {
-                    s.close();
+                    now.close();
                 }
             });
         }
@@ -181,7 +223,7 @@ public final class FakePop implements AutoCloseable {
     }
 
     public void dropAll() {
-        for (SSLSocket s : sockets) {
+        for (Socket s : sockets) {
             try {
                 s.close();
             } catch (IOException e) {
@@ -241,6 +283,73 @@ public final class FakePop implements AutoCloseable {
         p.socket.complete(s);
     }
 
+    /** The first byte is read already. */
+    private void plain(Socket s) throws Exception {
+        byte[] rest = new byte[51];
+        new DataInputStream(s.getInputStream()).readFully(rest);
+        byte[] id = Arrays.copyOfRange(rest, 3, 19);
+        Login l = logins.get(HexFormat.of().formatHex(id));
+        byte[] want = l == null ? new byte[32] : hmac(l.control.secret, ascii("overlobby mod plain v1"), id);
+        if (l == null || l.plain.isDone() || !Arrays.equals(ascii("OVD"), Arrays.copyOf(rest, 3))
+                || !MessageDigest.isEqual(want, Arrays.copyOfRange(rest, 19, 51))) {
+            badProofs.incrementAndGet();
+            s.close();
+            return;
+        }
+        l.plain.complete(s);
+    }
+
+    /** A player who logs in over the control connection. */
+    public static final class Login {
+        private final Control control;
+        private final byte[] id;
+        /** The claimed plain connection. */
+        public final CompletableFuture<Socket> plain = new CompletableFuture<>();
+        private final ByteArrayOutputStream fromGame = new ByteArrayOutputStream();
+        /** The lengths of the LOGIN frames that came. */
+        public final List<Integer> parts = new CopyOnWriteArrayList<>();
+        /** LOGIN_ENDs that came. */
+        public final AtomicInteger ends = new AtomicInteger();
+        /** The reason in OPEN_FAILED; 0 none. */
+        public volatile int failed;
+
+        private Login(Control control, byte[] id) {
+            this.control = control;
+            this.id = id;
+        }
+
+        /** What came of the login so far. */
+        public byte[] login() {
+            synchronized (fromGame) {
+                return fromGame.toByteArray();
+            }
+        }
+
+        public void send(byte[] data, boolean last) throws IOException {
+            control.send(0x13, ByteBuffer.allocate(17 + data.length).put(id).put((byte) (last ? 1 : 0)).put(data).array());
+        }
+
+        public void end() throws IOException {
+            control.send(0x14, id);
+        }
+    }
+
+    private void login(Frame f) {
+        Login l = logins.get(HexFormat.of().formatHex(Arrays.copyOf(f.body, 16)));
+        if (l == null) return;
+        switch (f.type) {
+            case 0x0b -> l.failed = f.body[16];
+            case 0x14 -> l.ends.incrementAndGet();
+            default -> {
+                if (f.body[16] != 0) throw new IllegalStateException("flags from the mod");
+                l.parts.add(f.body.length + 1);
+                synchronized (l.fromGame) {
+                    l.fromGame.write(f.body, 17, f.body.length - 17);
+                }
+            }
+        }
+    }
+
     /** A player arrives; the result is their connection to the mod. */
     public CompletableFuture<SSLSocket> player(long game) throws Exception {
         return last().player(game);
@@ -298,6 +407,8 @@ public final class FakePop implements AutoCloseable {
         public volatile int role;
         public volatile long epoch;
         public volatile int state = -1;
+        /** The flags of the last STATE. */
+        public volatile int flags;
         public volatile Udp session;
         /** Answers nothing and says nothing, like a cut cable. */
         public volatile boolean mute;
@@ -383,6 +494,7 @@ public final class FakePop implements AutoCloseable {
                         epoch = ByteBuffer.wrap(f.body).getLong(1);
                     }
                     case 0x09 -> {
+                        flags = f.body[1];
                         state = f.body[0];
                         events.add("state " + state);
                     }
@@ -418,6 +530,7 @@ public final class FakePop implements AutoCloseable {
                             send(0x10, ByteBuffer.allocate(17).putLong(game).putLong(highestTerm).put((byte) 5).array());
                         }
                     }
+                    case 0x0b, 0x13, 0x14 -> login(f);
                     default -> {}
                 }
                 frames.add(f);
@@ -458,6 +571,17 @@ public final class FakePop implements AutoCloseable {
             byte[] name = ascii(what);
             send(0x0a, ByteBuffer.allocate(32 + name.length).put(id).putLong(game).put((byte) name.length).put(name).put(new byte[] {4, (byte) 198, 51, 100, 7}).putShort((short) 5000).array());
             return f;
+        }
+
+        /** As {@link #player}, for a mod that takes JOIN. */
+        public Login join(long game) throws Exception {
+            byte[] id = new byte[16];
+            random.nextBytes(id);
+            Login l = new Login(this, id);
+            logins.put(HexFormat.of().formatHex(id), l);
+            // Also to who didn't ask.
+            send(0x12, ByteBuffer.allocate(31).put(id).putLong(game).put(new byte[] {4, (byte) 198, 51, 100, 7}).putShort((short) 5000).array());
+            return l;
         }
 
         private Frame read(DataInputStream in) throws IOException {

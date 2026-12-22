@@ -108,7 +108,7 @@ class CoreTest extends WholeCore {
         net.kind = Overlobby.Kind.SERVER;
         Overlobby o = open();
         await(o, 10, "open", s -> s.phase() == Phase.OPEN);
-        assertEquals(1, net.pops.get(0).frame(0x09).body()[1], "asks");
+        assertEquals(1, net.pops.get(0).frame(0x09).body()[1] & 1, "asks");
         SSLSocket player = join(net.pops.get(0));
         InetSocketAddress seen = (InetSocketAddress) joined.take().getRemoteSocketAddress();
         assertEquals("198.51.100.7:5000", o.player(seen).map(a -> a.getAddress().getHostAddress() + ":" + a.getPort()).orElse(""));
@@ -123,7 +123,7 @@ class CoreTest extends WholeCore {
         await(world, 10, "open", s -> s.phase() == Phase.OPEN);
         join(net.pops.get(0));
         assertTrue(world.player((InetSocketAddress) joined.take().getRemoteSocketAddress()).isEmpty());
-        assertEquals(0, net.pops.get(0).frame(0x09).body()[1], "doesn't ask");
+        assertEquals(0, net.pops.get(0).frame(0x09).body()[1] & 1, "doesn't ask");
     }
 
     @Test
@@ -186,7 +186,7 @@ class CoreTest extends WholeCore {
     void tls12WorksToo() throws Exception {
         net("fra");
         net.sharedBefore();
-        net.pops.get(0).server.setEnabledProtocols(new String[] {"TLSv1.2"});
+        net.pops.get(0).tlsVersions = new String[] {"TLSv1.2"};
         Overlobby o = open();
         await(o, 10, "open", s -> s.phase() == Phase.OPEN);
         SSLSocket player = join(net.pops.get(0));

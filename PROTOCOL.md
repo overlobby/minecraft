@@ -40,15 +40,18 @@ are ignored. The first frame comes from the PoP.
 | 0x06 | PONG | both | u64 nonce |
 | 0x07 | ROLE | mod | u8 role, u64 epoch |
 | 0x08 | GAMES | PoP | u8 count, then games; sent after WELCOME and whenever it changes |
-| 0x09 | STATE | mod | u8 open (0 or 1), u8 flags: bit 0 = say in OPEN where players come from. Only a server asks |
+| 0x09 | STATE | mod | u8 open (0 or 1), u8 flags: bit 0 = say in OPEN and JOIN where players come from, which only a server asks; bit 1 = takes JOIN |
 | 0x0A | OPEN | PoP | 16 id, u64 game, str8 what: "" for the game, else the profile of what runs next to it; if asked: u8 family (4 or 6), address, u16 port of the player |
-| 0x0B | OPEN_FAILED | mod | 16 id, u8 reason (1 world closed, 2 busy, 3 error) |
+| 0x0B | OPEN_FAILED | mod | 16 id of an OPEN or JOIN, u8 reason (1 world closed, 2 busy, 3 error) |
 | 0x0D | SESSION | PoP | u64 session id, 16 session key, u16 inner MTU, 4 IPv4 address, u16 port: for UDP |
 | 0x0E | NEW_SESSION | mod | empty: asks for SESSION |
 | 0x0C | BYE | both | u8 reason (1 closing, 2 draining, 3 replaced by a newer connection, 4 key removed) |
 | 0x0F | HOST | mod | u64 game, u16 length, permission (11.1): this link hosts that shared world |
 | 0x10 | HOSTING | PoP | u64 game, u64 term, u8 result; the answer to HOST, and sent again whenever the result changes (12) |
 | 0x11 | UNHOST | mod | u64 game: this link no longer hosts it |
+| 0x12 | JOIN | PoP | 16 id, u64 game; if asked: u8 family (4 or 6), address, u16 port of the player (3.1) |
+| 0x13 | LOGIN | both | 16 id, u8 flags: bit 0 = last, only from the PoP, the others 0 and ignored; then bytes of the login, to the end of the frame |
+| 0x14 | LOGIN_END | both | 16 id: this login is over |
 
 AUTH: 32 public key, u8 role (1 in use, 2 backup), u64 epoch, u8 kind (1 world, 2
 server), str8 mod version, str8 game (its profile, `minecraft-java`), str8 version of the
@@ -94,6 +97,48 @@ location they come through.
 The PoP reads what goes to Bedrock's join, to the vote plugin (nothing passes before its
 `VOTIFIER ` greeting) and to the map (which can't answer a Bedrock join), so no answer can give
 out the host's address.
+
+### 3.1 Plain connection
+
+A player of the game itself can also come by JOIN, to a mod whose last STATE had bit 1. The
+login goes over the control connection, and what follows it, which Minecraft encrypts, over a TCP
+connection without TLS.
+
+1. On JOIN the mod connects to the game on 127.0.0.1 and, at the same time, to the host and port
+   of the control connection that JOIN came on. There it first sends 52 bytes: `0x00 0x4F 0x56 0x44`
+   (`"\0OVD"`), the id from JOIN, then a proof with the `S` of that control connection, context
+   `"overlobby mod plain v1"`, the id. TLS starts with 0x16, so the first byte tells the two apart.
+   The mod sends nothing else there before step 3.
+2. The player's bytes, from the first byte of their handshake, come in LOGIN, and what the game
+   sends goes back in LOGIN. The PoP sets `last` on the frame that ends the last packet the player
+   sends unencrypted, and only once it has the plain connection.
+3. After `last` nothing more goes in LOGIN, either way. The mod writes those bytes to the game, and
+   all it reads from the game from then on goes to the plain connection.
+4. The mod reads nothing from the plain connection until the game has sent its first byte after it
+   got the `last` bytes: from then on the game decrypts what it gets. What the game had sent just
+   before them goes to the plain connection too, but does not count as that byte. Then the plain
+   connection carries bytes unchanged both ways; a half-close is passed on, and the end of the
+   connection (FIN) is a normal end.
+
+- An id from JOIN works only on a plain connection, and one from OPEN only on TLS. Otherwise the
+  rules for ids, places and the player's address are those above.
+- Limits: the plain connection and the one to the game within 5 seconds of JOIN, `last` within 30,
+  and 32 KiB of login bytes each way for each id. A frame has room for 4,078 of them; more are split.
+- If the mod can't take the player, it answers OPEN_FAILED, as to OPEN: the world is closed, all
+  places are taken, or the game can't be reached. That ends the login; no LOGIN_END follows.
+- Anything else that goes wrong before `last` was written, a limit included, or the game ending the
+  connection: LOGIN_END. LOGIN frames sent before it still count, so the player reads why the game
+  sent them away. Whoever sends or gets it drops the id and closes its connections; it is not
+  answered. LOGIN and LOGIN_END for an unknown id are ignored.
+- A login that can't go on because too much waits to be sent ends alone, not the control connection.
+- When the mod could not make 3 plain connections in a row (refused, reset or too slow), it sends
+  STATE without bit 1, and with it again on its next control connection. A JOIN that was on its way
+  is still handled.
+- Logins end with their control connection. After the `last` bytes were written the player stays, as
+  with a data connection.
+- If the game sends nothing for 60 seconds after the `last` bytes, or ends the connection without a
+  byte, the mod closes both.
+- The mod sets TCP_NODELAY and SO_KEEPALIVE on the plain connection.
 
 ## 4. UDP, for voice chat and Bedrock players
 

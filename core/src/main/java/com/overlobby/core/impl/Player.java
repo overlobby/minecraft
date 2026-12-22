@@ -11,14 +11,14 @@ import java.nio.channels.SocketChannel;
 import java.util.function.Consumer;
 
 /**
- * One player: a TLS connection to the location and a plain one to the game, joined. Or a visitor of
- * something next to the game. A side is read only once the other took what was read before, so a
+ * One player: a connection to the location and one to the game, joined. Or a visitor of something
+ * next to the game. A side is read only once the other took what was read before, so a
  * slow one slows the other down instead of filling memory.
  */
-final class Player implements Loop.Ready, TlsConn.Listener {
+class Player implements Loop.Ready, NetConn.Listener {
     /** Makes the connection to the location. */
     interface Dial {
-        TlsConn dial(TlsConn.Listener l) throws IOException;
+        NetConn dial(NetConn.Listener l) throws IOException;
     }
 
     static final InetAddress LOCALHOST = localhost();
@@ -29,25 +29,25 @@ final class Player implements Loop.Ready, TlsConn.Listener {
     private static final long JOIN_WITHIN = 5_000;
     private static final long QUIET_HALF = 30_000;
 
-    private final Loop loop;
-    private final Dial dial;
+    final Loop loop;
+    final Dial dial;
     private final byte[] greeting;
     private final Consumer<Player> gone;
     private final Consumer<Integer> couldNot;
     private final Runnable forget;
-    private final SocketChannel game;
-    private final SelectionKey key;
+    final SocketChannel game;
+    final SelectionKey key;
     private final Loop.Timer deadline;
 
-    private TlsConn pop;
-    private boolean joined;
+    NetConn pop;
+    boolean joined;
     /** Read from the game and not yet taken by the location. */
-    private ByteBuffer toPop;
+    ByteBuffer toPop;
     /** What the game did not take is kept by {@link #pop}. */
     private boolean gameFull;
-    private boolean gameEnded;
+    boolean gameEnded;
     private boolean popEnded;
-    private boolean closed;
+    boolean closed;
     private long lastBytes = Loop.now();
 
     /**
@@ -83,14 +83,14 @@ final class Player implements Loop.Ready, TlsConn.Listener {
             }
             boolean now = game.connect(to);
             key = loop.register(game, now ? 0 : SelectionKey.OP_CONNECT, this);
-            if (now) loop.execute(this::callPop);
+            if (now) loop.execute(this::connected);
         } catch (IOException | RuntimeException e) {
             undo.run();
             game.close();
             throw e;
         }
         forget = undo;
-        deadline = loop.after(JOIN_WITHIN, () -> giveUp(ERROR));
+        deadline = loop.after(JOIN_WITHIN, this::late);
     }
 
     private static InetAddress localhost() {
@@ -101,7 +101,8 @@ final class Player implements Loop.Ready, TlsConn.Listener {
         }
     }
 
-    private void callPop() {
+    /** The game took the connection. */
+    void connected() {
         if (closed) return;
         try {
             pop = dial.dial(this);
@@ -110,13 +111,18 @@ final class Player implements Loop.Ready, TlsConn.Listener {
         }
     }
 
+    /** It took too long. */
+    void late() {
+        giveUp(ERROR);
+    }
+
     private void giveUp(int reason) {
         if (closed || joined) return;
         couldNot.accept(reason);
         close();
     }
 
-    void close() {
+    public void close() {
         if (closed) return;
         closed = true;
         deadline.cancel();
@@ -129,7 +135,7 @@ final class Player implements Loop.Ready, TlsConn.Listener {
         gone.accept(this);
     }
 
-    private void interest() {
+    final void interest() {
         if (closed || !joined || !key.isValid()) return;
         boolean read = !gameEnded && toPop == null && pop.canWrite();
         key.interestOps((read ? SelectionKey.OP_READ : 0) | (gameFull ? SelectionKey.OP_WRITE : 0));
@@ -147,7 +153,7 @@ final class Player implements Loop.Ready, TlsConn.Listener {
                 return;
             }
             key.interestOps(0);
-            callPop();
+            connected();
             return;
         }
         if (key.isWritable()) {
@@ -166,6 +172,7 @@ final class Player implements Loop.Ready, TlsConn.Listener {
             toPop = b.flip();
             gameEnded = n < 0;
             lastBytes = Loop.now();
+            if (n > 0) gameSent();
             push();
         }
         interest();
@@ -176,8 +183,11 @@ final class Player implements Loop.Ready, TlsConn.Listener {
         close();
     }
 
+    /** Bytes came from the game, after the two were joined. */
+    void gameSent() {}
+
     /** Passes on what the game sent, then its end. */
-    private void push() {
+    final void push() {
         if (toPop != null) {
             if (toPop.hasRemaining()) pop.write(toPop);
             if (closed || toPop.hasRemaining()) return;
@@ -197,11 +207,15 @@ final class Player implements Loop.Ready, TlsConn.Listener {
     public void opened() {
         joined = true;
         deadline.cancel();
+        greet();
+        interest();
+    }
+
+    final void greet() {
         ByteBuffer b = ByteBuffer.wrap(greeting);
         pop.write(b);
-        // 48 bytes into an empty socket always fit; if not, something is wrong with it.
-        if (b.hasRemaining()) close();
-        interest();
+        // So few bytes into an empty socket always fit; if not, something is wrong with it.
+        if (b.hasRemaining()) broken(new IOException("the first bytes did not fit"));
     }
 
     @Override
@@ -243,7 +257,7 @@ final class Player implements Loop.Ready, TlsConn.Listener {
         close();
     }
 
-    private void finish() {
+    void finish() {
         if (closed || !popEnded) return;
         // Over once the game ended too, or nothing can be sent any more (TLS 1.2 ends both ways at once).
         if (gameEnded && toPop == null && pop.outputDone() || !gameEnded && !pop.canSend()) close();

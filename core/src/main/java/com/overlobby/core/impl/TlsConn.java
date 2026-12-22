@@ -19,24 +19,7 @@ import javax.net.ssl.SSLParameters;
  * A TLS connection on the {@link Loop}. Holds a buffer only while bytes wait in it, so a quiet
  * connection costs no more than its sockets and keys.
  */
-final class TlsConn implements Loop.Ready {
-    interface Listener {
-        /** The other side proved its name; now {@link TlsConn#write} works. */
-        void opened();
-
-        /** What is left in {@code data} is kept, and nothing more is read until {@link TlsConn#resume}. */
-        void received(ByteBuffer data);
-
-        /** The other side sends no more. Writing may still work: {@link TlsConn#canWrite}. */
-        void ended();
-
-        /** Everything written is with the system. */
-        void drained();
-
-        /** It broke. Not called after {@link TlsConn#close}. */
-        void broken(Throwable why);
-    }
-
+final class TlsConn implements NetConn, Loop.Ready {
     private static final ByteBuffer NOTHING = ByteBuffer.allocate(0);
 
     private final Loop loop;
@@ -90,17 +73,18 @@ final class TlsConn implements Loop.Ready {
         }
     }
 
-    boolean canWrite() {
+    @Override
+    public boolean canWrite() {
         return open && netOut == null && !outputEnding && !closed;
     }
 
-    /** Not ended, though it may have to wait. */
-    boolean canSend() {
+    @Override
+    public boolean canSend() {
         return !outputEnding && !closed;
     }
 
-    /** Takes what fits; the rest after {@link Listener#drained}. Only while {@link #canWrite}. */
-    void write(ByteBuffer data) {
+    @Override
+    public void write(ByteBuffer data) {
         try {
             while (data.hasRemaining() && canWrite()) {
                 wrap(data);
@@ -112,25 +96,26 @@ final class TlsConn implements Loop.Ready {
         }
     }
 
-    /** No more from this side; the other may go on. Only while nothing waits to go out. */
-    void endOutput() {
+    @Override
+    public void endOutput() {
         if (closed || outputEnding) return;
         outputEnding = true;
         engine.closeOutbound();
         work();
     }
 
-    /** The listener can take the rest. */
-    void resume() {
+    @Override
+    public void resume() {
         work();
     }
 
-    /** Everything, the end included, went out. */
-    boolean outputDone() {
+    @Override
+    public boolean outputDone() {
         return outputEnded && netOut == null;
     }
 
-    void close() {
+    @Override
+    public void close() {
         if (closed) return;
         closed = true;
         Loop.close(channel);

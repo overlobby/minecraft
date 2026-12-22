@@ -596,11 +596,7 @@ final class Sharing implements Links.Out {
             InetSocketAddress to = play ? new InetSocketAddress(Player.LOCALHOST, gamePort) : local == null ? null : local.tcp();
             Set<Player> all = play ? players : visitors;
             byte[] greeting = link.greeting(id);
-            boolean other = hosted != null && play && game != hosted.game;
-            int no = !open || to == null || other ? Player.WORLD_CLOSED
-                    : all.size() >= (play ? MAX_PLAYERS : MAX_VISITORS) ? Player.BUSY
-                    : greeting == null || games.stream().noneMatch(g -> g.id() == game && g.state() == Link.READY) ? Player.ERROR
-                    : 0;
+            int no = to == null ? Player.WORLD_CLOSED : refusal(game, play, greeting);
             if (no == 0) {
                 Link l = link;
                 try {
@@ -612,6 +608,31 @@ final class Sharing implements Links.Out {
                 }
             }
             if (no != 0) link.openFailed(id, no);
+        }
+
+        @Override
+        public void join(byte[] id, long game, InetSocketAddress from) {
+            byte[] greeting = link.plainGreeting(id);
+            int no = refusal(game, true, greeting);
+            if (no == 0) {
+                try {
+                    Joining j = new Joining(loop, new InetSocketAddress(Player.LOCALHOST, gamePort), from, faces, link, id, greeting, players::remove);
+                    players.add(j);
+                    j.start();
+                } catch (IOException e) {
+                    no = Player.ERROR;
+                }
+            }
+            if (no != 0) link.openFailed(id, no);
+        }
+
+        /** Why nobody can come in now; 0 if they can. */
+        private int refusal(long game, boolean play, byte[] greeting) {
+            boolean other = hosted != null && play && game != hosted.game;
+            return !open || other ? Player.WORLD_CLOSED
+                    : play && players.size() >= MAX_PLAYERS || !play && visitors.size() >= MAX_VISITORS ? Player.BUSY
+                    : greeting == null || games.stream().noneMatch(g -> g.id() == game && g.state() == Link.READY) ? Player.ERROR
+                    : 0;
         }
 
         boolean hasUdp(String what) {

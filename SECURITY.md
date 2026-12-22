@@ -33,7 +33,9 @@ account and games, and don't overload it.
 - **Our locations**, by the signed list in the jar, a TLS certificate for their name, and nothing
   else. A newer list counts only with our signature and a higher number. A location carries the
   play, so it can end or refuse it; it can't make the mod connect anywhere but to itself, and to
-  the game and what runs next to it on this computer.
+  the game and what runs next to it on this computer. After a player's login, play may go over a
+  connection without TLS ([PROTOCOL.md](PROTOCOL.md), 3.1): Minecraft's own encryption hides it,
+  and nothing of ours checks that nobody changed it on the way.
 - **Our API**, by the TLS certificate of `api.overlobby.com`. A sign-in link is opened only if it
   is on `overlobby.com`.
 - **The gate and storage of shared worlds**, whose names and the gate's keys are in the signed

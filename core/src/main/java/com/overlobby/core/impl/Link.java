@@ -10,12 +10,14 @@ import java.security.GeneralSecurityException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executor;
 import javax.net.ssl.SSLContext;
 
 /** The control connection to one location. */
-final class Link implements TlsConn.Listener {
+final class Link implements NetConn.Listener {
     static final String ALPN = "ovmod/1";
     static final String DATA_ALPN = "ovmod-data/1";
 
@@ -45,10 +47,25 @@ final class Link implements TlsConn.Listener {
     private static final int HOST = 0x0f;
     private static final int HOSTING = 0x10;
     private static final int UNHOST = 0x11;
+    private static final int JOIN = 0x12;
+    private static final int LOGIN = 0x13;
+    private static final int LOGIN_END = 0x14;
+
+    // In STATE.
+    private static final int TELL_PLAYERS = 1;
+    private static final int TAKES_JOIN = 2;
+    /** In LOGIN. */
+    private static final int LAST = 1;
 
     private static final int MAX_FRAME = 4096;
     /** Frames that wait to go out. Nothing here is ever this much unless the connection is stuck. */
     private static final int MAX_WAITING = 1024;
+    /** Past it a login fails, long before the connection does. */
+    private static final int MAX_WAITING_LOGIN = 512;
+    /** What a LOGIN frame has room for after its type, id and flags. */
+    private static final int MAX_LOGIN_BYTES = MAX_FRAME - 1 - 16 - 1;
+    /** So many plain connections in a row that could not be made: something here lets none through. */
+    private static final int MAX_PLAIN_FAILURES = 3;
     private static final long UP_WITHIN = 6_000;
     private static final long PING_AFTER = 1_000;
     /** Also while other frames keep it alive, as the round trip is wanted. */
@@ -57,6 +74,8 @@ final class Link implements TlsConn.Listener {
 
     private static final byte[] AUTH_CONTEXT = "overlobby mod auth v1".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] DATA_CONTEXT = "overlobby mod data v1".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] PLAIN_CONTEXT = "overlobby mod plain v1".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] PLAIN_MAGIC = {0, 'O', 'V', 'D'};
 
     record Extra(String profile, int transport, int port) {}
 
@@ -97,12 +116,27 @@ final class Link implements TlsConn.Listener {
          */
         void open(byte[] id, long game, String what, InetSocketAddress player);
 
+        /**
+         * A player of the game itself, who logs in over this connection.
+         *
+         * @param player where they come from, null if not told
+         */
+        void join(byte[] id, long game, InetSocketAddress player);
+
         void session(Session s);
 
         void rtt(long micros);
 
         /** The answer to HOST, and every change of it (PROTOCOL 12). */
         default void hosting(long game, long term, int result) {}
+    }
+
+    /** A player who is logging in over this connection. */
+    interface Login {
+        void login(byte[] data, boolean last);
+
+        /** Ended by the location, or with this connection. */
+        void close();
     }
 
     /** The game this mod is for, by its profile. */
@@ -122,11 +156,15 @@ final class Link implements TlsConn.Listener {
     private final SSLContext tls;
     private final Loop.Timer deadline;
 
+    /** By id, until they play. */
+    private final Map<ByteBuffer, Login> logins = new HashMap<>();
     private final ArrayDeque<byte[]> waiting = new ArrayDeque<>();
     private final ByteBuffer in = ByteBuffer.allocate(2 + MAX_FRAME);
     private byte[] secret;
     private boolean inUse;
     private long epoch;
+    private boolean open;
+    private int plainFailures;
     private boolean up;
     private boolean closed;
     private long lastIn = Loop.now();
@@ -152,15 +190,29 @@ final class Link implements TlsConn.Listener {
     }
 
     /** A connection for one player, to the same machine. */
-    TlsConn dialData(TlsConn.Listener l) throws IOException {
+    TlsConn dialData(NetConn.Listener l) throws IOException {
         return new TlsConn(loop, slow, tls, addr, pop.host(), DATA_ALPN, l);
+    }
+
+    /** The same without TLS. */
+    PlainConn dialPlain(NetConn.Listener l) throws IOException {
+        return new PlainConn(loop, addr, l);
     }
 
     /** What a data connection says first. Null once this connection is gone. */
     byte[] greeting(byte[] id) {
+        return greeting(new byte[0], DATA_CONTEXT, id);
+    }
+
+    /** The same for a plain connection. */
+    byte[] plainGreeting(byte[] id) {
+        return greeting(PLAIN_MAGIC, PLAIN_CONTEXT, id);
+    }
+
+    private byte[] greeting(byte[] magic, byte[] context, byte[] id) {
         if (secret == null) return null;
         try {
-            return new Bytes.Out().bytes(id).bytes(Keys.hmac(secret, DATA_CONTEXT, id)).done();
+            return new Bytes.Out().bytes(magic).bytes(id).bytes(Keys.hmac(secret, context, id)).done();
         } catch (GeneralSecurityException e) {
             return null;
         }
@@ -177,7 +229,42 @@ final class Link implements TlsConn.Listener {
     }
 
     void state(boolean open) {
-        if (up()) send(STATE, new Bytes.Out().u8(open ? 1 : 0).u8(self.server ? 1 : 0));
+        this.open = open;
+        int flags = (self.server ? TELL_PLAYERS : 0) | (plainFailures < MAX_PLAIN_FAILURES ? TAKES_JOIN : 0);
+        if (up()) send(STATE, new Bytes.Out().u8(open ? 1 : 0).u8(flags));
+    }
+
+    void plainWorked() {
+        // Once given up, it stays so until the next control connection.
+        if (plainFailures < MAX_PLAIN_FAILURES) plainFailures = 0;
+    }
+
+    void plainFailed() {
+        if (plainFailures < MAX_PLAIN_FAILURES && ++plainFailures == MAX_PLAIN_FAILURES) state(open);
+    }
+
+    /** From now on {@code l} gets what the location says about this id. */
+    void began(byte[] id, Login l) {
+        logins.put(ByteBuffer.wrap(id), l);
+    }
+
+    void over(byte[] id) {
+        logins.remove(ByteBuffer.wrap(id));
+    }
+
+    /** @return false if too much waits to go out already: then the login can't go on */
+    boolean login(byte[] id, ByteBuffer data) {
+        while (data.hasRemaining()) {
+            if (!up() || waiting.size() >= MAX_WAITING_LOGIN) return false;
+            byte[] part = new byte[Math.min(data.remaining(), MAX_LOGIN_BYTES)];
+            data.get(part);
+            send(LOGIN, new Bytes.Out().bytes(id).u8(0).bytes(part));
+        }
+        return true;
+    }
+
+    void loginEnd(byte[] id) {
+        if (up()) send(LOGIN_END, new Bytes.Out().bytes(id));
     }
 
     /** This link hosts that shared world, with the gate's permission (PROTOCOL 12). */
@@ -209,6 +296,7 @@ final class Link implements TlsConn.Listener {
         if (secret != null) Arrays.fill(secret, (byte) 0);
         secret = null;
         conn.close();
+        for (Login l : List.copyOf(logins.values())) l.close();
     }
 
     private void send(int type, Bytes.Out body) {
@@ -316,6 +404,22 @@ final class Link implements TlsConn.Listener {
             }
             case GAMES -> listener.games(games(r));
             case OPEN -> listener.open(r.bytes(16), r.u64(), r.str8(), self.server ? player(r) : null);
+            case JOIN -> {
+                byte[] id = r.bytes(16);
+                long game = r.u64();
+                InetSocketAddress player = self.server ? player(r) : null;
+                if (!logins.containsKey(ByteBuffer.wrap(id))) listener.join(id, game, player);
+            }
+            case LOGIN -> {
+                Login l = logins.get(ByteBuffer.wrap(r.bytes(16)));
+                boolean last = (r.u8() & LAST) != 0;
+                // Not there: it ended here while this was on its way.
+                if (l != null) l.login(r.bytes(r.left()), last);
+            }
+            case LOGIN_END -> {
+                Login l = logins.get(ByteBuffer.wrap(r.bytes(16)));
+                if (l != null) l.close();
+            }
             case SESSION -> listener.session(new Session(r));
             case HOSTING -> listener.hosting(r.u64(), r.u64(), r.u8());
             default -> {}
