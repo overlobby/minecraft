@@ -13,6 +13,7 @@ import com.overlobby.core.Overlobby.Phase;
 import com.overlobby.core.fake.FakePop;
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
@@ -20,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
@@ -163,17 +165,54 @@ class JoinTest extends WholeCore {
             Socket plain = plain(l);
             write(plain, "early");
             Socket server = server();
-            // Not an answer to the last bytes, whichever way it goes to the player.
-            if (i > 0) write(server, "x");
+            // Not an answer to the last bytes.
+            write(server, "x");
+            until(5, "said", () -> l.login().length == 1);
             l.send(bytes("last"), true);
             assertEquals("last", read(server, 4));
             silent(server, 100);
             write(server, "answer");
             assertEquals("early", read(server, 5));
-            int inLogin = l.login().length;
-            assertEquals((i > 0 && inLogin == 0 ? "x" : "") + "answer", read(plain, 6 + (i > 0 ? 1 - inLogin : 0)));
+            assertEquals("answer", read(plain, 6));
             plain.close();
             over(server);
+        }
+    }
+
+    /** It is not encrypted, and the player could not read it any more. */
+    @Test
+    void whatTheGameSaysJustBeforeTheLastBytesStaysInTheLoginAndEndsIt() throws Exception {
+        share();
+        Field f = core.getClass().getDeclaredField("loop");
+        f.setAccessible(true);
+        Loop loop = (Loop) f.get(core);
+        for (int i = 0; i < 10; i++) {
+            FakePop.Login l = pop.last().join(1);
+            Socket plain = plain(l);
+            Socket server = server();
+            l.send(bytes("hello"), false);
+            assertEquals("hello", read(server, 5));
+            // Both are there when the mod looks again, the last bytes first.
+            CountDownLatch busy = new CountDownLatch(1);
+            CountDownLatch go = new CountDownLatch(1);
+            loop.execute(() -> {
+                busy.countDown();
+                try {
+                    go.await();
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            busy.await();
+            l.send(bytes("last"), true);
+            Thread.sleep(50);
+            write(server, "you are banned");
+            Thread.sleep(20);
+            go.countDown();
+            until(5, "ended", () -> l.ends.get() == 1);
+            assertEquals("you are banned", new String(l.login(), StandardCharsets.UTF_8));
+            over(server);
+            over(plain);
         }
     }
 

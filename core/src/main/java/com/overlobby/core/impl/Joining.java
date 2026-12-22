@@ -9,8 +9,8 @@ import java.util.function.Consumer;
 
 /**
  * A player who logs in over the control connection and plays over a plain one (PROTOCOL 3.1). The
- * plain one is not read before the game answered the last bytes of the login: by then it decrypts
- * what it gets, so nothing from the network reaches it in the clear.
+ * plain one is not read before the game said something after it was given the last bytes of the
+ * login: by then it decrypts what it gets, or has sent the player away and reads nothing more.
  */
 final class Joining extends Player implements Link.Login {
     /** Of login bytes, each way. */
@@ -103,7 +103,9 @@ final class Joining extends Player implements Link.Login {
     private void feed() {
         if (closed || !gameOpen) return;
         try {
-            if (lastCame && !sweep()) {
+            // What the game says before it has the last bytes is not encrypted, but the player decrypts
+            // by now and could not read it: the login can't go on.
+            if (lastCame && hear()) {
                 end();
                 return;
             }
@@ -120,22 +122,14 @@ final class Joining extends Player implements Link.Login {
         else key.interestOps((lastCame ? 0 : SelectionKey.OP_READ) | (toGame.isEmpty() ? 0 : SelectionKey.OP_WRITE));
     }
 
-    /**
-     * Takes what the game sent before it has the last bytes. It goes to the plain connection too, but
-     * is no answer to them.
-     */
-    private boolean sweep() throws IOException {
-        if (toPop == null) toPop = loop.buffer(Loop.BUFFER);
-        // A full buffer: there may be more, and then an answer can't be told from it.
-        return game.read(toPop) >= 0 && toPop.hasRemaining();
-    }
-
-    private void hear() throws IOException {
+    /** Passes on what the game says in the login. @return whether it said anything, or ended */
+    private boolean hear() throws IOException {
         ByteBuffer b = loop.buffer(Loop.BUFFER);
         try {
             int n = game.read(b);
             fromGame += Math.max(n, 0);
             if (n < 0 || fromGame > MAX_LOGIN || !link.login(id, b.flip())) end();
+            return n != 0;
         } finally {
             loop.release(b);
         }
@@ -146,11 +140,6 @@ final class Joining extends Player implements Link.Login {
         link.over(id);
         limit.cancel();
         limit = loop.after(ANSWER_WITHIN, this::close);
-        if (!toPop.flip().hasRemaining()) {
-            loop.release(toPop);
-            toPop = null;
-        }
-        push();
         interest();
     }
 

@@ -87,7 +87,8 @@ player's bytes unchanged, from the first byte of their handshake, both ways; a h
 
 An id works once, for 5 seconds, at the PoP that gave it, and dies with its control
 connection. A mod in a
-world never learns a player's address. A server does, as any server: it needs it for bans. At most 200 players at once, and 8 with a guest
+world never learns a player's address. A server does, as any server: it needs it for bans. The PoP
+tells only a mod whose AUTH said that it is in a server, and never about a shared world. At most 200 players at once, and 8 with a guest
 address; the PoP enforces both and tells the rest that the server is full. Connections
 to what runs next to the game take none of these places: 64 at once to the map, 16 from one
 address, and 32 at once to all else, 8 from one address. The mod itself opens at most 128 of both.
@@ -112,13 +113,24 @@ connection without TLS.
 2. The player's bytes, from the first byte of their handshake, come in LOGIN, and what the game
    sends goes back in LOGIN. The PoP sets `last` on the frame that ends the last packet the player
    sends unencrypted, and only once it has the plain connection.
-3. After `last` nothing more goes in LOGIN, either way. The mod writes those bytes to the game, and
-   all it reads from the game from then on goes to the plain connection.
-4. The mod reads nothing from the plain connection until the game has sent its first byte after it
-   got the `last` bytes: from then on the game decrypts what it gets. What the game had sent just
-   before them goes to the plain connection too, but does not count as that byte. Then the plain
-   connection carries bytes unchanged both ways; a half-close is passed on, and the end of the
-   connection (FIN) is a normal end.
+3. `last` ends LOGIN, both ways. Before the mod writes those bytes to the game, it reads what the
+   game has sent. If there is anything, it is not encrypted, so it still goes in LOGIN and never to
+   the plain connection; but the player decrypts since their last packet and could not read it, so
+   LOGIN_END follows and the login is over. The PoP cuts a player off for whom LOGIN comes after
+   `last`.
+4. All that the mod reads from the game after it has written the `last` bytes goes to the plain
+   connection, and only from the first such byte on does the mod read the plain connection. That
+   byte is one of two things, which the mod can't tell apart:
+   - The game's answer to the `last` bytes. It is encrypted, and the game has decrypted what it gets
+     since before it sent it.
+   - Something the game sent at that very moment, before it had read them. While a game waits for
+     that packet, all it has to say is why it sends the player away (its time for a login is up, it
+     stops). This is not encrypted, so someone on the way could read it; the player can't. The game
+     then closes the connection and takes nothing more from it.
+
+   So nothing that comes over the plain connection is taken by a game for something unencrypted, as
+   long as the game says nothing else while it waits. From then on the plain connection carries bytes
+   unchanged both ways; a half-close is passed on, and the end of the connection (FIN) is a normal end.
 
 - An id from JOIN works only on a plain connection, and one from OPEN only on TLS. Otherwise the
   rules for ids, places and the player's address are those above.
