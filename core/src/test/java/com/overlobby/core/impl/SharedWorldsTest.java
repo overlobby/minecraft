@@ -1352,9 +1352,10 @@ class SharedWorldsTest extends WholeCore {
         until(10, "leaving", () -> a.worlds().status().phase() == Worlds.Phase.LEAVING);
         a.worlds().quitAnyway();
         until(10, "ended", () -> a.worlds().status().phase() == Worlds.Phase.ENDED);
+        until(10, "the release refused", () -> gate.failReleases.get() == 0);
+        // Only now does the save go on: its point moves the rev, and a release after that goes again at once.
         a.game().resumeGate = null;
         go.countDown();
-        until(10, "the release tried", () -> calls("POST /release") == 1);
         // Opened again before the release goes again: the holder's own claim keeps the term.
         a.worlds().host(ID, a.world(), a.mods());
         until(20, "hosting again", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING);
@@ -1365,7 +1366,7 @@ class SharedWorldsTest extends WholeCore {
             Thread.sleep(50);
         }
         assertEquals("m1", w.holder(), "the old session's release did not go again");
-        assertEquals(1, calls("POST /release"));
+        assertEquals(1, calls("POST /release"), gate.calls.toString());
         assertEquals(Worlds.Phase.HOSTING, a.worlds().status().phase());
     }
 
