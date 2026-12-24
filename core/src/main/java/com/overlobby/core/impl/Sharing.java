@@ -34,6 +34,8 @@ final class Sharing implements Links.Out {
     /** A location takes 5 seconds for a connection to say who it is, and some for what is still on its way. */
     private static final long OLD_ONE_MAY_ARRIVE = 10_000;
     private static final int UDP = 17;
+    /** TURNED_AWAY in a second. */
+    private static final int MAX_AWAY = 10;
 
     /** What the owner wants to hear. Never called from inside a call to this class. */
     interface Listener {
@@ -91,6 +93,8 @@ final class Sharing implements Links.Out {
     private long lastUp = started;
     private String newest = "";
     private Loop.Timer tick;
+    private long awaySince = started;
+    private int away;
 
     Sharing(Loop loop, Executor work, Executor slow, Settings settings, PopList list, Keys.Pair identity, Link.Self self,
             Health health, Overlobby.Log log, Faces faces, Listener listener, String site, List<List<Integer>> last) {
@@ -129,6 +133,20 @@ final class Sharing implements Links.Out {
         before.forEach((what, local) -> {
             if (local.udp() != null && !local.equals(now.get(what))) relay.moved(what);
         });
+    }
+
+    /**
+     * The game did not let somebody in who came through us. Said to the location in use, and only so often:
+     * anyone can try to join, and it must not fill the connection.
+     */
+    void turnedAway(Overlobby.TurnedAway why) {
+        long now = Loop.now();
+        if (now - awaySince >= 1_000) {
+            awaySince = now;
+            away = 0;
+        }
+        Conn c = inUse();
+        if (c != null && c.link != null && away++ < MAX_AWAY) c.link.turnedAway(why.code);
     }
 
     /** From now on every link hosts this shared world (PROTOCOL 12): HOST at once and on every new link. */

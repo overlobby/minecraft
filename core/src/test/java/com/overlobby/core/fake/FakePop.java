@@ -310,6 +310,8 @@ public final class FakePop implements AutoCloseable {
         public final List<Integer> parts = new CopyOnWriteArrayList<>();
         /** LOGIN_ENDs that came. */
         public final AtomicInteger ends = new AtomicInteger();
+        /** The reason in the last one. */
+        public volatile int why;
         /** The reason in OPEN_FAILED; 0 none. */
         public volatile int failed;
 
@@ -339,7 +341,10 @@ public final class FakePop implements AutoCloseable {
         if (l == null) return;
         switch (f.type) {
             case 0x0b -> l.failed = f.body[16];
-            case 0x14 -> l.ends.incrementAndGet();
+            case 0x14 -> {
+                l.why = f.body[16];
+                l.ends.incrementAndGet();
+            }
             default -> {
                 if (f.body[16] != 0) throw new IllegalStateException("flags from the mod");
                 l.parts.add(f.body.length + 1);

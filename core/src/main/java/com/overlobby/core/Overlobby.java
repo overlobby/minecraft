@@ -49,6 +49,34 @@ public interface Overlobby extends AutoCloseable {
         return Optional.empty();
     }
 
+    /** Why the game side let somebody not in. */
+    enum TurnedAway {
+        BLOCKED(1),
+        /** The host was asked and did not answer. */
+        NO_ANSWER(2),
+        /** Too many wait for the host's answer. */
+        TOO_MANY_WAITING(3),
+        /** This account waits already. */
+        WAITING_TWICE(4),
+        /** Minecraft did not confirm the account. */
+        NOT_CONFIRMED(5),
+        /** The account the host plays with. */
+        OWN_ACCOUNT(6),
+        CLOSED(7),
+        /** The world does not take players yet. */
+        NOT_READY(8);
+
+        /** In TURNED_AWAY (PROTOCOL 2). */
+        public final int code;
+
+        TurnedAway(int code) {
+            this.code = code;
+        }
+    }
+
+    /** Somebody who came through the game's address was not let in; for our counts, with nothing about them. */
+    default void turnedAway(TurnedAway why) {}
+
     /** Empty site: automatic. */
     void chooseLocation(String siteOrEmpty);
 

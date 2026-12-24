@@ -216,6 +216,12 @@ public final class Sharing {
         return now == null ? Optional.empty() : now.player(seen);
     }
 
+    /** The door did not let somebody in who came through us. */
+    public void turnedAway(Door.Answer answer) {
+        Overlobby now = core;
+        if (now != null && answer.why != null) now.turnedAway(answer.why);
+    }
+
     /** Where this game's own files are. */
     public Path folder() {
         return setup.folder();

@@ -430,6 +430,13 @@ public final class Core implements Overlobby {
     }
 
     @Override
+    public void turnedAway(TurnedAway why) {
+        loop.execute(() -> {
+            if (sharing != null) sharing.turnedAway(why);
+        });
+    }
+
+    @Override
     public void chooseLocation(String siteOrEmpty) {
         String site = Text.clean(siteOrEmpty, 64);
         loop.execute(() -> {

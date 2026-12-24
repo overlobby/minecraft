@@ -19,10 +19,38 @@ public final class Gate {
      * lets them in.
      */
     public static Answer mayEnter(MinecraftServer server, Connection connection, GameProfile profile) {
+        Answer answer = answer(server, connection, profile);
+        return answer == Answer.ENTER || answer == Answer.WAIT ? answer : away(server, connection, answer);
+    }
+
+    /**
+     * Asked every tick before that: Forge tells a player all about its mods first, and whoever uses the
+     * host's name would get that without encryption, only to be turned away.
+     */
+    public static Answer mayStart(MinecraftServer server, Connection connection, GameProfile profile) {
+        if (profile == null || connection.isMemoryConnection()) return Answer.ENTER;
+        WorldSide world = WorldSide.of(server);
+        if (world == null || !world.sharing().isShared()) return Answer.ENTER;
+        // Not yet checked, so they may have no id.
+        if (!Game.isOwner(server, Game.id(profile), Game.name(profile))) return Answer.ENTER;
+        return away(server, connection, Answer.OWN_ACCOUNT);
+    }
+
+    private static Answer away(MinecraftServer server, Connection connection, Answer answer) {
+        Sharing sharing = sharing(WorldSide.of(server), server);
+        if (sharing != null && isLocal(connection)) sharing.turnedAway(answer);
+        return answer;
+    }
+
+    private static Sharing sharing(WorldSide world, MinecraftServer server) {
+        return world != null ? world.sharing() : DedicatedSide.sharing(server);
+    }
+
+    private static Answer answer(MinecraftServer server, Connection connection, GameProfile profile) {
         // The host's own connection never leaves the game.
         if (connection.isMemoryConnection()) return Answer.ENTER;
         WorldSide world = WorldSide.of(server);
-        Sharing sharing = world != null ? world.sharing() : DedicatedSide.sharing(server);
+        Sharing sharing = sharing(world, server);
         if (sharing == null) return Answer.ENTER;
         UUID id = Game.id(profile);
         String name = Game.name(profile);
@@ -31,16 +59,17 @@ public final class Gate {
             // Waited or was logging in over the internet when the host went offline.
             return world != null && world.isStrict() && isLocal(connection) ? Answer.CLOSED : Answer.ENTER;
         }
-        return sharing.door().answer(connection, connection::isConnected, id, name, confirmed(server, id, name));
+        if (id != null && name != null && Game.isOwner(server, id, name)) return Answer.OWN_ACCOUNT;
+        return sharing.door().answer(connection, connection::isConnected, id, name, confirmed(id, name));
     }
 
     /**
      * An opened world is kinder than a server: if Minecraft can't confirm an account, it lets the
-     * player in under an id made from the name, and whoever uses the host's name is not checked at
-     * all. Neither is good enough for the internet.
+     * player in under an id made from the name, which is not good enough for the internet. Nor is the
+     * host's name, whose user is not checked at all: they never get as far as here.
      */
-    private static boolean confirmed(MinecraftServer server, UUID id, String name) {
-        if (id == null || name == null || Game.isOwner(server, id, name)) return false;
+    private static boolean confirmed(UUID id, String name) {
+        if (id == null || name == null) return false;
         UUID madeUp = UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
         return !madeUp.equals(id);
     }

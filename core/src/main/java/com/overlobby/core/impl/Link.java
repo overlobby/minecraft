@@ -50,6 +50,7 @@ final class Link implements NetConn.Listener {
     private static final int JOIN = 0x12;
     private static final int LOGIN = 0x13;
     private static final int LOGIN_END = 0x14;
+    private static final int TURNED_AWAY = 0x15;
 
     // In STATE.
     private static final int TELL_PLAYERS = 1;
@@ -263,8 +264,13 @@ final class Link implements NetConn.Listener {
         return true;
     }
 
-    void loginEnd(byte[] id) {
-        if (up()) send(LOGIN_END, new Bytes.Out().bytes(id));
+    /** @param why one of {@link Joining}'s */
+    void loginEnd(byte[] id, int why) {
+        if (up()) send(LOGIN_END, new Bytes.Out().bytes(id).u8(why));
+    }
+
+    void turnedAway(int why) {
+        if (up()) send(TURNED_AWAY, new Bytes.Out().u8(why));
     }
 
     /** This link hosts that shared world, with the gate's permission (PROTOCOL 12). */

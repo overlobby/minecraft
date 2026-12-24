@@ -34,6 +34,18 @@ abstract class LoginMixin {
 
     @Shadow public abstract void disconnect(Component why);
 
+    // Before 1.19 the host's name is checked like any other, and from 1.20.2 on nothing is said before
+    // the door is asked.
+    //? if >=1.19 && <1.20.2 {
+    /*@Inject(method = "tick", at = @At("HEAD"), cancellable = true, require = 0)
+    private void overlobby$start(CallbackInfo info) {
+        Answer answer = Gate.mayStart(server, connection, gameProfile);
+        if (answer == Answer.ENTER) return;
+        info.cancel();
+        disconnect(Game.text(answer.text()));
+    }
+    *///?}
+
     //? if >=1.20.2 {
     @Inject(method = "verifyLoginAndFinishConnectionSetup", at = @At("HEAD"), cancellable = true, require = 0)
     private void overlobby$door(GameProfile profile, CallbackInfo info) {

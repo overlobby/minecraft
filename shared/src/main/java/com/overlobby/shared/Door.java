@@ -1,5 +1,6 @@
 package com.overlobby.shared;
 
+import com.overlobby.core.Overlobby.TurnedAway;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -20,21 +21,26 @@ public final class Door {
     public static final int MAX_WAITING = 5;
 
     public enum Answer {
-        ENTER(""),
-        WAIT(""),
-        BLOCKED("join.blocked"),
-        ASK_HOST("join.ask"),
-        BUSY("join.busy"),
-        TWICE("join.twice"),
-        NOT_CONFIRMED("join.account"),
-        CLOSED("join.closed"),
+        ENTER("", null),
+        WAIT("", null),
+        BLOCKED("join.blocked", TurnedAway.BLOCKED),
+        ASK_HOST("join.ask", TurnedAway.NO_ANSWER),
+        BUSY("join.busy", TurnedAway.TOO_MANY_WAITING),
+        TWICE("join.twice", TurnedAway.WAITING_TWICE),
+        NOT_CONFIRMED("join.account", TurnedAway.NOT_CONFIRMED),
+        /** The account the host plays with, which the game does not ask Minecraft about. */
+        OWN_ACCOUNT("join.own_account", TurnedAway.OWN_ACCOUNT),
+        CLOSED("join.closed", TurnedAway.CLOSED),
         /** The shared world does not take players yet: its lists are not read, or it is not open. */
-        NOT_YET("join.not_yet");
+        NOT_YET("join.not_yet", TurnedAway.NOT_READY);
 
         private final String words;
+        /** Null for who is not turned away. */
+        final TurnedAway why;
 
-        Answer(String words) {
+        Answer(String words, TurnedAway why) {
             this.words = words;
+            this.why = why;
         }
 
         public String text() {

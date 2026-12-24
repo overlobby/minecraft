@@ -66,6 +66,17 @@ class DoorTest {
     }
 
     @Test
+    void everyoneTurnedAwayReadsWhyAndTheReasonIsKnown() {
+        for (Door.Answer a : Door.Answer.values()) {
+            boolean away = a != Door.Answer.ENTER && a != Door.Answer.WAIT;
+            assertEquals(away, a.why != null, a.name());
+            // A key without a text would show as the key.
+            if (away) assertTrue(a.text().contains(" "), a.name());
+        }
+        assertEquals("You’re using the host’s Minecraft account. Join with your own.", Door.Answer.OWN_ACCOUNT.text());
+    }
+
+    @Test
     void noAnswerEndsBeforeTheGameGivesUp() {
         join("a", kay);
         now.set(Door.WAIT_MS - 1);

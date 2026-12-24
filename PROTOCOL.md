@@ -51,7 +51,8 @@ are ignored. The first frame comes from the PoP.
 | 0x11 | UNHOST | mod | u64 game: this link no longer hosts it |
 | 0x12 | JOIN | PoP | 16 id, u64 game; if asked: u8 family (4 or 6), address, u16 port of the player (3.1) |
 | 0x13 | LOGIN | both | 16 id, u8 flags: bit 0 = last, only from the PoP, the others 0 and ignored; then bytes of the login, to the end of the frame |
-| 0x14 | LOGIN_END | both | 16 id: this login is over |
+| 0x14 | LOGIN_END | both | 16 id: this login is over; from the mod also u8 why (3.1) |
+| 0x15 | TURNED_AWAY | mod | u8 why: the mod did not let somebody in, see below |
 
 AUTH: 32 public key, u8 role (1 in use, 2 backup), u64 epoch, u8 kind (1 world, 2
 server), str8 mod version, str8 game (its profile, `minecraft-java`), str8 version of the
@@ -67,6 +68,12 @@ transport (6 TCP, 17 UDP), u16 public port.
 REFUSED codes: 1 key not known here (a new key takes up to 10 seconds: try again
 every 2), 2 mod too old, 3 full (try another location), 4 draining (the same), 5
 account suspended, 6 bad proof or message.
+
+TURNED_AWAY is only for counting: which player it was is not said, and nothing follows from it. The
+mod sends it on the connection in use, for players who came through a location, at most 10 a second.
+Reasons: 1 blocked, 2 the host didn't answer, 3 too many wait for the host's answer, 4 this account
+waits already, 5 Minecraft didn't confirm the account, 6 it is the account the host plays with, 7 the
+world is no longer shared, 8 the world takes no players yet. A server's own reasons are not said.
 
 - A side that has sent nothing for 1 second sends PING, and the mod at least every 2
   seconds. 5 seconds without any frame: the connection is dead. PING to PONG is the
@@ -119,8 +126,9 @@ connection without TLS.
    LOGIN_END follows and the login is over. The PoP cuts a player off for whom LOGIN comes after
    `last`.
 4. All that the mod reads from the game after it has written the `last` bytes goes to the plain
-   connection, and only from the first such byte on does the mod read the plain connection. That
-   byte is one of two things, which the mod can't tell apart:
+   connection, and only from the first such byte on does the mod give the game what comes over the
+   plain connection. Until then it reads that one only to see its end: the player left, and the mod
+   closes both. The first byte from the game is one of two things, which the mod can't tell apart:
    - The game's answer to the `last` bytes. It is encrypted, and the game has decrypted what it gets
      since before it sent it.
    - Something the game sent at that very moment, before it had read them. While a game waits for
@@ -135,13 +143,21 @@ connection without TLS.
 - An id from JOIN works only on a plain connection, and one from OPEN only on TLS. Otherwise the
   rules for ids, places and the player's address are those above.
 - Limits: the plain connection and the one to the game within 5 seconds of JOIN, `last` within 30,
-  and 32 KiB of login bytes each way for each id. A frame has room for 4,078 of them; more are split.
+  and for each id 32 KiB of login bytes from the player and 1 MiB from the game. A frame has room for
+  4,078 of them; more are split. A game says that much only if it does not ask for encryption: it asks
+  nobody who has the name of a world's own host, and Forge before Minecraft 1.20.2 sends its list of
+  mods and its registries before anyone is let in. Mods up to 1.1.1 end a login after 32 KiB from the
+  game too.
+- After a login that ended while the game had spoken and not asked for encryption, the PoP sends that
+  mod's players of the same Minecraft version by OPEN.
 - If the mod can't take the player, it answers OPEN_FAILED, as to OPEN: the world is closed, all
   places are taken, or the game can't be reached. That ends the login; no LOGIN_END follows.
 - Anything else that goes wrong before `last` was written, a limit included, or the game ending the
   connection: LOGIN_END. LOGIN frames sent before it still count, so the player reads why the game
   sent them away. Whoever sends or gets it drops the id and closes its connections; it is not
-  answered. LOGIN and LOGIN_END for an unknown id are ignored.
+  answered. LOGIN and LOGIN_END for an unknown id are ignored. Why, from the mod: 1 too many bytes, 2
+  not done in time, 3 the game ended the connection, 4 no plain connection, 5 too much waits to be
+  sent, 6 the game spoke when the last bytes had come. Mods up to 1.1.1 don't say.
 - A login that can't go on because too much waits to be sent ends alone, not the control connection.
 - When the mod could not make 3 plain connections in a row (refused, reset or too slow), it sends
   STATE without bit 1, and with it again on its next control connection. A JOIN that was on its way
