@@ -17,15 +17,13 @@ import java.util.Map;
  * nobody; a world that is open answers with both. Waits: never on the game's thread.
  */
 public final class StatusPing {
-    public enum Result { OPEN, NOT_OPEN, UNREACHABLE }
-
     private static final int TIMEOUT_MS = 5_000;
     private static final int MAX_ANSWER = 64 * 1024;
 
     private StatusPing() {}
 
-    /** @param host as the player typed it, without the port */
-    public static Result ask(String host, int port) {
+    /** Whether the world there is open. {@code host}: as the player typed it, without the port. */
+    public static boolean ask(String host, int port) {
         try (Socket s = new Socket()) {
             s.connect(new InetSocketAddress(host, port), TIMEOUT_MS);
             s.setSoTimeout(TIMEOUT_MS);
@@ -33,9 +31,9 @@ public final class StatusPing {
             out.write(handshake(host, port));
             out.write(new byte[] {1, 0});
             out.flush();
-            return isOpen(answer(s.getInputStream())) ? Result.OPEN : Result.NOT_OPEN;
+            return isOpen(answer(s.getInputStream()));
         } catch (IOException | JsonReader.Malformed | RuntimeException e) {
-            return Result.UNREACHABLE;
+            return false;
         }
     }
 

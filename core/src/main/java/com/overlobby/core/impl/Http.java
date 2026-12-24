@@ -7,7 +7,6 @@ import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -35,13 +34,6 @@ final class Http implements AutoCloseable {
 
     Http(SSLContext tls) {
         sockets = new Sockets(tls.getSocketFactory());
-    }
-
-    /** A GET, or with {@code body} a POST of JSON; {@code token} null: none. */
-    Answer request(URI uri, String token, String body, int maxAnswer) throws IOException {
-        Map<String, String> headers = token == null ? Map.of() : Map.of("Authorization", "Bearer " + token);
-        byte[] b = body == null ? null : body.getBytes(StandardCharsets.UTF_8);
-        return send(uri, new Request(body == null ? "GET" : "POST", headers, b, null, 0), maxAnswer, null, 0);
     }
 
     /** What to send besides the method: headers in the order given, and a body from bytes or a file. */

@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
  * The signed list of locations: besides the API and where a newer list is, the only machines ever
  * dialled. Its format is that of {@code poplist.rs} in github.com/overlobby/agent; fields the mod doesn't need are skipped.
  */
-record PopList(long serial, long issuedAt, List<Pop> pops, WorldHosts worlds) {
+record PopList(long serial, List<Pop> pops, WorldHosts worlds) {
     static final int MAX_BYTES = 1 << 20;
     private static final int MAX_POPS = 1024;
     private static final byte[] CONTEXT = "overlobby-poplist-v1\n".getBytes(StandardCharsets.US_ASCII);
@@ -84,7 +84,8 @@ record PopList(long serial, long issuedAt, List<Pop> pops, WorldHosts worlds) {
         if (r.i32() != 0x4753504c) throw new Bytes.Malformed("magic");
         if (r.u8() != 1) throw new Bytes.Malformed("format");
         long serial = r.u64();
-        long issued = r.u64();
+        // When it was made.
+        r.u64();
         WorldHosts worlds = extensions(r.part(r.u16()));
         int count = r.u16();
         if (count > MAX_POPS) throw new Bytes.Malformed("too many locations");
@@ -95,7 +96,7 @@ record PopList(long serial, long issuedAt, List<Pop> pops, WorldHosts worlds) {
             if (p.id == 0 || !ids.add(p.id)) throw new Bytes.Malformed("location id");
             pops.add(p);
         }
-        return new PopList(serial, issued, List.copyOf(pops), worlds);
+        return new PopList(serial, List.copyOf(pops), worlds);
     }
 
     /** Items of u8 tag, u16 length, value. A broken one costs only what it says, never the locations. */
@@ -157,21 +158,10 @@ record PopList(long serial, long issuedAt, List<Pop> pops, WorldHosts worlds) {
         r.skip(r.u8() * 8);
         String site = r.left() == 0 ? "" : Text.clean(r.str8(), 64);
 
-        int colon = https.indexOf(':');
-        String host = colon < 0 ? https : https.substring(0, colon);
-        int port = 443;
-        if (colon >= 0) {
-            try {
-                port = Integer.parseInt(https.substring(colon + 1));
-            } catch (NumberFormatException e) {
-                port = 0;
-            }
-        }
         // One odd entry must not cost the whole list.
-        if (!HOST.matcher(host).matches() || port < 1 || port > 65535) {
-            host = "";
-            port = 443;
-        }
+        String[] at = hostPort(https);
+        String host = at == null ? "" : at[0];
+        int port = at == null ? 443 : Integer.parseInt(at[1]);
         return new Pop(id, state == ACTIVE, name, host, port, List.copyOf(v4), site);
     }
 }

@@ -78,10 +78,9 @@ class WorldPartsTest {
         assertEquals(new Messages.Message(Messages.HEAD, pack, 0), Messages.read(Messages.head(pack)));
         assertEquals(new Messages.Message(Messages.YOURS, "", 7), Messages.read(Messages.yours(7)));
         assertEquals("Ben", Messages.read(Messages.moving("Ben")).text());
-        assertEquals("{}", Messages.read(Messages.mods("{}")).text());
+        assertThrows(Bytes.Malformed.class, () -> Messages.read(Messages.mods("{}")), "the mod list is for the game's side");
         assertThrows(Bytes.Malformed.class, () -> Messages.read(Messages.head("../x")));
         assertThrows(Bytes.Malformed.class, () -> Messages.read(new byte[] {9}));
-        assertThrows(Bytes.Malformed.class, () -> Messages.read(new byte[] {4, 0x7f, 0, 0, 0}));
         assertThrows(Bytes.Malformed.class, () -> Messages.read(new byte[0]));
     }
 
@@ -164,14 +163,14 @@ class WorldPartsTest {
             Path mods = dir.resolve("mods");
             List<Worlds.Mod> missing = List.of(new Worlds.Mod("good", "Good", "1", goodSha), new Worlds.Mod("liar", "Liar", "1", liarSha),
                     new Worlds.Mod("none", "None", "1", "d".repeat(128)));
-            Worlds.Matched m = Mods.match(http, URI.create(base), base + "/files/", missing, mods);
+            Worlds.Matched m = Mods.match(http, URI.create(base), base + "/files/", missing, List.of(), mods);
             assertEquals(List.of("good"), m.fetched().stream().map(Worlds.Mod::id).toList());
             assertEquals(List.of("liar", "none"), m.notFound().stream().map(Worlds.Mod::id).toList());
             try (var l = Files.list(mods)) {
                 assertEquals(List.of(mods.resolve("good.jar")), l.toList(), "nothing else is left in the folder");
             }
             // Only from the files host.
-            Worlds.Matched elsewhere = Mods.match(http, URI.create(base), "https://cdn.example.net/", missing.subList(0, 1), dir.resolve("m2"));
+            Worlds.Matched elsewhere = Mods.match(http, URI.create(base), "https://cdn.example.net/", missing.subList(0, 1), List.of(), dir.resolve("m2"));
             assertTrue(elsewhere.fetched().isEmpty());
             // Another version of the same mod goes aside, as two jars of one mod stop the game.
             Path m3 = dir.resolve("m3");

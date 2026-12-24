@@ -22,10 +22,9 @@ final class BlockedPage extends Page {
         List<Person> blocked = world.sharing().door().blocked();
         int top = 30;
         int fits = Math.max(1, (height - 28 - top - ROW) / ROW);
-        int last = Math.max(0, (blocked.size() - 1) / fits);
-        page = Math.min(page, last);
+        int last = last(blocked, fits);
         int y = top;
-        for (Person one : blocked.subList(page * fits, Math.min(blocked.size(), (page + 1) * fits))) {
+        for (Person one : shown(blocked, fits)) {
             String name = one.name().isEmpty() ? one.id().toString() : one.name();
             int line = y + 6;
             draw(draw -> draw.text(fit(name, WIDTH - 90), left, line, Ui.WHITE));

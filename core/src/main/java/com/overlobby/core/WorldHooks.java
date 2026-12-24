@@ -33,9 +33,7 @@ public interface WorldHooks {
         /** The game calls {@link Worlds#ticked} on every tick of the world. Nothing to implement. */
         TICK,
         /** {@link #moveAway}, {@link #kick}, {@link #send}. */
-        MOVE,
-        /** Optional: {@link #moveAway} can use the game's own transfer (1.20.5 and newer). */
-        TRANSFER
+        MOVE
     }
 
     Set<Hook> REQUIRED = Set.copyOf(EnumSet.of(Hook.SAVING, Hook.OPEN, Hook.STAND_STILL, Hook.HOST_PLAYER, Hook.TICK, Hook.MOVE));
@@ -109,7 +107,7 @@ public interface WorldHooks {
 
     /**
      * The world moved (PROTOCOL 10.5, step 4): to each player, with the mod {@code moving} on the
-     * channel {@code overlobby:world}; without it on 1.20.5 or newer, with {@link Hook#TRANSFER}, the
+     * channel {@code overlobby:world}; without it, on 1.20.5 or newer, the
      * game's transfer to {@code address} and {@code port}; else disconnected with "The world moved. Join
      * again."
      */

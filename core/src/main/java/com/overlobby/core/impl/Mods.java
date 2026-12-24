@@ -71,13 +71,7 @@ final class Mods {
     /**
      * PROTOCOL 13.7, matching: asks Modrinth for the files of these hashes; puts each in the mods folder
      * only once its SHA-512 is the one asked, from {@code cdn.modrinth.com} only. Runs nothing. Waits.
-     */
-    static Worlds.Matched match(Http http, URI api, String files, List<Worlds.Mod> missing, Path modsFolder) throws IOException {
-        return match(http, api, files, missing, List.of(), modsFolder);
-    }
-
-    /**
-     * As above. {@code ours}: this game's mods; a jar of one of them with the same id as a fetched one
+     * {@code ours}: this game's mods; a jar of one of them with the same id as a fetched one
      * (another version) is renamed to {@code .jar.disabled} first, as two jars of one mod stop the game.
      * A jar of the fetched one's name is never replaced: such a mod is reported as not found.
      */

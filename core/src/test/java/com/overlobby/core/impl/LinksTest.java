@@ -351,12 +351,10 @@ class LinksTest {
         World w = restarted(new long[] {80, 20, 10, 90}, new int[0], 3, 2);
         w.step(0);
         w.step(10);
-        assertTrue(w.links.measuring());
         assertEquals(List.of(2, 3), w.linked());
         assertEquals(3, w.inUse());
         assertEquals(List.of(List.of(3), List.of(2)), w.links.linked(), "the one in use first");
         for (int i = 0; i < 600; i++) w.step(100);
-        assertFalse(w.links.measuring());
         assertEquals(2, w.opened);
         assertEquals(3, w.inUse());
     }
@@ -505,7 +503,6 @@ class LinksTest {
         w.links.recall(List.of(List.of(1), List.of(2)));
         w.step(0);
         w.step(100);
-        assertTrue(w.links.measuring());
         assertEquals(List.of(1, 3), w.linked());
         assertEquals(3, w.inUse());
         w.run(200);

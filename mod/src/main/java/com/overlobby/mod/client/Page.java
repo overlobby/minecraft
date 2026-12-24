@@ -104,6 +104,17 @@ abstract class Page extends Screen {
         button(left + HALF + 10, y, HALF, fit(second, HALF - 8), secondAction);
     }
 
+    /** The part of a long list that shows now, {@code fits} at a time. */
+    final <T> List<T> shown(List<T> all, int fits) {
+        page = Math.min(page, last(all, fits));
+        return all.subList(page * fits, Math.min(all.size(), (page + 1) * fits));
+    }
+
+    /** The last page of a list, from 0. */
+    static int last(List<?> all, int fits) {
+        return Math.max(0, (all.size() - 1) / fits);
+    }
+
     /** "2 / 3": turns to the next page of a list of {@code last + 1} pages, and from the last to the first. */
     final void pager(int x, int y, int width, int last) {
         button(x, y, width, Words.get("page.of", page + 1, last + 1), () -> {

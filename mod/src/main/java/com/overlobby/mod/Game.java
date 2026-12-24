@@ -1,7 +1,6 @@
 package com.overlobby.mod;
 
 import com.mojang.authlib.GameProfile;
-import java.net.URI;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
@@ -93,7 +92,4 @@ public final class Game {
         player.connection.disconnect(text(why));
     }
 
-    static URI web(String page) {
-        return URI.create("https://overlobby.com" + page);
-    }
 }

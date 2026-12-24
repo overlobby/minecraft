@@ -414,10 +414,7 @@ final class LockMachine {
     }
 
     private static String holderName(WorldState.State s) {
-        WorldState.Who h = s.lock().holder();
-        if (h == null) return "";
-        String n = s.nameOf(h.member());
-        return n.isEmpty() ? h.name() : n;
+        return s.nameOf(s.lock().holder());
     }
 
     /** Before the lock is ours: what is needed for a claim, and when. */
@@ -533,11 +530,7 @@ final class LockMachine {
      * asked whether to go on from it; anyone else is told who has the newest ("" when it is this member).
      */
     private void filesDeleted(WorldState.State s, WorldState.Who h) {
-        String name = "";
-        if (h != null && !h.member().equals(member)) {
-            name = s.nameOf(h.member());
-            if (name.isEmpty()) name = h.name();
-        }
+        String name = h == null || h.member().equals(member) ? "" : s.nameOf(h);
         if (owner && copySavedAt > 0) {
             ask(new Worlds.Question("OLDER", name, copySavedAt, -1));
         } else {
@@ -712,8 +705,7 @@ final class LockMachine {
         WorldState.Who prev = before == null ? null : before.lock().lastHost();
         if (lock.lostS() > 0 && lock.lostS() < ASK_LOSS_OVER_S && prev != null && !prev.member().equals(member)) {
             // Under 5 minutes lost is told, not asked (PROTOCOL 10.4).
-            String by = before.nameOf(prev.member());
-            question = new Worlds.Question("TOLD", by.isEmpty() ? prev.name() : by, before.lock().savedAt(), lock.lostS());
+            question = new Worlds.Question("TOLD", before.nameOf(prev), before.lock().savedAt(), lock.lostS());
             out.add(new Ask(question));
         }
         if (handedTerm != 0) {
@@ -795,8 +787,7 @@ final class LockMachine {
             case "behind" -> {
                 long lost = Fields.number(body, "lost_s");
                 long savedAt = Fields.number(body, "saved_at");
-                String by = lock.lastHost() == null ? "" : last.nameOf(lock.lastHost().member());
-                ask(new Worlds.Question("BEHIND", by.isEmpty() && lock.lastHost() != null ? lock.lastHost().name() : by,
+                ask(new Worlds.Question("BEHIND", last.nameOf(lock.lastHost()),
                         savedAt >= 0 ? savedAt : lock.savedAt(), lost));
             }
             case "files_deleted" -> {
@@ -1141,13 +1132,18 @@ final class LockMachine {
         if (!reading) read(now);
     }
 
+    /** Closes the world and gives the lock back, so that nobody waits for this game. */
+    private void giveBack(Closing why, Worlds.Ended ended) {
+        out.add(new Unhost());
+        out.add(new Release(rev, term, false, null));
+        lose(why, "");
+        end(ended, "");
+    }
+
     /** This game can't go on hosting (its world could not be made what the lock says): give the lock up. */
     List<Step> giveUp() {
         if (!HOLDING.contains(phase)) return done();
-        out.add(new Unhost());
-        out.add(new Release(rev, term, false, null));
-        lose(Closing.FAILED, "");
-        end(Worlds.Ended.FAILED, "");
+        giveBack(Closing.FAILED, Worlds.Ended.FAILED);
         return done();
     }
 
@@ -1179,10 +1175,7 @@ final class LockMachine {
             }
             case "mods_differ" -> {
                 // The owner changed the list while we held the lock: no more saves, give up.
-                out.add(new Unhost());
-                out.add(new Release(rev, term, false, null));
-                lose(Closing.FAILED, "");
-                end(Worlds.Ended.MODS_DIFFER, "");
+                giveBack(Closing.FAILED, Worlds.Ended.MODS_DIFFER);
                 return done();
             }
             default -> {}
@@ -1251,10 +1244,7 @@ final class LockMachine {
     List<Step> quit(String next, long now) {
         if (phase == Phase.LOADING) {
             // The lock is ours already: give it back, so that nobody waits for this game.
-            out.add(new Unhost());
-            out.add(new Release(rev, term, false, null));
-            lose(Closing.QUIT, "");
-            end(Worlds.Ended.QUIT, "");
+            giveBack(Closing.QUIT, Worlds.Ended.QUIT);
         } else if (phase == Phase.HOSTING || phase == Phase.AWAY) {
             leftAt = now;
             handTo = next == null ? "" : next;
@@ -1438,10 +1428,7 @@ final class LockMachine {
                 if (hung || ticking && holds == 0 && asked == 0 && !stopping && phase != Phase.LEAVING && now - lastTick >= FROZEN_AFTER) {
                     // The network thread goes on while the game hangs: a game that stands still is gone. So is
                     // one that never answers a save, or never opens the world again.
-                    out.add(new Unhost());
-                    out.add(new Release(rev, term, false, null));
-                    lose(Closing.FAILED, "");
-                    end(Worlds.Ended.FROZEN, "");
+                    giveBack(Closing.FAILED, Worlds.Ended.FROZEN);
                     return done();
                 }
                 if (phase == Phase.HOSTING && downFor(now, wall) >= GONE_AFTER) {
@@ -1466,10 +1453,7 @@ final class LockMachine {
                 if (openSince != Long.MIN_VALUE && now - openSince >= OPEN_WITHIN) {
                     // Asked to open minutes ago and never said whether it could: it can't.
                     openSince = Long.MIN_VALUE;
-                    out.add(new Unhost());
-                    out.add(new Release(rev, term, false, null));
-                    lose(Closing.FAILED, "");
-                    end(Worlds.Ended.FAILED, "");
+                    giveBack(Closing.FAILED, Worlds.Ended.FAILED);
                 }
             }
             case HANDING_OVER -> {

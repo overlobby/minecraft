@@ -186,11 +186,6 @@ final class Sharing implements Links.Out {
         r.run();
     }
 
-    /** The game of the hosted world, 0 for none. */
-    long hostedGame() {
-        return hosted == null ? 0 : hosted.game;
-    }
-
     void choose(String site) {
         links.choose(site, Loop.now());
         tick();

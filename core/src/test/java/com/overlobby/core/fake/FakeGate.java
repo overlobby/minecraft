@@ -89,10 +89,8 @@ public final class FakeGate implements AutoCloseable {
     public final AtomicInteger lostPointAnswers = new AtomicInteger();
     /** So many {@code GET /access} are answered 503. */
     public final AtomicInteger failAccessReads = new AtomicInteger();
-    /** {@code GET /marks} lists the kept summaries, as a newer gate does; false: as an older one. */
+    /** {@code GET /marks} lists the kept summaries. */
     public volatile boolean saysSummaries = true;
-    /** {@code summaries} as an older gate gives them: bare seqs, without length and hash. */
-    public volatile boolean bareSummaries;
     /** Releases refused as "unavailable", one each. */
     public final AtomicInteger failReleases = new AtomicInteger();
     /** Runs as a release comes in, before the gate looks at it. */
@@ -648,9 +646,7 @@ public final class FakeGate implements AutoCloseable {
             }
             case "GET /marks" -> {
                 a.put("marks", new ArrayList<>(w.marks));
-                if (saysSummaries && bareSummaries) {
-                    a.put("summaries", w.summaries());
-                } else if (saysSummaries) {
+                if (saysSummaries) {
                     List<Object> out = new ArrayList<>();
                     for (long seq : w.summaries()) {
                         byte[] b = w.objects.get("summary:" + seq16(seq));

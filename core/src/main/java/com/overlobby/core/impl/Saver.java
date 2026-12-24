@@ -429,7 +429,7 @@ final class Saver {
         p.store(w, null);
         Path side = dir.resolve("pending.properties.tmp");
         Files.writeString(side, w.toString());
-        Files.move(side, f, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        PrivateFiles.place(side, f);
     }
 
     private void loadPending() {

@@ -26,9 +26,8 @@ final class LocationPage extends Page {
         option(left, y, "", Words.get("location.automatic"), world.sharing().locationInUse());
         int fits = Math.max(1, (height - 28 - y - ROW - ROW) / ROW);
         List<Location> all = state.locations();
-        int last = Math.max(0, (all.size() - 1) / fits);
-        page = Math.min(page, last);
-        for (Location one : all.subList(page * fits, Math.min(all.size(), (page + 1) * fits))) {
+        int last = last(all, fits);
+        for (Location one : shown(all, fits)) {
             y += ROW;
             option(left, y, one.site(), Words.clean(one.name(), 40), about(one));
         }

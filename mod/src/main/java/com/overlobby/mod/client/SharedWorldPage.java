@@ -95,13 +95,11 @@ final class SharedWorldPage extends Page {
         // More than fit: pages, turned by a button in the last row.
         boolean pages = members.size() > fits;
         if (pages) fits = Math.max(1, fits - 1);
-        int last = (members.size() - 1) / fits;
-        page = Math.min(page, last);
-        for (Member m : members.subList(page * fits, Math.min(members.size(), (page + 1) * fits))) {
+        for (Member m : shown(members, fits)) {
             row(left, rowY, m, owner, p.me());
             rowY += 22;
         }
-        if (pages) pager(width / 2 - 30, y + 14 + fits * 22, 60, last);
+        if (pages) pager(width / 2 - 30, y + 14 + fits * 22, 60, last(members, fits));
     }
 
     @Override

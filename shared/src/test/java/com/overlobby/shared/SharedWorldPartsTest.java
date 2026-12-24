@@ -125,7 +125,7 @@ class SharedWorldPartsTest {
                 }
             });
             t.start();
-            assertEquals(StatusPing.Result.OPEN, StatusPing.ask("127.0.0.1", server.getLocalPort()));
+            assertTrue(StatusPing.ask("127.0.0.1", server.getLocalPort()));
             t.join();
         }
         assertEquals("{}", StatusPing.answer(new ByteArrayInputStream(new byte[] {4, 0, 2, '{', '}'})));

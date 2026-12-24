@@ -73,8 +73,7 @@ final class MovingPage extends Page {
         super.tick();
         if (Ui.shown() != this || gaveUp) return;
         // This game hosts it now: the core's own page shows that.
-        Phase phase = Local.worldsIfMade().status().phase();
-        if (phase != Phase.IDLE && phase != Phase.PLAYING && phase != Phase.MOVING && phase != Phase.ENDED) return;
+        if (Local.openingWorld()) return;
         if (open) {
             open = false;
             long now = System.nanoTime();
@@ -93,7 +92,7 @@ final class MovingPage extends Page {
         ServerAddress at = ServerAddress.parseString(server.ip);
         Thread t = new Thread(() -> {
             try {
-                open = StatusPing.ask(at.getHost(), at.getPort()) == StatusPing.Result.OPEN;
+                open = StatusPing.ask(at.getHost(), at.getPort());
             } finally {
                 asking = false;
             }

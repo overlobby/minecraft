@@ -294,16 +294,11 @@ is taken as still so.
 | `POST /worlds/{id}/invites` | owner | `{}` | `{id, url, expires_in}`: a link that works once, for 7 days |
 | `POST /worlds/{id}/invites/{invite}/cancel` | owner | `{}` | `{}` |
 | `POST /worlds/{id}/remove` | owner; a trusted host for itself | `{member}` | `{world}`; `{world: null}` for a trusted host that left |
-| `POST /worlds/{id}/order` | owner | `{members}` | `{world}`: every trusted host, in the new order |
 | `POST /worlds/{id}/owner` | owner | `{member}` | `{world}`: passes the world to that trusted host; the old owner becomes one |
 | `POST /worlds/{id}/settings` | owner | `{forced_save_s?, discord?}` | `{world}` |
-| `POST /worlds/{id}/mods` | member | `{mods}` | `{world}`: the owner sets the list; a trusted host proposes one, which waits for the owner |
-| `POST /worlds/{id}/mods/{proposal}/accept` | owner | `{}` | `{world}`: the proposal becomes the list. `proposal`: its `id` in the mod list the gate gives (`GET /mods`, 13.7) |
-| `POST /worlds/{id}/mods/{proposal}/refuse` | owner | `{}` | `{world}`: the proposal goes |
-| `POST /worlds/{id}/marks/{seq}/delete` | owner | `{}` | `{}` |
+| `POST /worlds/{id}/mods` | owner | `{mods}` | `{world}`: sets the list |
 | `POST /worlds/{id}/off` | owner | `{}` | `{world}`: sharing off; our copy goes after 30 days. The game goes back to the computer it was turned on at if that has no game of its own; otherwise it is kept for the world |
 | `POST /worlds/{id}/on` | owner | `{}` | `{world}`: sharing on again, before `delete_at`, at this computer's game, where its players are; the address kept for it before is retired, unless it is a computer's game again. With no game here: at the address kept for it, or the game that went back to the computer it was turned on at, unless that computer is online at it (`409 conflict`) |
-| `POST /worlds/{id}/delete` | owner | `{}` | `{}`: our copy goes now, and so does the address, unless it went back to a computer's game |
 
 - `world`: `{id, game, address, name, role, owner, order, forced_save_s, discord,
   mods_hash, size_limit, delete_at, state}`. `id` is the world's 32 hex digits, `game` the
@@ -323,9 +318,8 @@ is taken as still so.
   available right now).
 - `limit_reached` has `error.details` `{feature, limit, current}`. `feature` is `max_worlds`
   for the number of shared worlds the plan allows (at `POST /worlds`, `on`, and at `owner`
-  the new owner's plan), `max_agents` for the number of computers the plan allows,
-  `world_members` for 10 trusted hosts, invited ones included, and
-  `world_proposals` for 4 proposals.
+  the new owner's plan), `max_agents` for the number of computers the plan allows, and
+  `world_members` for 10 trusted hosts, invited ones included.
 - `too_large`: the world is larger than the plan allows (at `POST /worlds`, and at `owner`
   the new owner's plan). The limit in bytes is `size_limit`, next to `error` and in
   `error.details`.
@@ -377,8 +371,7 @@ first.
 ## 9. The gate
 
 `https://<gate host>/v1`, JSON in UTF-8, ordinary certificate check. A request body is at
-most 256 KiB, an answer at most 1 MiB, and that of `GET /mods` at most 5 MiB (13.7's 1,024
-mods and 4 proposals of as many, at their longest, come to about 4.2 MB). Bytes in JSON are
+most 256 KiB, an answer at most 1 MiB, and that of `GET /mods` at most 5 MiB. Bytes in JSON are
 base64 with padding, hashes lowercase hex. Errors are `{"error":{"code","message"},"now"}`, with the fields of 9.3 next
 to `error`.
 Every answer has `now`, the gate's Unix seconds.
@@ -483,7 +476,6 @@ as 13.4 says.
 `more` says that there are others. `marks`: newest first, at most 256 (13.3).
 `summaries`: every summary a copy may start from (13.4), `{seq, length, sha256}`,
 ascending by `seq`, at most 256, as the API last wrote them; `[]` when there are none.
-An older gate gives the bare `seq` of each; the mod takes both.
 
 `rollback`: `mark` is the mark's `seq`; `term` when the asker holds the lock. `done`,
 `access`: 13.8, 13.9. `mods`: `not_found` while the world has no list stored.
@@ -912,7 +904,7 @@ it downloads against its line.
 day, at the first pack of that second that ends a save. The API keeps the newest 24
 `hour` marks, and of the last days the owner's plan gives (1 or more) the first of each UTC
 day; `rollback` and `mods` marks of those days, or newer than the oldest of the 24;
-it deletes the rest. Only the owner deletes one sooner (6.1), and the API when the world nears its ceiling, that is when less is left under it than the world
+it deletes the rest, and older ones sooner when the world nears its ceiling, that is when less is left under it than the world
 grew in the last hour times 26 (at least the size limit or 256 MiB, whichever is less,
 at most twice the size limit): then the oldest half, never the newest, at most once in
 26 hours. A pack or summary goes only after two of the API's hourly passes, a day
@@ -949,10 +941,8 @@ Newer entries win. The chain always reaches a `base` pack (10.3).
   state's `summary` may be older than one the API kept on the way (after a rollback is
   undone), and the packs before that one may be gone. A copy patched forward from this
   computer's own (10.3) needs no summary.
-- The state's `summary`, and each of `summaries` from a gate that gives them, come with
-  a length and a SHA-256, and the summary is checked against them. From an older gate a
-  summary is checked by its content alone, and is at most 1,289,879,623 bytes, the most
-  the format allows. Either way the world, `seq` and `pack` must be the ones of the
+- The state's `summary` and each of `summaries` come with a length and a SHA-256, and the
+  summary is checked against them. The world, `seq` and `pack` must be the ones of the
   pointer or index line the walk stopped at, and every entry is checked against its
   SHA-256 as it is read.
 
@@ -1002,14 +992,10 @@ Written by the API. The gate reads it with every request.
 {"v": 1, "game_version", "loader", "loader_version",
  "mods": [{"id", "name", "version", "sha512"}],
  "hash",
- "proposals": [{"id", "member", "game_version", "loader", "loader_version", "mods": [...], "at"}]}
+ "proposals": []}
 ```
 
-- Only mods that run on the server side; at most 1,024 mods, and 4 proposals.
-- A proposal is a trusted host's list waiting for the owner: `id` is what the owner's
-  `accept` and `refuse` (6.1) name, 1 to 64 of `A-Z a-z 0-9 _ -`; `member` who proposed it;
-  `game_version`, `loader` and `loader_version` the ones it is for; `at` when, in Unix
-  seconds. A member's new proposal replaces their old one under a new `id`.
+- Only mods that run on the server side; at most 1,024 mods. `proposals` is always empty.
 - `game_version`, `loader`, `loader_version`, `id` and `version` are 1 to 64 characters
   of printable ASCII without a space. `name` is for showing, at most 64 characters.
 - `hash` is the SHA-256 of these UTF-8 lines, each ending in `\n`: `minecraft

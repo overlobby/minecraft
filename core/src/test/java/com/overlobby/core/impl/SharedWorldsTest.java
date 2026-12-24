@@ -839,7 +839,7 @@ class SharedWorldsTest extends WholeCore {
         until(20, "saved", () -> w.lines.size() == 1);
         long mark = w.mark("hour");
         int before = a.game().did.size();
-        a.worlds().restorePlayer(me, mark);
+        a.worlds().restorePlayer(me, mark, x -> {});
         until(20, "opened again", () -> a.game().did.stream().filter(d -> d.equals("open")).count() == 2);
         List<String> did = a.game().did.subList(before, a.game().did.size());
         // What the game had not written goes to disk first; the players wait for the world, not kicked.
@@ -860,7 +860,7 @@ class SharedWorldsTest extends WholeCore {
         long mark = w.mark("hour");
         Files.writeString(a.world().resolve("data/raids.dat"), "later");
         gate.lostRollbackAnswers.set(1);
-        a.worlds().rollback(mark);
+        a.worlds().rollback(mark, x -> {});
         until(20, "opened again", () -> a.game().did.stream().filter(d -> d.equals("open")).count() == 2);
         assertEquals(FakeGate.seq16(1), w.text("whole").substring(0, 16));
         assertEquals("raids", Files.readString(a.world().resolve("data/raids.dat")));

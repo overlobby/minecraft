@@ -3,14 +3,11 @@ package com.overlobby.core.impl;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryStream;
-import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
@@ -106,9 +103,9 @@ final class Copier {
                 });
             }
             if (Arrays.stream(slots).allMatch(Objects::isNull)) Files.deleteIfExists(file);
-            else move(side, file);
+            else PrivateFiles.place(side, file);
             // A rewrite that stops before here leaves the old region file with its old .mcc files.
-            for (Map.Entry<Path, Path> mcc : mccs.entrySet()) move(mcc.getValue(), mcc.getKey());
+            for (Map.Entry<Path, Path> mcc : mccs.entrySet()) PrivateFiles.place(mcc.getValue(), mcc.getKey());
         } finally {
             Files.deleteIfExists(side);
             for (Path p : mccs.values()) Files.deleteIfExists(p);
@@ -136,7 +133,7 @@ final class Copier {
         Path to = Names.place(world, path);
         Path side = writeSide(to, b);
         try {
-            move(side, to);
+            PrivateFiles.place(side, to);
         } finally {
             Files.deleteIfExists(side);
         }
@@ -181,26 +178,6 @@ final class Copier {
                 if (d.iterator().hasNext()) break;
             }
             Files.delete(p);
-        }
-    }
-
-    static void move(Path side, Path to) throws IOException {
-        for (int tries = 1; ; tries++) {
-            try {
-                Files.move(side, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                return;
-            } catch (AtomicMoveNotSupportedException e) {
-                throw e;
-            } catch (FileSystemException e) {
-                // Windows refuses while a virus scanner reads the file or folder.
-                if (tries == 5) throw e;
-                try {
-                    Thread.sleep(50);
-                } catch (InterruptedException i) {
-                    Thread.currentThread().interrupt();
-                    throw e;
-                }
-            }
         }
     }
 

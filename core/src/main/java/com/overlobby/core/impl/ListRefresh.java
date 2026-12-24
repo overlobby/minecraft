@@ -4,6 +4,7 @@ import com.overlobby.core.Overlobby;
 import java.io.IOException;
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Newer lists come from the locations themselves, so they do not depend on the API. While none can
@@ -22,7 +23,7 @@ final class ListRefresh {
         IOException last = null;
         for (URI uri : from) {
             try {
-                Http.Answer a = http.request(uri, null, null, PopList.MAX_BYTES);
+                Http.Answer a = http.send(uri, new Http.Request("GET", Map.of(), null, null, 0), PopList.MAX_BYTES, null, 0);
                 if (a.status() != 200) continue;
                 PopList l = PopList.open(a.body(), keys);
                 if (l.serial() <= serial) continue;

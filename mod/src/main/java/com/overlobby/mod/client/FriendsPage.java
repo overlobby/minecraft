@@ -213,14 +213,12 @@ final class FriendsPage extends Page {
         int fits = Math.max(1, (bottom - top) / ROW);
         boolean pages = rows.size() > fits;
         if (pages) fits = Math.max(1, fits - 1);
-        int last = (rows.size() - 1) / fits;
-        page = Math.min(page, last);
         int y = top;
-        for (Row row : rows.subList(page * fits, Math.min(rows.size(), (page + 1) * fits))) {
+        for (Row row : shown(rows, fits)) {
             row(row, left, y);
             y += ROW;
         }
-        if (pages) pager(left, y, WIDTH, last);
+        if (pages) pager(left, y, WIDTH, last(rows, fits));
     }
 
     private void row(Row row, int left, int y) {

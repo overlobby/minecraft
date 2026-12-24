@@ -12,7 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
 import java.util.Map;
@@ -113,7 +112,7 @@ final class Manifest {
         try (FileChannel c = FileChannel.open(side, StandardOpenOption.WRITE)) {
             c.force(true);
         }
-        Files.move(side, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        PrivateFiles.place(side, file);
     }
 
     private static void writeText(DataOutputStream out, String s) throws IOException {

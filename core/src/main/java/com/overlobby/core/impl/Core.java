@@ -264,10 +264,7 @@ public final class Core implements Overlobby {
             worldsListNext = now + WORLDS_LIST_EVERY;
             loop.execute(() -> {
                 if (closed || list == null || list.worlds() != null) return;
-                List<PopList.Pop> from = new ArrayList<>(list.pops());
-                from.removeIf(p -> p.host().isEmpty());
-                Collections.shuffle(from);
-                List<URI> at = new ArrayList<>(from.stream().limit(MAX_LIST_SOURCES).map(ListRefresh::at).toList());
+                List<URI> at = new ArrayList<>(listSources());
                 // Also where it is while no location can be reached: nothing here says that one can.
                 at.add(settings.listElsewhere());
                 refreshList(at);
@@ -682,10 +679,15 @@ public final class Core implements Overlobby {
 
     private void refreshList() {
         listTimer = loop.after(LIST_EVERY, this::refreshList);
+        refreshList(listSources());
+    }
+
+    /** Some locations to ask for a newer list, in no order. */
+    private List<URI> listSources() {
         List<PopList.Pop> from = new ArrayList<>(list.pops());
         from.removeIf(p -> p.host().isEmpty());
         Collections.shuffle(from);
-        refreshList(from.stream().limit(MAX_LIST_SOURCES).map(ListRefresh::at).toList());
+        return from.stream().limit(MAX_LIST_SOURCES).map(ListRefresh::at).toList();
     }
 
     /** While no location can be reached: they may all have moved. */

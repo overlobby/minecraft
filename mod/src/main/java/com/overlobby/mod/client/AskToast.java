@@ -6,25 +6,9 @@ import com.overlobby.mod.WorldSide;
 import com.overlobby.shared.Door.Waiting;
 import com.overlobby.shared.Words;
 import java.util.Locale;
-import net.minecraft.client.gui.components.toasts.Toast;
-//? if >=26.1 {
-import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.toasts.ToastManager;
-//?} elif >=1.21.2 {
-/*import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.toasts.ToastManager;
-*///?} elif >=1.20 {
-/*import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.toasts.ToastComponent;
-*///?} else {
-/*import com.mojang.blaze3d.vertex.PoseStack;
-import net.minecraft.client.gui.components.toasts.ToastComponent;
-*///?}
 
 /** Someone waits to join. One at a time, so it is clear who the keys are for. */
-final class AskToast implements Toast {
+final class AskToast extends OurToast {
     static final int LET_IN = InputConstants.KEY_Y;
     static final int BLOCK = InputConstants.KEY_N;
     /** A key that was meant for the game right before shouldn't count. */
@@ -90,10 +74,8 @@ final class AskToast implements Toast {
         return Hooks.has("keys") ? 46 : 32;
     }
 
-    private void paint(Draw draw) {
-        draw.box(0, 0, width(), height(), 0xFF000000);
-        draw.box(1, 1, width() - 2, height() - 2, 0xF0120F1E);
-        draw.box(1, 1, 2, height() - 2, Ui.LIME);
+    @Override
+    protected void paint(Draw draw) {
         draw.text(who.person().name(), 10, 7, Ui.WHITE);
         draw.text(Words.get("friends.waiting"), 10, 18, Ui.GREY);
         if (!Hooks.has("keys")) return;
@@ -102,41 +84,8 @@ final class AskToast implements Toast {
         draw.text(keys("toast.block", BLOCK), 10 + draw.font().width(yes) + 14, 32, Ui.WHITE);
     }
 
-    private Visibility visibility() {
-        return this == shown ? Visibility.SHOW : Visibility.HIDE;
-    }
-
-    //? if >=1.21.2 {
     @Override
-    public Visibility getWantedVisibility() {
-        return visibility();
+    protected boolean over() {
+        return this != shown;
     }
-
-    @Override
-    public void update(ToastManager toasts, long visibleForMs) {}
-    //?}
-
-    //? if >=26.1 {
-    @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, Font font, long visibleForMs) {
-        paint(new Draw(graphics, font));
-    }
-    //?} elif >=1.21.2 {
-    /*@Override
-    public void render(GuiGraphics graphics, Font font, long visibleForMs) {
-        paint(new Draw(graphics, font));
-    }
-    *///?} elif >=1.20 {
-    /*@Override
-    public Visibility render(GuiGraphics graphics, ToastComponent toasts, long visibleForMs) {
-        paint(new Draw(graphics, toasts.getMinecraft().font));
-        return visibility();
-    }
-    *///?} else {
-    /*@Override
-    public Visibility render(PoseStack graphics, ToastComponent toasts, long visibleForMs) {
-        paint(new Draw(graphics, toasts.getMinecraft().font));
-        return visibility();
-    }
-    *///?}
 }

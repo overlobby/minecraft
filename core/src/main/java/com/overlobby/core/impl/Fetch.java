@@ -68,7 +68,7 @@ final class Fetch {
     /** In the work folder while a pack goes into the world's folder (see {@link #cutOff}). */
     private static final String PATCHING = "patching";
 
-    /** A summary {@code GET /marks} lists; {@code length} -1 and {@code sha} null from a gate that gives neither. */
+    /** A summary {@code GET /marks} lists. */
     record Kept(long seq, long length, byte[] sha) {}
 
     private final Gate gate;
@@ -153,23 +153,17 @@ final class Fetch {
     }
 
     /**
-     * The kept summaries by seq, from {@code GET /marks} (PROTOCOL 9.2): {@code {seq, length, sha256}} each,
-     * or from an older gate a bare seq; empty from a gate that doesn't list them.
+     * The kept summaries by seq, from {@code GET /marks} (PROTOCOL 9.2).
      */
     Map<Long, Kept> summaries() throws IOException {
         Map<?, ?> a = gate.get(world, "/marks");
         Map<Long, Kept> out = new HashMap<>();
         for (Object o : Fields.list(a, "summaries", 256)) {
-            if (o instanceof Double d) {
-                if (d >= 1 && d < 9.007199254740992E15 && d == Math.rint(d)) out.put(d.longValue(), new Kept(d.longValue(), -1, null));
-            } else if (o instanceof Map<?, ?> m) {
-                long seq = Fields.number(m, "seq");
-                if (seq < 1) continue;
-                long length = Fields.number(m, "length");
-                byte[] sha = Fields.sha(m, "sha256");
-                // Both or neither: one alone is checked by content, as from an older gate.
-                out.put(seq, length >= 1 && sha != null ? new Kept(seq, length, sha) : new Kept(seq, -1, null));
-            }
+            if (!(o instanceof Map<?, ?> m)) continue;
+            long seq = Fields.number(m, "seq");
+            long length = Fields.number(m, "length");
+            byte[] sha = Fields.sha(m, "sha256");
+            if (seq >= 1 && length >= 1 && sha != null) out.put(seq, new Kept(seq, length, sha));
         }
         return out;
     }
@@ -392,7 +386,7 @@ final class Fetch {
         Path staging = beside ? folder.resolveSibling(folder.getFileName() + Scanner.TEMP_PREFIX + "build") : work.resolve("build");
         Path old = beside ? folder.resolveSibling(folder.getFileName() + Scanner.TEMP_PREFIX + "old") : work.resolve("old");
         // A swap that failed both ways left the world aside, and the next one would delete it: it goes back first.
-        if (!Files.exists(folder, LinkOption.NOFOLLOW_LINKS) && Files.isDirectory(old, LinkOption.NOFOLLOW_LINKS)) Copier.move(old, folder);
+        if (!Files.exists(folder, LinkOption.NOFOLLOW_LINKS) && Files.isDirectory(old, LinkOption.NOFOLLOW_LINKS)) PrivateFiles.place(old, folder);
         long limit = sizeLimit > 0 ? sizeLimit : MAX_WORLD;
         Copier.deleteAll(staging);
         Path blobFile = work.resolve("blob");
@@ -543,13 +537,13 @@ final class Fetch {
     static void swapIn(Path staging, Path folder, Path old) throws IOException {
         Copier.deleteAll(old);
         boolean had = Files.exists(folder, LinkOption.NOFOLLOW_LINKS);
-        if (had) Copier.move(folder, old);
+        if (had) PrivateFiles.place(folder, old);
         try {
-            Copier.move(staging, folder);
+            PrivateFiles.place(staging, folder);
         } catch (IOException e) {
             if (had) {
                 try {
-                    Copier.move(old, folder);
+                    PrivateFiles.place(old, folder);
                 } catch (IOException back) {
                     e.addSuppressed(back);
                 }
@@ -596,18 +590,12 @@ final class Fetch {
         return at;
     }
 
-    /**
-     * Downloads and reads a summary, checked against the pointer's length and hash where it has them (the
-     * state's, and a kept one from a gate that lists them); one without is at most {@link Summary#MAX_BYTES}
-     * bytes. Either must be at its pointer's seq and pack, and every entry is checked against its hash as
-     * it is read.
-     */
+    /** Downloads and reads a summary: it must be at its pointer's seq and pack, and every entry have its hash. */
     private Summary summary(WorldState.Pointer p, Path file) throws IOException, Bytes.Malformed {
         if (p.length() > Summary.MAX_BYTES) throw new IOException("summary too large");
         Gate.Link link = gate.links(world, List.of("summary:" + Fields.seq16(p.seq()))).get(0);
         if (link == null) throw new IOException("the summary is missing from storage");
-        if (p.sha() != null) gate.download(link, file, p.length(), p.sha());
-        else gate.downloadUpTo(link, file, Summary.MAX_BYTES);
+        gate.download(link, file, p.length(), p.sha());
         Summary s = Summary.read(file, worldBytes);
         if (s.seq() != p.seq() || !s.pack().equals(p.pack())) throw new Bytes.Malformed("a summary that is not what its pointer says");
         return s;

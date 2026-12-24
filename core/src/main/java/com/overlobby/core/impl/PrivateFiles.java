@@ -92,7 +92,8 @@ final class PrivateFiles {
         }
     }
 
-    private static void place(Path side, Path to) throws IOException {
+    /** Moves a file or folder to its place in one step, over a file that is there. */
+    static void place(Path side, Path to) throws IOException {
         for (int tries = 1; ; tries++) {
             try {
                 Files.move(side, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
@@ -100,7 +101,7 @@ final class PrivateFiles {
             } catch (AtomicMoveNotSupportedException e) {
                 throw e;
             } catch (FileSystemException e) {
-                // Windows refuses while a virus scanner looks at the old one.
+                // Windows refuses while a virus scanner reads one of them.
                 if (tries == 5) throw e;
                 try {
                     Thread.sleep(50);

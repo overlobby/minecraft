@@ -46,11 +46,6 @@ final class Messages {
             }
             case MOVING -> new Message(MOVING, Text.clean(r.str8(), 64), 0);
             case YOURS -> new Message(YOURS, "", r.u64());
-            case MODS -> {
-                long n = r.u32();
-                if (n > MAX_MODS) throw new Bytes.Malformed("mod list too long");
-                yield new Message(MODS, Bytes.utf8(r.bytes((int) n)), 0);
-            }
             default -> throw new Bytes.Malformed("message type");
         };
     }

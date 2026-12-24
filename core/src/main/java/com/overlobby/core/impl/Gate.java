@@ -23,10 +23,7 @@ import java.util.regex.Pattern;
 final class Gate {
     static final int MAX_REQUEST = 256 * 1024;
     static final int MAX_ANSWER = 1 << 20;
-    /**
-     * {@code GET /mods}: 1,024 mods and 4 proposals of as many, each at the most of 13.7's lengths with JSON's
-     * escapes, are about 4.2 MB (PROTOCOL 9).
-     */
+    /** {@code GET /mods} (PROTOCOL 9). */
     static final int MAX_MODS_ANSWER = 5 << 20;
     private static final byte[] CONTEXT = "overlobby world request v1".getBytes(StandardCharsets.US_ASCII);
     private static final Pattern HEADER = Pattern.compile("[a-z0-9-]{1,64}");
@@ -225,15 +222,6 @@ final class Gate {
         Http.Answer a = http.send(link.url, new Http.Request("GET", Map.of(), null, null, 0), 64 * 1024, to, length);
         if (a.status() != 200) throw new Refused(a.status(), "storage_" + a.status(), Map.of());
         if (Files.size(to) != length || !MessageDigest.isEqual(sha256(to), sha)) throw new IOException("a download that is not what the index says");
-    }
-
-    /**
-     * Downloads a whole object of at most {@code max} bytes into {@code to}, for one whose length and
-     * hash are not known; the caller checks what it holds.
-     */
-    void downloadUpTo(Link link, Path to, long max) throws IOException {
-        Http.Answer a = http.send(link.url, new Http.Request("GET", Map.of(), null, null, 0), 64 * 1024, to, max);
-        if (a.status() != 200) throw new Refused(a.status(), "storage_" + a.status(), Map.of());
     }
 
     /** Bytes {@code from} to {@code to} (exclusive) of an object; the caller checks each entry's hash. */

@@ -24,7 +24,6 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -211,7 +210,7 @@ final class WorldList {
                 Files.createDirectories(c.dir);
                 Path side = c.dir.resolve("worlds.json.tmp");
                 Files.writeString(side, Json.encode(answer));
-                Files.move(side, listFile(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                PrivateFiles.place(side, listFile());
                 listKept = serial;
             } catch (IOException e) {
                 c.log.warn("The list of shared worlds could not be kept (" + e.getClass().getSimpleName() + ").");
@@ -495,7 +494,7 @@ final class WorldList {
                 }
             }
             List<Invite> invites = new ArrayList<>();
-            for (Map<?, ?> m : Fields.maps(a, "invites", 64)) invites.add(new Invite(Fields.text(m, "id", 64), Math.max(0, Fields.number(m, "expires_at"))));
+            for (Map<?, ?> m : Fields.maps(a, "invites", 64)) invites.add(new Invite(Fields.text(m, "id", 64)));
             String me = st != null && st.you() != null ? st.you().member() : "";
             Access access = WorldState.access(Fields.map(a, "access"));
             if (access == null) access = memory.keptAccess(world);

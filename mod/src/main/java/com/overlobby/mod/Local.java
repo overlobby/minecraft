@@ -77,6 +77,14 @@ public final class Local {
         return w == null ? Worlds.NONE : w;
     }
 
+    /** Whether this computer opens or hosts a shared world: the core's own pages show that. */
+    public static boolean openingWorld() {
+        return switch (worldsIfMade().status().phase()) {
+            case IDLE, PLAYING, MOVING, ENDED -> false;
+            default -> true;
+        };
+    }
+
     public static Executor files() {
         return FILES;
     }

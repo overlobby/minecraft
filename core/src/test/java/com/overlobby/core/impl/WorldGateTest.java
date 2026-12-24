@@ -455,7 +455,7 @@ class WorldGateTest {
     }
 
     @Test
-    void anOlderGateWithoutSummariesBuildsAsBefore() throws Exception {
+    void aWorldWithoutKeptSummariesBuildsFromItsPacks() throws Exception {
         fake.saysSummaries = false;
         WorldFilesTest.world(anna.world);
         anna.claim(Map.of());
@@ -815,16 +815,6 @@ class WorldGateTest {
 
     @Test
     void undoingARollbackStopsAtTheKeptSummaryOnTheWay() throws Exception {
-        undoARollbackAfterTidying();
-    }
-
-    @Test
-    void undoingARollbackStopsAtTheKeptSummaryOnTheWayFromAnOlderGate() throws Exception {
-        fake.bareSummaries = true;
-        undoARollbackAfterTidying();
-    }
-
-    private void undoARollbackAfterTidying() throws Exception {
         WorldFilesTest.world(anna.world);
         anna.claim(Map.of());
         anna.save();

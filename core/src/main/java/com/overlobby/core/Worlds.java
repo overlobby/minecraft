@@ -143,8 +143,7 @@ public interface Worlds {
         }
     }
 
-    /** @param expiresAt Unix seconds */
-    record Invite(String id, long expiresAt) {}
+    record Invite(String id) {}
 
     /**
      * Who may join a world, kept with it, so it holds whoever hosts (PROTOCOL 13.9).
@@ -185,7 +184,7 @@ public interface Worlds {
     /** @param forcedSaveS 0, 60, 120 or 300; null: unchanged. {@code discord} null: unchanged. */
     void settings(String world, Integer forcedSaveS, Boolean discord, Consumer<Answer<World>> then);
 
-    /** The owner sets the list; a trusted host proposes it. */
+    /** Only the owner's. */
     void setMods(String world, ModList mods, Consumer<Answer<World>> then);
 
     /** A snapshot. @param at Unix seconds; {@code kind} {@code hour}, {@code rollback} or {@code mods} */
@@ -251,11 +250,6 @@ public interface Worlds {
         return false;
     }
 
-    /** The whole world goes back to this mark. */
-    default void rollback(long mark) {
-        rollback(mark, a -> {});
-    }
-
     /**
      * The whole world goes back to this mark; first what happened since is saved, as a mark of kind
      * {@code rollback}, so going back to that one undoes it. The answer comes once it is done at the
@@ -265,12 +259,7 @@ public interface Worlds {
      */
     void rollback(long mark, Consumer<Answer<Boolean>> then);
 
-    /** One player's items, place, advancements and statistics go back to this mark. */
-    default void restorePlayer(UUID player, long mark) {
-        restorePlayer(player, mark, a -> {});
-    }
-
-    /** As {@link #restorePlayer(UUID, long)}, with an answer as {@link #rollback(long, Consumer)}'s. */
+    /** One player's items, place, advancements and statistics go back to this mark. The answer is as {@link #rollback}'s. */
     void restorePlayer(UUID player, long mark, Consumer<Answer<Boolean>> then);
 
     /** The answer to {@link Status#question}: true to go on. */

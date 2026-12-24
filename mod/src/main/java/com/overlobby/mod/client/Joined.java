@@ -199,9 +199,7 @@ public final class Joined {
         // address, or this computer's own internet went. Nobody is known to open it: this game waits for the
         // world. Unless the core takes it here, or this game opens a world of its own (a hand-over to it):
         // its own pages show that.
-        Phase phase = worlds.status().phase();
-        boolean ours = phase != Phase.IDLE && phase != Phase.PLAYING && phase != Phase.MOVING && phase != Phase.ENDED;
-        if (wait && !ours && !(Ui.shown() instanceof MovingPage)) Ui.show(new MovingPage(was, "", true));
+        if (wait && !Local.openingWorld() && !(Ui.shown() instanceof MovingPage)) Ui.show(new MovingPage(was, "", true));
     }
 
     /** The player list as this game sees it: who of the world's hosts is there. */

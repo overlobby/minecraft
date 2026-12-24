@@ -8,7 +8,6 @@ import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Map;
 import java.util.Properties;
 
@@ -68,8 +67,7 @@ final class WorldMemory {
             Files.createDirectories(worldDir(id));
             Path side = worldDir(id).resolve("world.properties.tmp");
             Files.writeString(side, w.toString());
-            Files.move(side, worldDir(id).resolve("world.properties"), StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING);
+            PrivateFiles.place(side, worldDir(id).resolve("world.properties"));
         } catch (IOException e) {
             log.warn("A shared world's state could not be kept (" + e.getClass().getSimpleName() + ").");
         }
@@ -126,7 +124,7 @@ final class WorldMemory {
             Files.createDirectories(worldDir(id));
             Path side = worldDir(id).resolve("access.json.tmp");
             Files.writeString(side, Json.encode(WorldState.accessBody(0, a)));
-            Files.move(side, accessFile(id), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            PrivateFiles.place(side, accessFile(id));
         } catch (IOException e) {
             log.warn("Who may join a shared world could not be kept (" + e.getClass().getSimpleName() + ").");
         }

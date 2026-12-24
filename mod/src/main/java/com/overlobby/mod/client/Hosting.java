@@ -95,7 +95,6 @@ public final class Hosting implements WorldHooks {
         if (all(OPEN_HOOKS)) has.add(Hook.OPEN);
         if (Hooks.has("tick")) has.add(Hook.TICK);
         if (WorldSaving.canStandStill()) has.add(Hook.STAND_STILL);
-        if (WorldPlayers.canTransfer()) has.add(Hook.TRANSFER);
         return has;
     }
 

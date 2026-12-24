@@ -1083,9 +1083,7 @@ final class SharedWorlds implements Worlds {
             n.leftOut = leftOut;
         }
         if (r.code().isEmpty() && r.lock() != null && n.last != null) {
-            n.last = new WorldState.State(n.last.now(), n.last.id(), n.last.game(), n.last.address(), n.last.name(), n.last.worldState(),
-                    n.last.deleteAt(), n.last.you(), n.last.members(), n.last.forcedSaveS(), n.last.sizeLimit(), n.last.stored(),
-                    n.last.modsHash(), n.last.gameVersion(), r.lock(), n.last.summary(), n.last.requests(), n.last.permission());
+            n.last = n.last.withLock(r.lock());
             n.machine.copyAt(n.saver.sent().head);
             if (r.changed() > 0) head(n, n.saver.sent().head);
             // Done only by a save that scanned with it, whole: one that began before the request came

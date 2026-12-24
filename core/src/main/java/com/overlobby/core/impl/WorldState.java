@@ -139,6 +139,13 @@ final class WorldState {
             for (Member x : members) if (x.member.equals(member)) return x.name;
             return "";
         }
+
+        /** The member's name, else the one they had then; "" for nobody. */
+        String nameOf(Who who) {
+            if (who == null) return "";
+            String n = nameOf(who.member());
+            return n.isEmpty() ? who.name() : n;
+        }
     }
 
     static Member member(Map<?, ?> m) {
