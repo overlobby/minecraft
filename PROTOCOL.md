@@ -881,8 +881,8 @@ A trailer entry is a u8 kind and its fields:
 - One entry per chunk and per file in a pack. A later pack's entry replaces an earlier one.
 - `level.dat` in a pack never has the host's own player: that player is a player file
   of its own in the pack, where the game's version keeps them. Nor has the game's spare
-  `level.dat_old`, whose older player is dropped. The new host puts its own
-  player in place when it opens the world.
+  `level.dat_old`, whose older player is dropped. Whoever hosts next is read
+  from their own player file when the world opens.
 - What is left out is in 14.1.
 
 ### 13.2 Index

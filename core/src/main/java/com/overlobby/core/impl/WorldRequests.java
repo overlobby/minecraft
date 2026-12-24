@@ -303,7 +303,7 @@ final class WorldRequests {
                 WorldState.State now = WorldState.State.read(g.get(n.id, ""));
                 WorldState.Lock lock = now == null ? null : now.lock();
                 if (lock == null || !lock.heldBy(c.ownKey()) || lock.term() != term) throw new IOException("the lock is not ours");
-                Saver.Scan scan = (from, rp, sink) -> Scanner.scan(n.folder, from, h::takeHostPlayer, wall() / 1000, rp, sink);
+                Saver.Scan scan = (from, rp, sink) -> Scanner.scan(n.folder, from, h::withoutHostPlayer, wall() / 1000, rp, sink);
                 Saver.Result r = SharedWorlds.saveStill(n.saver, lock, term, scan, repack, (done, total) -> {});
                 // Whatever comes of the rollback, the next save goes on from here.
                 w.onControl(() -> w.movedOn(n, r.lock()));

@@ -229,8 +229,6 @@ final class Copier {
             }
             for (Map.Entry<String, Manifest.FileState> f : m.files.entrySet()) {
                 Manifest.FileState want = f.getValue();
-                // The host's player taken out of level.dat: compared with level.dat.
-                if (want.size() == -1) continue;
                 Path file = world;
                 for (String s : f.getKey().split("/")) file = file.resolve(s);
                 BasicFileAttributes a = Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
@@ -238,7 +236,7 @@ final class Copier {
                 if (a.size() == want.size() && a.lastModifiedTime().toMillis() == want.modified()) continue;
                 if (a.size() > Pack.MAX_FILE) return false;
                 byte[] b = Files.readAllBytes(file);
-                if (Scanner.level(f.getKey())) b = level.take(b).levelDat();
+                if (Scanner.level(f.getKey())) b = level.without(b);
                 if (!MessageDigest.isEqual(Pack.sha256(b), want.sha())) return false;
             }
             return true;

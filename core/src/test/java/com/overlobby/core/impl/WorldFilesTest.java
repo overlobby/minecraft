@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.overlobby.core.WorldHooks;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.channels.FileChannel;
@@ -29,7 +28,9 @@ import org.junit.jupiter.api.io.TempDir;
 /** A world's files into packs and back: regions found by their shape, .mcc files, names, kill-safe writes. */
 class WorldFilesTest {
     static final byte[] WORLD = HexFormat.of().parseHex("0123456789abcdef0123456789abcdef");
-    static final Scanner.Level LEVEL = d -> new WorldHooks.HostPlayer(d, null, null, null);
+    static final Scanner.Level LEVEL = d -> d;
+    /** A level.dat that holds the host's player after a bar. */
+    static final Scanner.Level WITHOUT = d -> new String(d, StandardCharsets.UTF_8).split("\\|")[0].getBytes(StandardCharsets.UTF_8);
 
     @TempDir
     Path dir;
@@ -324,17 +325,10 @@ class WorldFilesTest {
         Path a = dir.resolve("a");
         world(a);
         Files.writeString(a.resolve("level.dat"), "level|player");
-        Scanner.Level take = d -> {
-            String s = new String(d, StandardCharsets.UTF_8);
-            int bar = s.indexOf('|');
-            return bar < 0 ? new WorldHooks.HostPlayer(d, null, null, null)
-                    : new WorldHooks.HostPlayer(s.substring(0, bar).getBytes(StandardCharsets.UTF_8), java.util.UUID.randomUUID(),
-                            "playerdata/host.dat", s.substring(bar + 1).getBytes(StandardCharsets.UTF_8));
-        };
         Path pack = dir.resolve("1.pack");
         Manifest m;
         try (Pack.Writer w = new Pack.Writer(pack, WORLD, 1, 1, "", true)) {
-            m = Scanner.scan(a, new Manifest(), take, System.currentTimeMillis() / 1000, 0, (e, d) -> {
+            m = Scanner.scan(a, new Manifest(), WITHOUT, System.currentTimeMillis() / 1000, 0, (e, d) -> {
                 w.add(e, d);
                 return 1;
             }).next();
@@ -343,7 +337,7 @@ class WorldFilesTest {
         // The game saved level.dat again, with the same bytes: only its time changed.
         Files.setLastModifiedTime(a.resolve("level.dat"), FileTime.fromMillis(1_000_000));
         assertFalse(Copier.matches(a, m, LEVEL), "level.dat as it is on disk is not what went");
-        assertTrue(Copier.matches(a, m, take));
+        assertTrue(Copier.matches(a, m, WITHOUT));
     }
 
     @Test
@@ -353,24 +347,15 @@ class WorldFilesTest {
         Files.writeString(a.resolve("level.dat"), "level|player");
         // The game's previous level.dat, which it opens when level.dat can't be read: an older host player in it.
         Files.writeString(a.resolve("level.dat_old"), "older level|older player");
-        Scanner.Level take = d -> {
-            String s = new String(d, StandardCharsets.UTF_8);
-            int bar = s.indexOf('|');
-            return bar < 0 ? new WorldHooks.HostPlayer(d, null, null, null)
-                    : new WorldHooks.HostPlayer(s.substring(0, bar).getBytes(StandardCharsets.UTF_8), java.util.UUID.randomUUID(),
-                            "playerdata/host.dat", s.substring(bar + 1).getBytes(StandardCharsets.UTF_8));
-        };
         Map<String, String> went = new HashMap<>();
-        Manifest m = Scanner.scan(a, new Manifest(), take, System.currentTimeMillis() / 1000, 0, (e, d) -> {
+        Manifest m = Scanner.scan(a, new Manifest(), WITHOUT, System.currentTimeMillis() / 1000, 0, (e, d) -> {
             if (e.path() != null) went.put(e.path(), new String(d, StandardCharsets.UTF_8));
             return 1;
         }).next();
         assertEquals("level", went.get("level.dat"));
         assertEquals("older level", went.get("level.dat_old"));
-        // The host's player is level.dat's: the older one is not kept.
-        assertEquals("player", went.get("playerdata/host.dat"));
         Files.setLastModifiedTime(a.resolve("level.dat_old"), FileTime.fromMillis(1_000_000));
-        assertTrue(Copier.matches(a, m, take), "compared as it went");
+        assertTrue(Copier.matches(a, m, WITHOUT), "compared as it went");
     }
 
     @Test

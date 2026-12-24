@@ -149,21 +149,9 @@ public final class Hosting implements WorldHooks {
     // HOST_PLAYER: bytes only.
 
     @Override
-    public HostPlayer takeHostPlayer(byte[] levelDat) throws IOException {
-        LevelDat.Taken t = LevelDat.take(levelDat, LAYOUT);
+    public byte[] withoutHostPlayer(byte[] levelDat) throws IOException {
         // The player file next to it holds the same player, written by the same save: it goes as it is.
-        return new HostPlayer(t.levelDat(), t.host(), t.host() == null ? null : LAYOUT.playerFile(t.host()), null);
-    }
-
-    @Override
-    public byte[] putHostPlayer(byte[] levelDat, byte[] player) throws IOException {
-        // Whoever opens it reads their own player from its file; none: they start as new.
-        return LevelDat.put(levelDat, LAYOUT);
-    }
-
-    @Override
-    public String playerFile(UUID player) {
-        return LAYOUT.playerFile(player);
+        return LevelDat.withoutHost(levelDat, LAYOUT);
     }
 
     // OPEN

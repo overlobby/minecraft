@@ -1,6 +1,5 @@
 package com.overlobby.core.impl;
 
-import com.overlobby.core.WorldHooks;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.channels.FileChannel;
@@ -29,7 +28,7 @@ final class Scanner {
     /**
      * The game's copy of the previous level.dat, which it opens when level.dat can't be read. It goes as
      * level.dat does, without the host's player (PROTOCOL 13.1): else the next host would open it as that
-     * player. The player taken out of it is an older one than level.dat's, so it is not kept.
+     * player.
      */
     static final String LEVEL_OLD = "level.dat_old";
 
@@ -47,7 +46,7 @@ final class Scanner {
 
     /** Turns level.dat as the game wrote it into what goes into a pack (PROTOCOL 13.1). */
     interface Level {
-        WorldHooks.HostPlayer take(byte[] levelDat) throws IOException;
+        byte[] without(byte[] levelDat) throws IOException;
     }
 
     /**
@@ -102,7 +101,7 @@ final class Scanner {
             for (Path p : d) entries.put(p.getFileName().toString(), p);
         }
         if (depth == 0 && entries.containsKey(LEVEL)) {
-            // First: the host's player taken out of it may be a file of its own that is also on the disk.
+            // First, so that no other file with its name in another case takes its place (Names.Clashes).
             Map<String, Path> first = new LinkedHashMap<>();
             first.put(LEVEL, entries.remove(LEVEL));
             first.putAll(entries);
@@ -240,7 +239,6 @@ final class Scanner {
             leave(path, why);
             return;
         }
-        if (seenFiles.contains(path)) return;
         try {
             Names.checkFile(path);
             clashes.add(path);
@@ -258,7 +256,6 @@ final class Scanner {
         boolean repack = was != null && was.seq() < repackBefore;
         boolean level = level(path);
         if (was != null && !repack && was.size() == a.size() && was.modified() == modified && modified < since * 1000) {
-            if (path.equals(LEVEL)) keepHostPlayer();
             return;
         }
         byte[] data;
@@ -283,37 +280,16 @@ final class Scanner {
             return;
         }
         if (level) {
-            WorldHooks.HostPlayer hp;
             try {
-                hp = this.level.take(data);
+                data = this.level.without(data);
             } catch (IOException | RuntimeException e) {
                 leave(path, "the host's player could not be taken out");
                 // The game's spare copy only: a save without it still counts as whole.
                 if (path.equals(LEVEL)) complete = false;
                 return;
             }
-            data = hp.levelDat();
-            if (hp.player() != null && path.equals(LEVEL)) hostPlayer(hp.path(), hp.player());
         }
         put(path, data, a.size(), modified);
-    }
-
-    private void hostPlayer(String path, byte[] data) throws IOException {
-        try {
-            Names.checkFile(path);
-            clashes.add(path);
-        } catch (Bytes.Malformed e) {
-            leave(path, "a name that other computers can't take");
-            return;
-        }
-        put(path, data, -1, -1);
-    }
-
-    /** level.dat did not change, so neither did the player taken out of it. */
-    private void keepHostPlayer() {
-        for (Map.Entry<String, Manifest.FileState> e : sent.files.entrySet()) {
-            if (e.getValue().size() == -1) seenFiles.add(e.getKey());
-        }
     }
 
     private void put(String path, byte[] data, long size, long modified) throws IOException {

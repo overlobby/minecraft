@@ -125,19 +125,9 @@ class SharedWorldsTest extends WholeCore {
         volatile boolean levelFails;
 
         @Override
-        public HostPlayer takeHostPlayer(byte[] levelDat) {
+        public byte[] withoutHostPlayer(byte[] levelDat) {
             if (levelFails) throw new IllegalStateException("level.dat");
-            return new HostPlayer(levelDat, null, null, null);
-        }
-
-        @Override
-        public byte[] putHostPlayer(byte[] levelDat, byte[] player) {
             return levelDat;
-        }
-
-        @Override
-        public String playerFile(UUID player) {
-            return "playerdata/" + player + ".dat";
         }
 
         @Override

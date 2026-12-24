@@ -1,21 +1,14 @@
 package com.overlobby.shared;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 class LevelDatTest {
     private static final UUID ANNA = UUID.fromString("0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0");
@@ -83,73 +76,32 @@ class LevelDatTest {
 
     @Test
     void takesTheIdOutOfNewerWorlds() throws IOException {
-        LevelDat.Taken t = LevelDat.take(LevelDat.gzip(world(true, true)), LevelDat.Layout.SINGLEPLAYER_UUID);
-        assertEquals(ANNA, t.host());
-        assertArrayEquals(world(true, false), LevelDat.gunzip(t.levelDat()));
+        byte[] without = LevelDat.withoutHost(LevelDat.gzip(world(true, true)), LevelDat.Layout.SINGLEPLAYER_UUID);
+        assertArrayEquals(world(true, false), LevelDat.gunzip(without));
     }
 
     @Test
     void takesThePlayerOutOfOlderWorlds() throws IOException {
-        LevelDat.Taken t = LevelDat.take(LevelDat.gzip(world(false, true)), LevelDat.Layout.PLAYER_TAG);
-        assertEquals(ANNA, t.host());
-        assertArrayEquals(world(false, false), LevelDat.gunzip(t.levelDat()));
-        assertArrayEquals(world(false, false), LevelDat.gunzip(LevelDat.put(LevelDat.gzip(world(false, true)), LevelDat.Layout.PLAYER_TAG)));
+        byte[] without = LevelDat.withoutHost(LevelDat.gzip(world(false, true)), LevelDat.Layout.PLAYER_TAG);
+        assertArrayEquals(world(false, false), LevelDat.gunzip(without));
     }
 
     @Test
     void aWorldWithoutItsHostStaysAsItWas() throws IOException {
         byte[] gz = LevelDat.gzip(world(true, false));
-        LevelDat.Taken t = LevelDat.take(gz, LevelDat.Layout.SINGLEPLAYER_UUID);
-        assertSame(gz, t.levelDat());
-        assertNull(t.host());
+        assertSame(gz, LevelDat.withoutHost(gz, LevelDat.Layout.SINGLEPLAYER_UUID));
         // The other layout's field is not this one's.
-        assertNull(LevelDat.take(LevelDat.gzip(world(false, true)), LevelDat.Layout.SINGLEPLAYER_UUID).host());
+        byte[] older = LevelDat.gzip(world(false, true));
+        assertSame(older, LevelDat.withoutHost(older, LevelDat.Layout.SINGLEPLAYER_UUID));
     }
 
     @Test
     void brokenFilesAreRefused() throws IOException {
         byte[] whole = world(true, true);
         byte[] cut = java.util.Arrays.copyOf(whole, whole.length - 30);
-        assertThrows(IOException.class, () -> LevelDat.take(LevelDat.gzip(cut), LevelDat.Layout.PLAYER_TAG));
-        assertThrows(IOException.class, () -> LevelDat.take(new byte[] {1, 2, 3}, LevelDat.Layout.PLAYER_TAG));
+        assertThrows(IOException.class, () -> LevelDat.withoutHost(LevelDat.gzip(cut), LevelDat.Layout.PLAYER_TAG));
+        assertThrows(IOException.class, () -> LevelDat.withoutHost(new byte[] {1, 2, 3}, LevelDat.Layout.PLAYER_TAG));
         byte[] notCompound = {8, 0, 0, 0, 0};
-        assertThrows(IOException.class, () -> LevelDat.take(LevelDat.gzip(notCompound), LevelDat.Layout.PLAYER_TAG));
-    }
-
-    @Test
-    void playerFilesMovedIn26() {
-        assertEquals("playerdata/" + ANNA + ".dat", LevelDat.Layout.PLAYER_TAG.playerFile(ANNA));
-        assertEquals("players/data/" + ANNA + ".dat", LevelDat.Layout.SINGLEPLAYER_UUID.playerFile(ANNA));
-    }
-
-    private static final UUID BEN = UUID.fromString("11111111-2222-3333-4444-555555555555");
-
-    @TempDir Path folder;
-
-    @Test
-    void aMarkedPlayerOfAnotherAccountBecomesTheHostsOwn() throws IOException {
-        Files.write(folder.resolve("level.dat"), LevelDat.gzip(world(false, true)));
-        assertTrue(LevelDat.adopt(folder, BEN, LevelDat.Layout.PLAYER_TAG));
-        byte[] file = LevelDat.gunzip(Files.readAllBytes(folder.resolve("playerdata").resolve(BEN + ".dat")));
-        byte[] expected = new Nbt().tag(10, "").str("Dimension", "minecraft:overworld").uuid("UUID", ANNA).list("Pos").end().raw();
-        assertArrayEquals(expected, file);
-        // level.dat is left as it was, and a file that is there already stays.
-        assertArrayEquals(world(false, true), LevelDat.gunzip(Files.readAllBytes(folder.resolve("level.dat"))));
-        assertFalse(LevelDat.adopt(folder, BEN, LevelDat.Layout.PLAYER_TAG));
-        // The account's own mark changes nothing.
-        assertFalse(LevelDat.adopt(folder, ANNA, LevelDat.Layout.PLAYER_TAG));
-    }
-
-    @Test
-    void newerWorldsCopyTheMarkedPlayersFile() throws IOException {
-        Files.write(folder.resolve("level.dat"), LevelDat.gzip(world(true, true)));
-        // Without the marked player's file there is nothing to keep.
-        assertFalse(LevelDat.adopt(folder, BEN, LevelDat.Layout.SINGLEPLAYER_UUID));
-        Path theirs = folder.resolve("players").resolve("data").resolve(ANNA + ".dat");
-        Files.createDirectories(theirs.getParent());
-        Files.write(theirs, new byte[] {1, 2, 3});
-        assertTrue(LevelDat.adopt(folder, BEN, LevelDat.Layout.SINGLEPLAYER_UUID));
-        assertArrayEquals(new byte[] {1, 2, 3}, Files.readAllBytes(theirs.resolveSibling(BEN + ".dat")));
-        assertFalse(LevelDat.adopt(folder, ANNA, LevelDat.Layout.SINGLEPLAYER_UUID));
+        assertThrows(IOException.class, () -> LevelDat.withoutHost(LevelDat.gzip(notCompound), LevelDat.Layout.PLAYER_TAG));
     }
 }

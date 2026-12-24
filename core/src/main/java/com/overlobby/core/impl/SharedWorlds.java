@@ -385,7 +385,7 @@ final class SharedWorlds implements Worlds {
     private boolean isOurCopy(Path folder, Saver saver) {
         if (saver.sent().head.isEmpty()) return true;
         WorldHooks h = c.hooks;
-        return Copier.matches(folder, saver.sent(), h == null ? d -> new WorldHooks.HostPlayer(d, null, null, null) : h::takeHostPlayer);
+        return Copier.matches(folder, saver.sent(), h == null ? d -> d : h::withoutHostPlayer);
     }
 
     private static boolean empty(Path folder) throws IOException {
@@ -814,12 +814,10 @@ final class SharedWorlds implements Worlds {
     }
 
     /**
-     * Has the game open the folder, with this computer's player in it. {@code opened} gets the port the game
-     * listens at on {@link #control}, 0 if it could not open it; nothing opens, and nothing is told, for a
-     * session that has ended meanwhile.
+     * Has the game open the folder. {@code opened} gets the port the game listens at on {@link #control},
+     * 0 if it could not open it; nothing opens, and nothing is told, for a session that has ended meanwhile.
      */
     private void openFolder(WorldSession n, IntConsumer opened) {
-        UUID me = c.minecraft;
         IntConsumer told = port -> onControl(() -> {
             if (s != n || n.ended) return;
             n.port = port;
@@ -830,28 +828,17 @@ final class SharedWorlds implements Worlds {
             try {
                 if (n.keepFailed) throw new IOException("what was not sent is still in the folder");
                 WorldHooks h = c.hooks;
-                putHostPlayer(n, h, me);
+                // The host's player is read from its own file, whoever hosted last (PROTOCOL 13.1).
+                Path level = n.folder.resolve(Scanner.LEVEL);
+                if (Files.exists(level, LinkOption.NOFOLLOW_LINKS)) {
+                    Copier.writeFile(n.folder, Scanner.LEVEL, h.withoutHostPlayer(Files.readAllBytes(level)));
+                }
                 h.open(n.folder, told);
-            } catch (IOException | Bytes.Malformed | RuntimeException e) {
+            } catch (IOException | RuntimeException e) {
                 c.log.warn("The world could not be opened (" + e.getClass().getSimpleName() + ").");
                 told.accept(0);
             }
         });
-    }
-
-    /** This computer's player goes into level.dat (PROTOCOL 13.1). */
-    private static void putHostPlayer(WorldSession n, WorldHooks h, UUID me) throws IOException, Bytes.Malformed {
-        Path level = n.folder.resolve(Scanner.LEVEL);
-        if (!Files.exists(level, LinkOption.NOFOLLOW_LINKS)) return;
-        byte[] player = null;
-        if (me != null) {
-            String rel = h.playerFile(me);
-            Names.checkFile(rel);
-            Path own = n.folder;
-            for (String part : rel.split("/")) own = own.resolve(part);
-            if (Files.exists(own, LinkOption.NOFOLLOW_LINKS)) player = Files.readAllBytes(own);
-        }
-        Copier.writeFile(n.folder, Scanner.LEVEL, h.putHostPlayer(Files.readAllBytes(level), player));
     }
 
     /** {@code /opened}; the machine sends it again if it did not reach the gate. */
@@ -990,7 +977,7 @@ final class SharedWorlds implements Worlds {
                     }
                     WorldState.Lock at = withRev(lock, rev);
                     Saver.Scan scan = (from, rp, sink) -> {
-                        Scanner.Result x = Scanner.scan(n.folder, from, h::takeHostPlayer, wall() / 1000, rp, sink);
+                        Scanner.Result x = Scanner.scan(n.folder, from, h::withoutHostPlayer, wall() / 1000, rp, sink);
                         scanned[0] = true;
                         if (resume[0]) {
                             resume[0] = false;

@@ -13,8 +13,8 @@ import java.util.function.IntConsumer;
  *
  * <p>The core calls these on its own threads. Each returns at once: what needs the game's thread moves
  * there ({@code server.execute}) and reports back through its callback, which may be called from any
- * thread, once. The byte transforms of {@link Hook#HOST_PLAYER} are the exception: they work on bytes
- * only, touch nothing of the game, and may take as long as they need.
+ * thread, once. The byte transform of {@link Hook#HOST_PLAYER} is the exception: it works on bytes
+ * only, touches nothing of the game, and may take as long as it needs.
  *
  * <p>A version that can't do a {@link #REQUIRED} hook leaves it out of {@link #available}; the core
  * then doesn't offer shared worlds and says which hook is missing ({@link Worlds#availability}).
@@ -28,7 +28,7 @@ public interface WorldHooks {
         OPEN,
         /** {@link #standStill}, {@link #resume}. */
         STAND_STILL,
-        /** {@link #takeHostPlayer}, {@link #putHostPlayer}, {@link #playerFile}. */
+        /** {@link #withoutHostPlayer}. */
         HOST_PLAYER,
         /** The game calls {@link Worlds#ticked} on every tick of the world. Nothing to implement. */
         TICK,
@@ -100,21 +100,10 @@ public interface WorldHooks {
     // HOST_PLAYER: bytes only, on a core thread.
 
     /**
-     * The host's own player, taken out of level.dat: what a pack holds instead of the host's level.dat.
-     *
-     * @param path   where this version keeps that player's file, relative to the world's folder, with
-     *               {@code /}, such as {@code playerdata/<uuid>.dat}
-     * @param player the file's bytes; null if level.dat had no player
+     * level.dat without the host's own player, as it goes into a pack and as a host opens it. Every
+     * player, the host too, is then read from the player files, where the game's saves put them.
      */
-    record HostPlayer(byte[] levelDat, UUID uuid, String path, byte[] player) {}
-
-    HostPlayer takeHostPlayer(byte[] levelDat) throws IOException;
-
-    /** level.dat with this computer's player put in; {@code player} null: a new player. */
-    byte[] putHostPlayer(byte[] levelDat, byte[] player) throws IOException;
-
-    /** Where this version keeps a player's file, relative to the world's folder, with {@code /}. */
-    String playerFile(UUID player);
+    byte[] withoutHostPlayer(byte[] levelDat) throws IOException;
 
     // MOVE
 
