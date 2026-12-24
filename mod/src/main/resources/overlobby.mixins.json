@@ -8,6 +8,7 @@
     "BanIpMixin",
     "ChunkWritesMixin",
     "CommandsMixin",
+    "ConfirmedMixin",
     "ConnectionMixin",
     "DataWritesMixin",
     "DedicatedServerMixin",
@@ -22,6 +23,7 @@
   ],
   "client": [
     "client.AwayMixin",
+    "client.AwayPackMixin",
     "client.ClientLevelMixin",
     "client.ClientLoginMixin",
     "client.ClientPayloadMixin",

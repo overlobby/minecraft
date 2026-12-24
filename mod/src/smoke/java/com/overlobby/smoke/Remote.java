@@ -169,7 +169,7 @@ final class Remote {
             case "hooks" -> {
                 StringBuilder placed = new StringBuilder();
                 for (String hook : List.of("door", "commands", "status", "stop", "loaded", "published", "tick",
-                        "clientTick", "keys", "pause", "lan", "openShared", "askOwner", "owner", "ownFile", "came", "went", "stayAway", "worldInfo", "worldList", "signIn", "staySignedOut")) {
+                        "clientTick", "keys", "pause", "lan", "openShared", "askOwner", "owner", "ownFile", "came", "went", "stayAway", "place", "answered", "stayWithPack", "worldInfo", "worldList", "signIn", "staySignedOut")) {
                     placed.append(hook).append('=').append(Hooks.has(hook)).append(' ');
                 }
                 return placed.toString();
@@ -188,6 +188,13 @@ final class Remote {
             case "command" -> {
                 //? if >=1.20.5
                 game.getConnection().sendCommand(value);
+            }
+            case "place" -> {
+                //? if >=26.4 {
+                var list = game.getSingleplayerServer().getPlayerList();
+                return String.valueOf(list.canBypassPlayerLimit(
+                        new net.minecraft.server.players.NameAndId(java.util.UUID.fromString(value), "Someone")));
+                //?}
             }
             case "console" -> {
                 var server = game.getSingleplayerServer();

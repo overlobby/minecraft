@@ -1,6 +1,7 @@
 package com.overlobby.mod.mixin;
 
 import com.mojang.authlib.GameProfile;
+import com.overlobby.mod.Confirms;
 import com.overlobby.mod.Game;
 import com.overlobby.mod.Gate;
 import com.overlobby.shared.Door.Answer;
@@ -24,7 +25,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * therefore holds the player, with nothing to undo later.
  */
 @Mixin(ServerLoginPacketListenerImpl.class)
-abstract class LoginMixin {
+abstract class LoginMixin implements Confirms {
     @Shadow @Final MinecraftServer server;
 
     //? if >=1.20.2 {
@@ -37,6 +38,11 @@ abstract class LoginMixin {
     @Shadow private int tick;
 
     @Shadow public abstract void disconnect(Component why);
+
+    @Override
+    public void overlobby$isReal(GameProfile profile) {
+        Gate.isReal(connection, Game.id(profile));
+    }
 
     //? if >=26.4 {
     /** The game lets anyone in as the host who has the name. Over the internet Minecraft is asked about them too. */

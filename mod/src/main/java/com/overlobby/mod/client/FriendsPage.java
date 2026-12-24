@@ -153,7 +153,8 @@ final class FriendsPage extends Page {
             else ShareSwitch.turnOn(world, this);
         });
         // Its page has nothing to show until the world is shared.
-        sharedButton.active = !ShareSwitch.gettingReady();
+        // Turning it on needs the host in the world.
+        sharedButton.active = !ShareSwitch.gettingReady() && !world.isAway();
         // Shared, the game is the world's: "Turn off" in its page is the way back.
         if (world.sharing().gameOnline() && !on) button(left + HALF + 10, second, HALF, Words.get("friends.stop"), world::unshare);
         SharedScreens.Line line = SharedScreens.saveLine();

@@ -1,5 +1,6 @@
 package com.overlobby.mod;
 
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.server.MinecraftServer;
@@ -12,7 +13,20 @@ import net.minecraft.server.network.ServerLoginPacketListenerImpl;
 public final class Hooks {
     private static final Set<String> PLACED = ConcurrentHashMap.newKeySet();
 
+    /** Changed as they load, and not loaded before the first player logs in. */
+    private static final List<String> CLASSES = List.of(
+            "net.minecraft.server.network.ServerLoginPacketListenerImpl$1",
+            "net.minecraft.client.multiplayer.ClientConfigurationPacketListenerImpl");
+
     private Hooks() {}
+
+    private static void load(String type) {
+        try {
+            Class.forName(type, false, Hooks.class.getClassLoader());
+        } catch (ClassNotFoundException | LinkageError e) {
+            // Its hook is missing then, too.
+        }
+    }
 
     /** Called by {@link com.overlobby.mod.mixin.Plugin} as it looks at the finished classes. */
     public static void placed(String hook) {
@@ -32,7 +46,9 @@ public final class Hooks {
 
     /** Whether the host can play from another computer: every part of it, or their progress is not safe. */
     static boolean canHostMove() {
-        return has("askOwner") && has("owner") && has("ownFile") && has("came") && has("went") && has("stayAway");
+        CLASSES.forEach(Hooks::load);
+        return has("askOwner") && has("owner") && has("ownFile") && has("came") && has("went") && has("place") && has("answered")
+                && has("stayAway") && has("stayWithPack");
     }
 
     /** A world is also refused if joining could give commands. */

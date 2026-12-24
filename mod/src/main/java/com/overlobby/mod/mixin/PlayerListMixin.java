@@ -40,6 +40,11 @@ abstract class PlayerListMixin {
         if (WorldSide.hostHasPlayed(server, who.id())) info.setReturnValue(playerIo.load(who));
     }
 
+    @Inject(method = "canBypassPlayerLimit", at = @At("HEAD"), cancellable = true, require = 0)
+    private void overlobby$place(NameAndId who, CallbackInfoReturnable<Boolean> info) {
+        if (WorldSide.hasPlace(server, who.id())) info.setReturnValue(true);
+    }
+
     @Inject(method = "placeNewPlayer", at = @At("TAIL"), require = 0)
     private void overlobby$came(Connection connection, ServerPlayer player, CommonListenerCookie cookie, CallbackInfo info) {
         WorldSide.came(server, connection, player);

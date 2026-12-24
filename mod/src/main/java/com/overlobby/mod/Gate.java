@@ -6,12 +6,23 @@ import com.overlobby.shared.Sharing;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.Map;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import net.minecraft.network.Connection;
 import net.minecraft.server.MinecraftServer;
 
 /** What the changed game classes ask. */
 public final class Gate {
+    /** Whom Minecraft confirmed, by the connection they log in with. */
+    private static final Map<Connection, UUID> REAL = Collections.synchronizedMap(new WeakHashMap<>());
+
+    /** Called on a thread of the login. */
+    public static void isReal(Connection connection, UUID id) {
+        REAL.put(connection, id);
+    }
+
     private Gate() {}
 
     /**
@@ -58,13 +69,15 @@ public final class Gate {
         String name = Game.name(profile);
         if (world == null || !sharing.isShared()) {
             if (id != null && sharing.people().isBlocked(id)) return Answer.BLOCKED;
+            // The game lets in whoever has the host's name, as it takes the host to be in the world.
+            if (world != null && world.isAway() && (world.isHost(id) || Game.isOwner(server, id, name))) return Answer.CLOSED;
             // Waited or was logging in over the internet when the host went offline.
             return world != null && world.isStrict() && isLocal(connection) ? Answer.CLOSED : Answer.ENTER;
         }
         if (id != null && name != null && (Game.isOwner(server, id, name) || world != null && world.isHost(id))) {
             if (!Hooks.canHostMove() || SharedWorld.hosts(server)) return Answer.OWN_ACCOUNT;
             // Their real account, and Minecraft said so: the game takes anyone for the host who has the name.
-            boolean real = world != null && world.isHost(id) && confirmed(id, name) && WorldSide.wasAsked(connection);
+            boolean real = world != null && world.isHost(id) && confirmed(id, name) && id.equals(REAL.get(connection));
             return real ? world.hostJoins(connection, id) : Answer.NOT_CONFIRMED;
         }
         return sharing.door().answer(connection, connection::isConnected, id, name, confirmed(id, name));

@@ -7,11 +7,9 @@ import com.overlobby.shared.Sharing;
 import com.overlobby.shared.VoicePort;
 import com.overlobby.shared.Words;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import net.minecraft.network.Connection;
@@ -23,9 +21,8 @@ public final class WorldSide {
     /** Someone in the world besides the host. */
     public record Guest(Person person, int pingMs, boolean commands) {}
 
-    /** Connections whose player Minecraft is asked about, whatever name they have. */
-    private static final Set<Connection> ASKED = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private static final long MOVE_NANOS = 10_000_000_000L;
+    private static final long ASK_NANOS = 1_000_000_000L;
 
     /** The core ends the last connection 30 seconds after going offline. */
     private static final long LET_GO_NANOS = 45_000_000_000L;
@@ -55,6 +52,9 @@ public final class WorldSide {
     /** The login of the host that waits until they are out where they played, and since when. Server's thread. */
     private Connection moving;
     private long movingSince;
+    private long askedToStepOut;
+    /** Until then somebody waits for this computer's game to step out, in System.nanoTime(). */
+    private volatile long stepOutUntil = System.nanoTime();
 
     private WorldSide(MinecraftServer server) {
         this.server = server;
@@ -259,13 +259,7 @@ public final class WorldSide {
     /** Whether Minecraft is asked about this player though they may have the host's name. Any thread. */
     public static boolean asks(MinecraftServer server, Connection connection) {
         WorldSide world = of(server);
-        if (world == null || connection.isMemoryConnection() || !world.sharing.isShared()) return false;
-        ASKED.add(connection);
-        return true;
-    }
-
-    static boolean wasAsked(Connection connection) {
-        return ASKED.contains(connection);
+        return world != null && !connection.isMemoryConnection() && (world.sharing.isShared() || world.away);
     }
 
     boolean isHost(UUID id) {
@@ -290,13 +284,31 @@ public final class WorldSide {
         if (moving != connection) {
             moving = connection;
             movingSince = System.nanoTime();
-            if (isHere(old)) steps.accept(this);
-            else Game.kick(old, Words.get("join.moved"));
+            askedToStepOut = movingSince - ASK_NANOS;
+            if (!isHere(old)) Game.kick(old, Words.get("join.moved"));
         } else if (System.nanoTime() - movingSince > MOVE_NANOS) {
             moving = null;
             return Answer.NOT_YET;
         }
+        // Again and again: the game here may be busy, or still on its way into the world.
+        long now = System.nanoTime();
+        if (isHere(old) && now - askedToStepOut >= ASK_NANOS) {
+            askedToStepOut = now;
+            stepOutUntil = now + 2 * ASK_NANOS;
+            steps.accept(this);
+        }
         return Answer.WAIT;
+    }
+
+    /** Whether the host still waits at the door: a game that was busy for long steps out for nobody. */
+    public boolean isStepOutWanted() {
+        return stepOutUntil - System.nanoTime() > 0;
+    }
+
+    /** The host gets into their own world though it is full: friends may have taken the place meanwhile. */
+    public static boolean hasPlace(MinecraftServer server, UUID id) {
+        WorldSide world = of(server);
+        return world != null && world.isHost(id);
     }
 
     private static boolean isHere(ServerPlayer player) {

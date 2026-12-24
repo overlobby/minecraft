@@ -33,7 +33,7 @@ public final class Away {
         ClientPacketListener player = game.getConnection();
         if (WorldSide.current() != world || game.getSingleplayerServer() != world.server() || player == null) return;
         // The world is being shared with friends who host in turn: that needs its host here.
-        if (ShareSwitch.gettingReady()) return;
+        if (ShareSwitch.gettingReady() || !world.isStepOutWanted()) return;
         world.stepsOut();
         // Closed first, so that nothing still on its way reaches a game without a world.
         player.getConnection().disconnect(Game.text(""));

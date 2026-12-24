@@ -145,9 +145,12 @@ final class Ui {
         Minecraft game = game();
         boolean local = game.isLocalServer();
         //? if >=1.21.11 {
+        boolean away = local && game.getConnection() == null;
         if (game.level != null) game.level.disconnect(Game.text(""));
         if (local) game.disconnectWithSavingScreen();
         else game.disconnectWithProgressScreen();
+        // The game does this only for a player who was in the world: its own resource pack would stay.
+        if (away) game.clearDownloadedResourcePacks();
         //?} elif >=1.21 {
         /*if (game.level != null) game.level.disconnect();
         if (local) game.disconnect(new GenericMessageScreen(Game.text(Words.get("saving"))));

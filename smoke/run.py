@@ -402,11 +402,29 @@ class Test:
         ok(f"on the laptop, with what they had: {me()}")
         home.ask("console give JuniperFox minecraft:apple 2")
         wait("apples", lambda: "apple=2" in me(), 20)
+        if "=false" in home.ask("hooks").replace("status=false", ""):
+            raise Failed("a hook is missing: " + home.ask("hooks"))
         # Longer than the game waits for an answer: it asks, though this is the host.
         time.sleep(max(0, 35 - (time.time() - moved)))
         if "elsewhere" not in me():
             raise Failed("the laptop was dropped: " + me())
         self.still_in(home)
+        if home.ask("place " + account_id("JuniperFox")) != "true" or home.ask("place " + account_id("mossy_kay")) != "false":
+            raise Failed("the host's place in a full world")
+
+        # Who asks to join is let in at home, on the page there.
+        home.click("Friends")
+        home.click("Ask to join: OFF")
+        home.on_screen("Ask to join: ON")
+        asks = Player(self, "new_friend", "vanilla", 96, self.join(port))
+        wait("someone waits", lambda: "new_friend" in home.ask("waiting"), 240)
+        home.shot("own-away-friends")
+        home.click("Let in")
+        wait("let in", lambda: "new_friend" in home.ask("players"), 60)
+        asks.end()
+        home.click("Done")
+        home.on_screen("Play here", 10)
+        ok("a new friend is let in while the host is away")
 
         home.click("Play here")
         wait("back home", lambda: "here" in me() and "world true" in home.ask("screen"), 60)
