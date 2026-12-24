@@ -52,6 +52,9 @@ A server sees each player's real address, Bedrock players included, so bans by a
 - In a world, **Ask to join** lets you decide for each new player. It is off until you turn it on.
   A server has its whitelist.
 - Nobody gets commands by joining a world. You give them to one player at a time.
+- You can play your own world from another computer, with the same account (Minecraft 26.4). Leave it
+  online at home and join at its address: the game at home steps out and keeps the world open, and you
+  go on with what you had. **Play here** takes you back.
 - **Block** keeps someone out of all your worlds.
 
 ## Shared world

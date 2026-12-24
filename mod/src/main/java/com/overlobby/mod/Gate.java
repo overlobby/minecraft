@@ -47,9 +47,11 @@ public final class Gate {
     }
 
     private static Answer answer(MinecraftServer server, Connection connection, GameProfile profile) {
-        // The host's own connection never leaves the game.
-        if (connection.isMemoryConnection()) return Answer.ENTER;
         WorldSide world = WorldSide.of(server);
+        // The host's own connection never leaves the game.
+        if (connection.isMemoryConnection()) {
+            return world != null && world.isAway() ? world.hostJoins(connection, Game.id(profile)) : Answer.ENTER;
+        }
         Sharing sharing = sharing(world, server);
         if (sharing == null) return Answer.ENTER;
         UUID id = Game.id(profile);
@@ -59,14 +61,18 @@ public final class Gate {
             // Waited or was logging in over the internet when the host went offline.
             return world != null && world.isStrict() && isLocal(connection) ? Answer.CLOSED : Answer.ENTER;
         }
-        if (id != null && name != null && Game.isOwner(server, id, name)) return Answer.OWN_ACCOUNT;
+        if (id != null && name != null && (Game.isOwner(server, id, name) || world != null && world.isHost(id))) {
+            if (!Hooks.canHostMove() || SharedWorld.hosts(server)) return Answer.OWN_ACCOUNT;
+            // Their real account, and Minecraft said so: the game takes anyone for the host who has the name.
+            boolean real = world != null && world.isHost(id) && confirmed(id, name) && WorldSide.wasAsked(connection);
+            return real ? world.hostJoins(connection, id) : Answer.NOT_CONFIRMED;
+        }
         return sharing.door().answer(connection, connection::isConnected, id, name, confirmed(id, name));
     }
 
     /**
      * An opened world is kinder than a server: if Minecraft can't confirm an account, it lets the
-     * player in under an id made from the name, which is not good enough for the internet. Nor is the
-     * host's name, whose user is not checked at all: they never get as far as here.
+     * player in under an id made from the name, which is not good enough for the internet.
      */
     private static boolean confirmed(UUID id, String name) {
         if (id == null || name == null) return false;

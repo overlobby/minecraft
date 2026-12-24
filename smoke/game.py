@@ -166,7 +166,8 @@ def client_command(mc, loader, loader_version, folder, name, uuid, properties, e
     if home:
         # These loaders look for the game's jar under this name, to leave it out.
         renamed = folder / f"{version['id']}.jar"
-        renamed.symlink_to(jar)
+        if not renamed.exists():
+            renamed.symlink_to(jar)
         jar = renamed
     unpacked = folder / "natives"
     unpacked.mkdir(parents=True, exist_ok=True)

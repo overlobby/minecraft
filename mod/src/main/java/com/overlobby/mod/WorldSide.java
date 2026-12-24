@@ -1,16 +1,20 @@
 package com.overlobby.mod;
 
 import com.overlobby.core.Overlobby.State;
+import com.overlobby.shared.Door.Answer;
 import com.overlobby.shared.Person;
 import com.overlobby.shared.Sharing;
 import com.overlobby.shared.VoicePort;
 import com.overlobby.shared.Words;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import net.minecraft.network.Connection;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -19,12 +23,19 @@ public final class WorldSide {
     /** Someone in the world besides the host. */
     public record Guest(Person person, int pingMs, boolean commands) {}
 
+    /** Connections whose player Minecraft is asked about, whatever name they have. */
+    private static final Set<Connection> ASKED = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+    private static final long MOVE_NANOS = 10_000_000_000L;
+
     /** The core ends the last connection 30 seconds after going offline. */
     private static final long LET_GO_NANOS = 45_000_000_000L;
 
     private static volatile WorldSide current;
     /** The screens listen here. Called on a thread of the core. */
     private static volatile Consumer<WorldSide> watcher = world -> {};
+
+    /** This computer's game steps out of the world here. Called on the server's thread. */
+    private static volatile Consumer<WorldSide> steps = world -> {};
 
     private final MinecraftServer server;
     private final Sharing sharing;
@@ -37,6 +48,13 @@ public final class WorldSide {
     private volatile long strictUntil;
     private volatile boolean strict;
     private int ticks;
+    /** The host's player left this computer's game, or is about to, and the world goes on. */
+    private volatile boolean away;
+    private volatile boolean hostElsewhere;
+    private volatile boolean hostPlayed;
+    /** The login of the host that waits until they are out where they played, and since when. Server's thread. */
+    private Connection moving;
+    private long movingSince;
 
     private WorldSide(MinecraftServer server) {
         this.server = server;
@@ -111,15 +129,18 @@ public final class WorldSide {
     /** The screens draw this; they may not look at the server's own lists. */
     private void look() {
         List<Guest> now = new ArrayList<>();
+        boolean elsewhere = false;
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (Game.isOwner(server, player)) {
                 hostHasCommands = Game.hasCommands(player);
+                elsewhere = !isHere(player);
                 continue;
             }
             Person person = new Person(player.getUUID(), Game.name(player.getGameProfile()));
             now.add(new Guest(person, Game.ping(player), mayUseCommands.contains(person.id())));
         }
         guests = List.copyOf(now);
+        hostElsewhere = elsewhere;
     }
 
     /**
@@ -227,6 +248,100 @@ public final class WorldSide {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             server.getPlayerList().sendPlayerPermissionLevel(player);
         }
+    }
+
+    // The host plays from another computer, with the same account.
+
+    public static void onHostMoves(Consumer<WorldSide> stepOut) {
+        steps = stepOut;
+    }
+
+    /** Whether Minecraft is asked about this player though they may have the host's name. Any thread. */
+    public static boolean asks(MinecraftServer server, Connection connection) {
+        WorldSide world = of(server);
+        if (world == null || connection.isMemoryConnection() || !world.sharing.isShared()) return false;
+        ASKED.add(connection);
+        return true;
+    }
+
+    static boolean wasAsked(Connection connection) {
+        return ASKED.contains(connection);
+    }
+
+    boolean isHost(UUID id) {
+        //? if >=1.19 {
+        return server.getSingleplayerProfile() != null && id.equals(Game.id(server.getSingleplayerProfile()));
+        //?} else {
+        /*// This one knows the host by name alone.
+        return false;
+        *///?}
+    }
+
+    /**
+     * Lets the host in once they are out, and so saved, where they played until now. The game itself
+     * refuses a host who is still in the world.
+     */
+    Answer hostJoins(Connection connection, UUID id) {
+        ServerPlayer old = server.getPlayerList().getPlayer(id);
+        if (old == null) {
+            moving = null;
+            return Answer.ENTER;
+        }
+        if (moving != connection) {
+            moving = connection;
+            movingSince = System.nanoTime();
+            if (isHere(old)) steps.accept(this);
+            else Game.kick(old, Words.get("join.moved"));
+        } else if (System.nanoTime() - movingSince > MOVE_NANOS) {
+            moving = null;
+            return Answer.NOT_YET;
+        }
+        return Answer.WAIT;
+    }
+
+    private static boolean isHere(ServerPlayer player) {
+        return !((Object) player.connection instanceof Here one) || one.overlobby$here();
+    }
+
+    /** This computer's game leaves the world now, which goes on. */
+    public void stepsOut() {
+        away = true;
+    }
+
+    /** Whether the world runs here without this computer's game in it. */
+    public boolean isAway() {
+        return away;
+    }
+
+    /** Whether the host is in the world, from another computer. */
+    public boolean isHostElsewhere() {
+        return hostElsewhere;
+    }
+
+    /** Whether the world goes on when a host with this connection leaves. */
+    public static boolean goesOnWithout(MinecraftServer server, Connection connection) {
+        WorldSide world = of(server);
+        return world != null && (world.away || !connection.isMemoryConnection());
+    }
+
+    public static boolean hostHasPlayed(MinecraftServer server, UUID id) {
+        WorldSide world = of(server);
+        return world != null && world.hostPlayed && world.isHost(id);
+    }
+
+    public static void came(MinecraftServer server, Connection connection, ServerPlayer player) {
+        WorldSide world = of(server);
+        if (world == null) return;
+        if (world.isHost(player.getUUID())) {
+            world.hostPlayed = true;
+            if (connection.isMemoryConnection()) world.away = false;
+        }
+        world.look();
+    }
+
+    public static void went(MinecraftServer server) {
+        WorldSide world = of(server);
+        if (world != null) world.look();
     }
 
     /** Out of the world. A shared world that is hosted keeps it: they ask again at every host. */

@@ -30,6 +30,11 @@ public final class Hooks {
         return has("door");
     }
 
+    /** Whether the host can play from another computer: every part of it, or their progress is not safe. */
+    static boolean canHostMove() {
+        return has("askOwner") && has("owner") && has("ownFile") && has("came") && has("went") && has("stayAway");
+    }
+
     /** A world is also refused if joining could give commands. */
     static boolean canShareWorld() {
         MinecraftServer.class.getName();

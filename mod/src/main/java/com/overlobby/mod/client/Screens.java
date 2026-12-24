@@ -26,9 +26,11 @@ public final class Screens {
             seen = world;
             saidAddress = "";
             saidProblem = "";
+            WorldSide.onHostMoves(left -> Ui.game().execute(() -> Away.stepOut(left)));
             WorldSide.watch(changed -> Ui.game().execute(() -> say(changed)));
         }
         AskToast.look(world);
+        Away.tick(world);
         if (world != null && world.wanted()) LanButtons.forget(world);
     }
 

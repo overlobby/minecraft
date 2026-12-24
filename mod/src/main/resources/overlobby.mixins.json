@@ -12,6 +12,7 @@
     "DataWritesMixin",
     "DedicatedServerMixin",
     "LoginMixin",
+    "OwnerMixin",
     "PayloadMixin",
     "PlayerListMixin",
     "ServerMixin",
@@ -20,6 +21,7 @@
     "StatusMixin"
   ],
   "client": [
+    "client.AwayMixin",
     "client.ClientLevelMixin",
     "client.ClientLoginMixin",
     "client.ClientPayloadMixin",
@@ -27,6 +29,7 @@
     "client.KeyboardMixin",
     "client.LanScreenMixin",
     "client.LevelSummaryMixin",
+    "client.MinecraftAccess",
     "client.MinecraftMixin",
     "client.PauseScreenMixin",
     "client.SelectWorldScreenMixin",

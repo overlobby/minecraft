@@ -2,13 +2,15 @@
 """Plays the mod in the real game, with a core that has no network.
 
     smoke/run.sh client 26.4 fabric 0.20.1 [--shots FOLDER] [--mod JAR ...]
+    smoke/run.sh own 26.4 fabric 0.20.1      (also ownlost, ownrace)
     smoke/run.sh voice 26.4 fabric 0.20.1 --mod VOICECHAT.jar
     smoke/run.sh server 26.4 fabric 0.20.1
     smoke/run.sh server 26.4 paper latest
     smoke/run.sh worlds 26.4 fabric 0.20.1 [--shots FOLDER]
 
 client: one player opens a world; a second one, without any mod, joins, waits, is let in, removed and
-blocked. voice: the same with the voice chat mod. server: a dedicated server starts and answers its
+blocked. own: the host goes on playing from another computer, and back;
+ownlost: that one vanishes; ownrace: both want the world at once. voice: the same with the voice chat mod. server: a dedicated server starts and answers its
 command. worlds: every screen of Shared world, against sample worlds, with a second player who has the
 mod and a third who is new to it (fresh: only that one). Needs Docker, the JDKs in ~/.jdks, and the jars of :mod:<target>:build and :mod:<target>:smokeJars.
 """
@@ -109,9 +111,9 @@ def status(port):
 
 
 class Player:
-    def __init__(self, test, name, loader, display, extra=(), remote=False, mods=(), props=None):
+    def __init__(self, test, name, loader, display, extra=(), remote=False, mods=(), props=None, computer=None, account=None):
         self.test, self.name, self.display = test, name, display
-        self.folder = test.work / name
+        self.folder = test.work / (computer or name)
         (self.folder / "mods").mkdir(parents=True, exist_ok=True)
         (self.folder / "options.txt").write_text(
             "lang:en_us\nonboardAccessibility:false\nskipMultiplayerWarning:true\njoinedFirstServer:true\n"
@@ -128,9 +130,9 @@ class Player:
             mods = test.jars
         for jar in mods:
             shutil.copy(jar, self.folder / "mods")
-        command = client_command(test.mc, loader, test.loader_version, self.folder, name, account_id(name),
+        command = client_command(test.mc, loader, test.loader_version, self.folder, name, account_id(account or name),
                                  properties, list(extra))
-        self.log = test.work / f"{name}.log"
+        self.log = test.work / f"{computer or name}.log"
         test.box.screen(display)
         time.sleep(1)
         self.process = test.box.start(command, self.folder, self.log, display)
@@ -358,6 +360,158 @@ class Test:
         wait("left", lambda: host.ask("calls").count("closeGame") == 3, 30)
         ok("leaving the world takes it offline")
         host.end()
+
+    def own(self):
+        """The host plays their world from another computer, with the same account, and comes back."""
+        first = self.host()
+        first.ask("command give @s minecraft:diamond 5")
+        wait("diamonds", lambda: "diamond=5" in first.ask("person BramblePie"), 20)
+        first.ask("back")
+        first.ask("pause")
+        first.click("Save and Quit")
+        wait("left", lambda: "no server" in first.ask("players"), 60)
+        first.end()
+
+        # Someone else opens that world: the game gives them the file of who had it before, and only once.
+        home = Player(self, "JuniperFox", self.loader, 92, remote=True)
+        shutil.copytree(first.folder / "saves", home.folder / "saves")
+        self.open_first(home)
+        me = lambda: home.ask("person JuniperFox")
+        wait("the last host's things", lambda: "diamond=5" in me(), 20)
+        home.ask("command give @s minecraft:emerald 3")
+        wait("emeralds", lambda: "emerald=3" in me(), 20)
+        port = self.online(home)
+
+        # The name alone is not enough. Started together, as each takes long to start.
+        thief = Player(self, "JuniperFox", "vanilla", 94, self.join(port), computer="thief", account="thief")
+        friend = Player(self, "mossy_kay", "vanilla", 93, self.join(port))
+        friend = self.enters(home, friend, port, "a friend plays")
+        refused = lambda: re.search(r"Disconnecting .*JuniperFox.*confirm", home.log.read_text(errors="replace"))
+        wait("the impostor is refused", refused, 240)
+        thief.shot("own-thief")
+        if "here" not in me() or "world true" not in home.ask("screen"):
+            raise Failed("an impostor put the host out: " + me())
+        ok("the host's name without the account stays out")
+        thief.end()
+
+        laptop = Player(self, "JuniperFox", "vanilla", 95, self.join(port), computer="laptop")
+        self.away(home, me, "diamond=5 emerald=3")
+        moved = time.time()
+        home.shot("own-away")
+        laptop.shot("own-laptop")
+        ok(f"on the laptop, with what they had: {me()}")
+        home.ask("console give JuniperFox minecraft:apple 2")
+        wait("apples", lambda: "apple=2" in me(), 20)
+        # Longer than the game waits for an answer: it asks, though this is the host.
+        time.sleep(max(0, 35 - (time.time() - moved)))
+        if "elsewhere" not in me():
+            raise Failed("the laptop was dropped: " + me())
+        self.still_in(home)
+
+        home.click("Play here")
+        wait("back home", lambda: "here" in me() and "world true" in home.ask("screen"), 60)
+        if "diamond=5 emerald=3 apple=2" not in me():
+            raise Failed("things are lost: " + me())
+        self.still_in(home)
+        time.sleep(2)
+        home.shot("own-back")
+        laptop.shot("own-moved")
+        ok(f"back at home: {me()}")
+
+    def ownlost(self):
+        """The other computer vanishes; the world stays open, and is saved when the game at home is closed."""
+        home, me, port = self.own_home()
+        friend = Player(self, "mossy_kay", "vanilla", 93, self.join(port))
+        friend = self.enters(home, friend, port, "a friend plays")
+        laptop = Player(self, "BramblePie", "vanilla", 95, self.join(port), computer="laptop")
+        self.away(home, me, "diamond=5")
+        home.ask("console give BramblePie minecraft:apple 1")
+        wait("an apple", lambda: "apple=1" in me(), 20)
+        # Killed: nobody says goodbye.
+        laptop.process.kill()
+        wait("the world goes on without the host", lambda: "nobody" in me(), 60)
+        self.still_in(home)
+        home.on_screen("AwayPage", 10)
+        home.shot("own-open")
+        friend.end()
+        wait("nobody is in it", lambda: not home.ask("players"), 60)
+        ok("the world stays open with nobody in it")
+        # This time with the mod there too.
+        Player(self, "BramblePie", self.loader, 96, self.join(port), remote=True, computer="laptop2")
+        self.away(home, me, "diamond=5 apple=1")
+        ok(f"in again: {me()}")
+
+        home.ask("quit")
+        home.process.wait(60)
+        home = Player(self, "BramblePie", self.loader, 97, remote=True)
+        self.open_first(home)
+        wait("everything is saved", lambda: "diamond=5 apple=1" in home.ask("person BramblePie"), 20)
+        ok("saved when the game at home was closed")
+
+    def ownrace(self):
+        """Both computers want the world at once: one has it, it runs on, and nothing is lost."""
+        home, me, port = self.own_home()
+        for turn in range(3):
+            Player(self, "BramblePie", "vanilla", 93 + turn, self.join(port), computer=f"laptop{turn}")
+            pressed = 0
+            end = time.time() + 240
+            joined = lambda: home.log.read_text(errors="replace").count("UUID of player BramblePie") > turn
+            # Pressed again and again from before the laptop logs in until after it.
+            after = None
+            while time.time() < end and (after is None or time.time() < after + 6):
+                if "Play here" in home.try_ask("screen"):
+                    pressed += home.try_ask("click Play here") == "ok"
+                if after is None and joined():
+                    after = time.time()
+                time.sleep(0.2)
+            if after is None:
+                raise Failed("the laptop never came")
+            wait("somebody has the world", lambda: "diamond=5" in me(), 30)
+            time.sleep(3)
+            state = me()
+            if "diamond=5" not in state or "Stopping" in home.log.read_text(errors="replace"):
+                raise Failed("lost: " + state)
+            if ("here" in state) != ("world true" in home.ask("screen")):
+                raise Failed(f"the game at home shows something else: {state}, {home.ask('screen')}")
+            ok(f"turn {turn + 1}: pressed {pressed} times, {state}")
+
+    def own_home(self):
+        home = self.host()
+        me = lambda: home.ask("person BramblePie")
+        home.ask("command give @s minecraft:diamond 5")
+        wait("diamonds", lambda: "diamond=5" in me(), 20)
+        return home, me, self.online(home)
+
+    def open_first(self, player):
+        """The first world of the list."""
+        wait("the game starts", lambda: player.try_ask("screen"), 240)
+        player.click("Singleplayer", 240)
+        wait("the world in the list", lambda: player.try_ask("select") == "ok", 60)
+        player.click("Play Selected World", 30)
+        wait("the world", lambda: "world true" in player.try_ask("screen"), 240)
+        time.sleep(3)
+
+    def online(self, home):
+        """The world goes online; returns its port."""
+        home.ask("back")
+        home.ask("pause")
+        home.click("Friends")
+        home.click("Go online")
+        home.on_screen("Friends online: ON")
+        self.start_lan(home)
+        calls = wait("the core is opened", lambda: "open " in (c := home.ask("calls")) and c, 20)
+        home.ask("back")
+        return int(re.search(r"open (\d+)", calls).group(1))
+
+    def away(self, home, me, things):
+        wait("the host plays elsewhere", lambda: "elsewhere" in me(), 240)
+        if things not in me():
+            raise Failed("things are lost: " + me())
+        home.on_screen("AwayPage", 10)
+
+    def still_in(self, home):
+        if "mossy_kay" not in home.ask("players") or "mossy_kay left the game" in home.log.read_text(errors="replace"):
+            raise Failed("the friend was dropped")
 
     def worlds(self):
         """
@@ -902,7 +1056,7 @@ class Test:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("side", choices=["client", "voice", "server", "worlds", "fresh"])
+    parser.add_argument("side", choices=["client", "own", "ownlost", "ownrace", "voice", "server", "worlds", "fresh"])
     parser.add_argument("mc")
     parser.add_argument("loader", choices=["fabric", "neoforge", "forge", "paper"])
     parser.add_argument("loader_version", help="for paper: latest")

@@ -169,7 +169,7 @@ final class Remote {
             case "hooks" -> {
                 StringBuilder placed = new StringBuilder();
                 for (String hook : List.of("door", "commands", "status", "stop", "loaded", "published", "tick",
-                        "clientTick", "keys", "pause", "lan", "openShared", "worldInfo", "worldList", "signIn", "staySignedOut")) {
+                        "clientTick", "keys", "pause", "lan", "openShared", "askOwner", "owner", "ownFile", "came", "went", "stayAway", "worldInfo", "worldList", "signIn", "staySignedOut")) {
                     placed.append(hook).append('=').append(Hooks.has(hook)).append(' ');
                 }
                 return placed.toString();
@@ -182,12 +182,41 @@ final class Remote {
                 var server = game.getSingleplayerServer();
                 return server == null ? "no server" : String.join(",", server.getPlayerNames());
             }
+            case "person" -> {
+                return person(game.getSingleplayerServer(), value);
+            }
+            case "command" -> {
+                //? if >=1.20.5
+                game.getConnection().sendCommand(value);
+            }
+            case "console" -> {
+                var server = game.getSingleplayerServer();
+                //? if >=1.20.5
+                server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), value));
+            }
             case "quit" -> game.stop();
             default -> {
                 return "unknown";
             }
         }
         return "ok";
+    }
+
+    /** Where somebody plays from, and what they have. */
+    private static String person(net.minecraft.server.MinecraftServer server, String name) {
+        var player = server == null ? null : server.getPlayerList().getPlayerByName(name);
+        if (player == null) return "nobody";
+        StringBuilder has = new StringBuilder();
+        //? if >=26.4
+        has.append(((com.overlobby.mod.Here) player.connection).overlobby$here() ? "here" : "elsewhere");
+        var things = player.getInventory();
+        for (int i = 0; i < things.getContainerSize(); i++) {
+            var stack = things.getItem(i);
+            if (stack.isEmpty()) continue;
+            String item = stack.getItem().toString();
+            has.append(' ').append(item.substring(item.indexOf(':') + 1)).append('=').append(stack.getCount());
+        }
+        return has.toString();
     }
 
     private static String labels() {
