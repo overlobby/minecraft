@@ -51,6 +51,8 @@ public final class ServerSide {
     private String lastLine = "";
     private String lastAccount = "";
     private boolean hintShown;
+    /** The hint was shown again, or for the first time, when the address was about to end. */
+    private boolean endShown;
     /** What is next to the game and online, as it was last said. */
     private Set<String> lastExtras = Set.of();
     /** Why Bedrock players can't join, or empty. */
@@ -152,9 +154,12 @@ public final class ServerSide {
         boolean guest = state.account().isEmpty()
                 && (state.phase() == Phase.SIGN_IN || (state.phase() == Phase.OPEN && state.guestUntil() != 0));
         // Never the link by itself: consoles are pasted in public, and whoever opens it owns the address.
-        if (guest && !hintShown) {
+        long now = System.currentTimeMillis() / 1000;
+        boolean ends = !Words.endsSoon(state, now).isEmpty();
+        if (guest && (!hintShown || ends && !endShown)) {
             hintShown = true;
-            String left = Words.daysLeft(state, System.currentTimeMillis() / 1000);
+            endShown = ends;
+            String left = Words.daysLeft(state, now);
             game.print((left + " " + Words.get("server.hint")).trim());
         }
     }

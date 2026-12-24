@@ -73,6 +73,11 @@ public final class Words {
         return days == 1 ? get("guest.day") : get("guest.days", days);
     }
 
+    /** How long a guest address lasts, once that is two days or less; else empty. */
+    public static String endsSoon(State state, long nowSeconds) {
+        return state.guestUntil() - nowSeconds > 2 * 86_400 ? "" : daysLeft(state, nowSeconds);
+    }
+
     private static Properties load() {
         Properties words = new Properties();
         try (InputStream in = Words.class.getResourceAsStream("en_us.properties")) {

@@ -16,6 +16,7 @@ public final class Screens {
     private static WorldSide seen;
     private static String saidAddress = "";
     private static String saidProblem = "";
+    private static boolean saidEnd;
 
     private Screens() {}
 
@@ -26,6 +27,7 @@ public final class Screens {
             seen = world;
             saidAddress = "";
             saidProblem = "";
+            saidEnd = false;
             WorldSide.onHostMoves(left -> Ui.game().execute(() -> Away.stepOut(left)));
             WorldSide.watch(changed -> Ui.game().execute(() -> say(changed)));
         }
@@ -34,7 +36,7 @@ public final class Screens {
         if (world != null && world.wanted()) LanButtons.forget(world);
     }
 
-    /** The address once, and each problem once, in the chat. */
+    /** The address once, that a guest's ends soon once, and each problem once, in the chat. */
     private static void say(WorldSide world) {
         if (world != WorldSide.current()) return;
         State state = world.state();
@@ -45,12 +47,18 @@ public final class Screens {
         }
         if (state.phase() == Phase.OPEN) {
             saidProblem = "";
-            if (state.address().equals(saidAddress)) return;
-            saidAddress = state.address();
-            String[] around = Words.get("chat.open", "\n").split("\n", -1);
-            Ui.chat(Game.text(around[0])
-                    .append(Game.copyable(Words.clean(state.address(), 253), Words.get("chat.copy")))
-                    .append(around.length > 1 ? Game.text(around[1]) : Game.text("")));
+            if (!state.address().equals(saidAddress)) {
+                saidAddress = state.address();
+                String[] around = Words.get("chat.open", "\n").split("\n", -1);
+                Ui.chat(Game.text(around[0])
+                        .append(Game.copyable(Words.clean(state.address(), 253), Words.get("chat.copy")))
+                        .append(around.length > 1 ? Game.text(around[1]) : Game.text("")));
+            }
+            String end = Words.endsSoon(state, System.currentTimeMillis() / 1000);
+            if (!end.isEmpty() && !saidEnd) {
+                saidEnd = true;
+                Ui.chat(Game.text(end + " " + Words.get("chat.keep")));
+            }
         } else if (state.phase() == Phase.PROBLEM || state.phase() == Phase.SIGN_IN) {
             problem(Words.status(state));
         }
