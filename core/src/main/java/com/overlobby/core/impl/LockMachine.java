@@ -170,6 +170,9 @@ final class LockMachine {
     private boolean lastSaveGood;
     private long leftAt;
     private String handTo = "";
+    /** Leaving waits for a read that may name who to hand the world to; {@code giveWhenRead}: all else is done. */
+    private boolean asking;
+    private boolean giveWhenRead;
     private long handedAt;
     private long handedTerm;
     private Worlds.Ended ended = Worlds.Ended.NONE;
@@ -373,7 +376,8 @@ final class LockMachine {
                     // Still ours after a while away; with a link again, it counts as back.
                     if (phase == Phase.LOADING && linksUp) held.awayWhileLoading = false;
                     if (lock.opened()) held.openedDone = true;
-                    if (phase != Phase.LEAVING) hostAgain(s);
+                    if (phase == Phase.LEAVING) membersRead(now);
+                    else hostAgain(s);
                     if (phase == Phase.LOADING && held.saveAfterRead) {
                         // Still ours: what was not sent goes again, at the rev the gate has.
                         held.saveAfterRead = false;
@@ -870,6 +874,7 @@ final class LockMachine {
             }
             // It can't reach the gate: it stays closed until it can.
             case AWAY, HANDING_OVER -> waitThen(at, () -> read(at));
+            case LEAVING -> membersRead(now);
             default -> {}
         }
         return done();
@@ -1265,11 +1270,20 @@ final class LockMachine {
      */
     List<Step> quitWithStranger(long now) {
         List<Step> steps = new ArrayList<>(quit("", now));
-        if (phase == Phase.LEAVING && !reading) {
-            read(now);
+        if (phase == Phase.LEAVING) {
+            asking = true;
+            if (!reading) read(now);
             steps.addAll(done());
         }
         return steps;
+    }
+
+    /** The read that leaving waited for is over, with an answer or without. */
+    private void membersRead(long now) {
+        asking = false;
+        if (!giveWhenRead) return;
+        giveWhenRead = false;
+        give(now);
     }
 
     /** Who a read during the last save found to hand the world to; "" nobody. */
@@ -1309,6 +1323,10 @@ final class LockMachine {
             out.add(new Unhost());
             lose(Closing.QUIT, "");
             end(Worlds.Ended.QUIT, "");
+            return;
+        }
+        if (asking) {
+            giveWhenRead = true;
             return;
         }
         out.add(new Release(rev, term, true, handTo.isEmpty() ? null : handTo));

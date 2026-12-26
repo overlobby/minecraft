@@ -811,7 +811,15 @@ class SharedWorldsTest extends WholeCore {
         a.worlds().players(List.of(new Worlds.InWorld(ben, true)));
         // After the last read of the members, and the next is up to a minute away.
         w.add("m2", new byte[32], "Ben", "trusted", 1, ben.toString());
+        // Slower than the last save: leaving waits for who is a member now.
+        java.util.concurrent.CountDownLatch answer = new java.util.concurrent.CountDownLatch(1);
+        gate.holdState = answer;
         a.worlds().quit();
+        until(20, "saved", () -> w.lines.size() == 1);
+        Thread.sleep(300);
+        assertEquals("m1", w.holder(), "not given up before the answer");
+        answer.countDown();
+        gate.holdState = null;
         until(20, "handing over", () -> a.worlds().status().phase() == Worlds.Phase.HANDING_OVER);
     }
 
