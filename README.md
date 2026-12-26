@@ -10,7 +10,7 @@ Friends join your world or server over the internet. They need no mod, and you o
 - **On a server**: put the file in `plugins` or `mods`, start the server, and read the address in the
   console. `/overlobby` has the rest.
 
-| Your address, in the chat | Who is here, and what they may do |
+| Your address, in the chat | Who can join, and who can open it |
 |---|---|
 | ![The address in the chat](.github/images/address.jpg) | ![The Friends screen](.github/images/friends.jpg) |
 
