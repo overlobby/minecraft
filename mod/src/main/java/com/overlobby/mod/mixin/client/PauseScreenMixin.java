@@ -1,5 +1,6 @@
 package com.overlobby.mod.mixin.client;
 
+import com.overlobby.mod.client.Logo;
 import com.overlobby.mod.client.Screens;
 import com.overlobby.mod.client.SharedScreens;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -21,7 +22,14 @@ abstract class PauseScreenMixin extends Screen {
     @Inject(method = "init", at = @At("TAIL"), require = 0)
     private void overlobby$pause(CallbackInfo info) {
         Button button = Screens.pauseButton(this, children());
-        if (button != null) addRenderableWidget(button);
+        if (button != null) {
+            addRenderableWidget(button);
+            //? if >=26.4 {
+            addRenderableWidget(new Logo(button));
+            //?} else {
+            /*addRenderableOnly(new Logo(button));
+            *///?}
+        }
         // No lambda or method reference here: on NeoForge 1.21.1 it names this mixin class, which can't be loaded.
         AbstractWidget quit = SharedScreens.pauseQuit(children());
         if (quit != null) {

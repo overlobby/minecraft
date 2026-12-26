@@ -110,6 +110,23 @@ record Draw(GuiGraphicsExtractor to, Font font) {
     }
     *///?}
 
+    /** The side of {@link #logo}. */
+    static final int LOGO = 12;
+
+    /** Our logo in the game's own pixels: overlobby.png would blur at this size. */
+    void logo(int x, int y) {
+        int tile = 0xFFD4FF3D;
+        int mark = 0xFF07060D;
+        box(x + 1, y, LOGO - 2, LOGO, tile);
+        box(x, y + 1, 1, LOGO - 2, tile);
+        box(x + LOGO - 1, y + 1, 1, LOGO - 2, tile);
+        // A ring with round corners, and the dot at one of them.
+        box(x + 2, y + 4, 5, 7, mark);
+        box(x + 1, y + 5, 7, 5, mark);
+        box(x + 3, y + 6, 3, 3, tile);
+        box(x + 8, y + 1, 3, 3, mark);
+    }
+
     /** Only the edge of a box. */
     void frame(int x, int y, int width, int height, int color) {
         box(x, y, width, 1, color);

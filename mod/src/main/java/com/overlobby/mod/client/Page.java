@@ -97,8 +97,8 @@ abstract class Page extends Screen {
     }
 
     /** A button alone in its row, in the middle of the screen. */
-    final void centred(int y, String text, Runnable action) {
-        button(width / 2 - BUTTON / 2, y, BUTTON, fit(text, BUTTON - 8), action);
+    final Button centred(int y, String text, Runnable action) {
+        return button(width / 2 - BUTTON / 2, y, BUTTON, fit(text, BUTTON - 8), action);
     }
 
     /** Two buttons side by side, across the page from {@code left}. */

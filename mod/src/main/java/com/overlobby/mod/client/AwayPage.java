@@ -5,6 +5,7 @@ import com.overlobby.core.Overlobby.State;
 import com.overlobby.mod.WorldSide;
 import com.overlobby.shared.Words;
 import java.util.List;
+import net.minecraft.client.gui.components.Button;
 
 /** On the computer that runs the world, while its host plays from another one. */
 final class AwayPage extends Page {
@@ -43,7 +44,8 @@ final class AwayPage extends Page {
         pair(left, y, Words.get("away.here"), () -> Away.comeBack(world),
                 Words.get("leave.button"), () -> Ui.leaveWorld(Ui.title()));
         // Who asks to join is let in there.
-        centred(y + ROW, friends(), () -> Ui.show(new FriendsPage(world, this)));
+        Button friends = centred(y + ROW, friends(), () -> Ui.show(new FriendsPage(world, this)));
+        draw(draw -> Logo.on(friends, draw));
     }
 
     @Override

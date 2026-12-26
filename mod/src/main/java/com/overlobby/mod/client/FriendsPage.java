@@ -167,6 +167,12 @@ final class FriendsPage extends Page {
         join(at.join(), friends.join(), waiting);
         share(at.share(), friends.share());
         if (guestRow()) guest(at.row());
+        // Whose screen this is, in the corner; the name only where the buttons leave room for it.
+        draw(draw -> {
+            int y = height - Draw.LOGO - 6;
+            draw.logo(6, y);
+            if (6 + Draw.LOGO + 5 + font.width("Overlobby") + 6 < width / 2 - 101) draw.text("Overlobby", 6 + Draw.LOGO + 5, y + 2, Ui.GREY);
+        });
         int half = 98;
         button(width / 2 - half - 3, at.bottom(), half, Words.get("friends.settings"), () -> Ui.show(new SettingsPage(world, this)));
         button(width / 2 + 3, at.bottom(), half, Words.get("friends.done"), this::onClose);
