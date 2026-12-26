@@ -189,7 +189,9 @@ final class FriendsPage extends Page {
 
     private void join(Box box, List<Friend> playing, List<Person> waiting) {
         header(box, Draw.DOOR, "join.title", playing.size() + waiting.size(), "join.line", Ui.WHITE, JOIN_FRAME);
-        Box people = box.people();
+        String address = world.sharing().isShared() ? Words.clean(address(), 253) : "";
+        List<String> read = lines(address, box.width() - 8);
+        Box people = box.people(read.size());
         int height = FriendsLayout.waitingHeight(people);
         int shown = FriendsLayout.waitingShown(people, waiting.size());
         for (int i = 0; i < shown; i++) waits(waiting.get(i), people.x(), people.y() + i * height, people);
@@ -198,18 +200,31 @@ final class FriendsPage extends Page {
             int y = people.y() + people.height() / 2 - 4;
             draw(draw -> draw.centered(Words.get("friends.nobody"), box.x() + box.width() / 2, y, Ui.GREY));
         }
+        // To read out to somebody.
+        draw(draw -> {
+            for (int i = 0; i < read.size(); i++) {
+                draw.centered(read.get(i), box.x() + box.width() / 2, box.button() - 2 - (read.size() - i) * FriendsLayout.ADDRESS_LINE, Ui.WHITE);
+            }
+        });
         int x = box.x() + 10;
-        int y = box.bottom() - 27;
+        int y = box.button();
         int w = box.width() - 20;
         if (!world.sharing().isShared()) {
             button(x, y, w, Words.get("friends.start"), this::goOnline);
             return;
         }
-        String address = address();
-        button(x, y, w, Words.get(copiedTicks > 0 ? "friends.copied" : "friends.copy"), Words.clean(address, 253), () -> {
-            Ui.copy(address);
+        button(x, y, w, Words.get(copiedTicks > 0 ? "friends.copied" : "friends.copy"), address, () -> {
+            Ui.copy(address());
             copiedTicks = COPIED_TICKS;
         }).active = !address.isEmpty();
+    }
+
+    /** An address in one line, or in two from its first dot; none when there is none. */
+    private List<String> lines(String address, int room) {
+        if (address.isEmpty()) return List.of();
+        int dot = address.indexOf('.');
+        if (dot <= 0 || font.width(address) <= room) return List.of(fit(address, room));
+        return List.of(fit(address.substring(0, dot), room), fit(address.substring(dot), room));
     }
 
     private void share(Box box, List<Friend> can) {
@@ -231,10 +246,10 @@ final class FriendsPage extends Page {
         String only = onlyOwner();
         if (!only.isEmpty()) {
             String text = fit(only, box.width() - 8);
-            draw(draw -> draw.centered(text, middle, box.bottom() - 21, Ui.GREY));
+            draw(draw -> draw.centered(text, middle, box.button() + 6, Ui.GREY));
             return;
         }
-        button(box.x() + 10, box.bottom() - 27, box.width() - 20, Words.get("share.copy"), () -> {
+        button(box.x() + 10, box.button(), box.width() - 20, Words.get("share.copy"), () -> {
             problem = "";
             ShareSwitch.press(world, null, this);
         }).active = mayShare();
@@ -316,13 +331,13 @@ final class FriendsPage extends Page {
                 () -> Ui.show(new PlayerPage(world, friend, this)))) : null;
         // After the head, for the Tab key; it stands where the name was, so the head gives way.
         Button share = spot == null || !offers(friend, join) ? null
-                : button(middle - SHARE_BUTTON / 2, y + size + 1, SHARE_BUTTON, Words.get("share.title"), () -> give(friend));
+                : button(middle - SHARE_BUTTON / 2, y + size - 1, SHARE_BUTTON, Words.get("share.title"), () -> give(friend));
         if (share != null) Ui.visible(share, false);
         behind(draw -> {
             if (share == null) return;
             boolean on = spot.pointed() || Ui.pointed(share);
             Ui.visible(share, on);
-            spot.size(SHARE_BUTTON, on ? size + 1 : cell.height() - 2);
+            spot.size(SHARE_BUTTON, on ? size - 1 : cell.height() - 2);
         });
         draw(draw -> {
             boolean pointed = spot != null && spot.pointed() || share != null && Ui.pointed(share);
@@ -330,7 +345,7 @@ final class FriendsPage extends Page {
             if (pointed) draw.frame(x - 1, y - 1, size + 2, size + 2, Ui.WHITE);
             if (share != null && Ui.isVisible(share)) return;
             draw.centered(name, middle, y + size + 2, Ui.WHITE);
-            if (!now.isEmpty()) draw.centered(now, middle, y + size + 12, Ui.GREY);
+            if (!now.isEmpty()) draw.centered(now, middle, y + size + 11, Ui.GREY);
         });
     }
 

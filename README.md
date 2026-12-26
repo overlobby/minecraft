@@ -65,7 +65,7 @@ The Friends screen has two sides:
 |---|---|---|
 | A friend there | Plays when somebody has the world open | Can also open it when you're away |
 | Needs | Nothing | This mod, an account and the world's mods. Minecraft 1.21 or newer |
-| How to get somebody there | **Copy address**, and send it | **Share** at a player, or **Copy share link**, and send it to one friend |
+| How to get somebody there | Read out the address, or **Copy address** and send it | **Share** at a player, or **Copy share link**, and send it to one friend |
 
 Point at somebody on the Join side for **Share**. Click a head or a name for the rest: Share, Kick,
 Block and commands. **Settings** has Ask to join, Location, Rewind, who is blocked, and Go offline.

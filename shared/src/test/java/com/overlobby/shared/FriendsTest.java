@@ -82,7 +82,7 @@ class FriendsTest {
                     assertTrue(l.join().bottom() < l.row() && l.row() <= l.bottom());
                     assertTrue(l.bottom() + 20 <= height);
                     for (int waiting = 0; waiting <= 5; waiting++) {
-                        Box people = l.join().people();
+                        Box people = l.join().people(l.join().narrow() ? 2 : 1);
                         int shown = FriendsLayout.waitingShown(people, waiting);
                         assertTrue(waiting == 0 || shown > 0);
                         Box rest = people.below(shown * FriendsLayout.waitingHeight(people));
@@ -110,16 +110,18 @@ class FriendsTest {
 
     @Test
     void headsUpToSixThenPagesOfEight() {
-        Box wide = FriendsLayout.of(480, 270, false).join().people();
+        Box wide = FriendsLayout.of(480, 270, true).join().people(1);
         assertTrue(Crowd.of(wide, 6).heads());
         assertEquals(3, Crowd.of(wide, 6).columns());
-        Crowd many = Crowd.of(wide, 20);
+        // Without a guest's row there is room for more.
+        Box more = FriendsLayout.of(480, 270, false).join().people(1);
+        Crowd many = Crowd.of(more, 20);
         assertFalse(many.heads());
         assertEquals(8, many.perPage());
         assertEquals(3, many.pages());
-        assertEquals(1, Crowd.of(wide, 7).pages());
+        assertEquals(1, Crowd.of(more, 7).pages());
 
-        Box small = FriendsLayout.of(320, 240, true).join().people();
+        Box small = FriendsLayout.of(320, 240, true).join().people(2);
         assertTrue(Crowd.of(small, 2).heads());
         assertEquals(1, Crowd.of(small, 7).columns());
         assertTrue(Crowd.of(small, 7).perPage() >= 2);

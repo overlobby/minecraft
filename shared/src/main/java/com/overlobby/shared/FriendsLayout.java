@@ -11,9 +11,12 @@ public record FriendsLayout(Box join, Box share, int row, int bottom) {
     public static final int HEAD = 32;
     public static final int SMALL_HEAD = 20;
     /** From a box's top to its people: the picture, the title and the line under it. */
-    public static final int HEADER = 38;
+    public static final int HEADER = 36;
     /** From a box's bottom up to its people: the button. */
-    public static final int FOOTER = 32;
+    public static final int FOOTER = 30;
+
+    /** One line of the address, over the button. */
+    public static final int ADDRESS_LINE = 10;
 
     private static final int MAX_WIDTH = 196;
     private static final int MAX_HEIGHT = 190;
@@ -23,7 +26,7 @@ public record FriendsLayout(Box join, Box share, int row, int bottom) {
     private static final int BUTTON = 20;
     private static final int MARGIN = 6;
     /** A head, its name and what it does now. */
-    private static final int HEAD_CELL = 54;
+    private static final int HEAD_CELL = 52;
     private static final int LINE_CELL = 23;
     private static final int PAGER = 15;
     private static final int MOST_HEADS = 6;
@@ -40,7 +43,17 @@ public record FriendsLayout(Box join, Box share, int row, int bottom) {
 
         /** Where a box's people go. */
         public Box people() {
-            return new Box(x + MARGIN, y + HEADER, width - 2 * MARGIN, height - HEADER - FOOTER);
+            return people(0);
+        }
+
+        /** The same, over so many lines of address. */
+        public Box people(int lines) {
+            return new Box(x + MARGIN, y + HEADER, width - 2 * MARGIN, height - HEADER - FOOTER - lines * ADDRESS_LINE);
+        }
+
+        /** The y of the button at its bottom. */
+        public int button() {
+            return bottom() - BUTTON - 5;
         }
 
         /** Without this much of its top. */
