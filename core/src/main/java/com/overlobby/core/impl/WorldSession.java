@@ -148,6 +148,13 @@ final class WorldSession {
         return in.isEmpty() ? "" : in.get(0).member();
     }
 
+    /** Whether a player with the mod is in the world whose Minecraft account is no member's, as far as we know. */
+    boolean stranger() {
+        if (last == null) return false;
+        return players.stream().anyMatch(p -> p.withMod()
+                && last.members().stream().noneMatch(m -> m.minecraft().contains(p.player().toString())));
+    }
+
     /** Whether this other member is in the world: never the holder itself. */
     boolean inWorld(String member) {
         return othersIn(last).stream().anyMatch(m -> m.member().equals(member));

@@ -578,6 +578,7 @@ final class SharedWorlds implements Worlds {
                     if (n.last == null || st.lock().rev() >= n.last.lock().rev() || st.lock().term() != n.last.lock().term()) n.last = st;
                     n.clock.every(st.forcedSaveS());
                     if (st.sizeLimit() != n.blockedLimit && n.blockedCode.equals("too_large")) n.blockedUntil = 0;
+                    n.machine.found(n.next());
                     run(n, n.machine.state(st, now()));
                     requests.handle(n, st.requests());
                 });
@@ -1253,7 +1254,8 @@ final class SharedWorlds implements Worlds {
         onControl(() -> {
             WorldSession n = s;
             if (n == null || n.machine == null) return;
-            run(n, n.machine.quit(n.next(), now()));
+            String next = n.next();
+            run(n, next.isEmpty() && n.stranger() ? n.machine.quitWithStranger(now()) : n.machine.quit(next, now()));
         });
     }
 

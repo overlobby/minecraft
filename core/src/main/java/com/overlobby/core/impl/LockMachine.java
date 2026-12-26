@@ -1259,6 +1259,24 @@ final class LockMachine {
         return done();
     }
 
+    /**
+     * Somebody with the mod is in the world whom the last read did not name: they may have accepted their
+     * invite since. The members are read again while the last save goes up.
+     */
+    List<Step> quitWithStranger(long now) {
+        List<Step> steps = new ArrayList<>(quit("", now));
+        if (phase == Phase.LEAVING && !reading) {
+            read(now);
+            steps.addAll(done());
+        }
+        return steps;
+    }
+
+    /** Who a read during the last save found to hand the world to; "" nobody. */
+    void found(String next) {
+        if (phase == Phase.LEAVING && handTo.isEmpty()) handTo = next;
+    }
+
     /** Whether "Quit anyway" is offered: 20 s after "Save and quit", at once while handing over (PROTOCOL 10.4). */
     boolean mayQuitAnyway(long now) {
         return phase == Phase.LEAVING && now - leftAt >= ASK_QUIT_ANYWAY || phase == Phase.HANDING_OVER;

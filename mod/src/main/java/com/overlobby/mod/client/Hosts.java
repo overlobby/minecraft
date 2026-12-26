@@ -253,6 +253,8 @@ final class Hosts {
         Local.sharing().signIn(link -> BrowserLink.open(link, page -> Ui.game().execute(() -> Ui.browse(page)),
                 // No browser came: the link to copy, as the Friends screen offers it.
                 () -> Ui.game().execute(() -> {
+                    // Signed in some other way meanwhile: no page over what the person does now.
+                    if (!signedOut()) return;
                     signInPage = new AskPage(Words.get("friends.no_browser"), Words.get("friends.no_browser.line"),
                             Words.get("friends.copy_link"), () -> {
                                 Ui.copy(link.toString());

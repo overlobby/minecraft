@@ -802,6 +802,20 @@ class SharedWorldsTest extends WholeCore {
     }
 
     @Test
+    void aFriendWhoAcceptedAMomentAgoIsHandedTheWorld() throws Exception {
+        FakeGate.World w = setUp();
+        Started a = start(w, true);
+        a.worlds().host(ID, a.world(), a.mods());
+        until(20, "hosting", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING);
+        UUID ben = UUID.randomUUID();
+        a.worlds().players(List.of(new Worlds.InWorld(ben, true)));
+        // After the last read of the members, and the next is up to a minute away.
+        w.add("m2", new byte[32], "Ben", "trusted", 1, ben.toString());
+        a.worlds().quit();
+        until(20, "handing over", () -> a.worlds().status().phase() == Worlds.Phase.HANDING_OVER);
+    }
+
+    @Test
     void aHandOverThatDidNotHappenTurnsSavingOnAgain() throws Exception {
         FakeGate.World w = setUp();
         Started a = start(w, true);
