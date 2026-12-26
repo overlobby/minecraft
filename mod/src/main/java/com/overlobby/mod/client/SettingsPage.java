@@ -15,7 +15,7 @@ import net.minecraft.client.gui.screens.Screen;
 /** Friends, Settings: what is set once or needed seldom. */
 final class SettingsPage extends Page {
     private static final URI TERMS = URI.create("https://overlobby.com/terms");
-    private static final URI DOWNLOAD = URI.create("https://overlobby.com/minecraft");
+    private static final URI DOWNLOAD = URI.create("https://overlobby.com/minecraft/?utm_source=minecraft-mod");
 
     private record Entry(String text, boolean active, Runnable action) {}
 

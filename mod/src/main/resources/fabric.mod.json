@@ -6,7 +6,7 @@
   "description": "Friends join your world or server with one address. They install nothing.",
   "authors": ["Overlobby"],
   "contact": {
-    "homepage": "https://overlobby.com",
+    "homepage": "https://overlobby.com/?utm_source=minecraft-mod",
     "sources": "https://github.com/overlobby/minecraft"
   },
   "license": "MIT",

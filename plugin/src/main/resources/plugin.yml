@@ -3,7 +3,7 @@ version: "${version}"
 main: com.overlobby.plugin.OverlobbyPlugin
 api-version: "1.18"
 description: Friends join your server over the internet, without opening ports.
-website: https://overlobby.com
+website: "https://overlobby.com/?utm_source=minecraft-plugin"
 softdepend: [voicechat, Geyser-Spigot, floodgate]
 commands:
   overlobby:

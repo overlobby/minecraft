@@ -6,7 +6,7 @@ license = "MIT"
 modId = "overlobby"
 version = "${version}"
 displayName = "Overlobby"
-displayURL = "https://overlobby.com"
+displayURL = "https://overlobby.com/?utm_source=minecraft-mod"
 logoFile = "overlobby.png"
 description = "Friends join your world or server with one address. They install nothing."
 

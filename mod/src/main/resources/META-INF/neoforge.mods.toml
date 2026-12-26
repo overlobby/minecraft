@@ -6,7 +6,7 @@ license = "MIT"
 modId = "overlobby"
 version = "${version}"
 displayName = "Overlobby"
-displayURL = "https://overlobby.com"
+displayURL = "https://overlobby.com/?utm_source=minecraft-mod"
 # Newer versions of NeoForge show the first in the list, older ones know only the second.
 iconFile = "overlobby.png"
 logoFile = "overlobby.png"
