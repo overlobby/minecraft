@@ -44,6 +44,9 @@ public final class Joined {
     private static boolean quitting;
     private static List<InWorld> told = List.of();
     private static int ticks;
+    /** When the list of worlds was last asked for because of a message, at this server; 0: not yet. */
+    private static long askedAt;
+    private static final long ASK_AGAIN_NANOS = 60_000_000_000L;
 
     private Joined() {}
 
@@ -72,6 +75,7 @@ public final class Joined {
         dropped = false;
         quitting = false;
         told = List.of();
+        askedAt = 0;
         Hosts.serverChanged();
         ClientPacketListener connection = Ui.game().getConnection();
         if (connection != null) Channel.tellServer(connection.getConnection());
@@ -128,6 +132,7 @@ public final class Joined {
         Local.files().execute(() -> Local.worldsIfMade().received(message));
         WorldChannel.Message m = WorldChannel.read(message);
         if (m == null) return;
+        askWhetherOurs();
         if (m.type() == WorldChannel.MOVING) {
             // The core shows this only for its own worlds: anyone else's game waits here as well.
             ServerData back = server;
@@ -147,6 +152,19 @@ public final class Joined {
             quitting = true;
             Ui.leaveWorld(new MissingModsPage(m.mods(), check, w.id()));
         }
+    }
+
+    /**
+     * A shared world's host wrote (MODS as this game joins, HEAD after each save), and the world is not in this
+     * person's list: they may have taken its invite on the website since the list was read, and then it can be
+     * handed to them. {@link #listChanged} goes on from there.
+     */
+    private static void askWhetherOurs() {
+        if (!Local.signedIn() || Local.worldsIfMade().memberAt(server.ip) != null) return;
+        long now = System.nanoTime();
+        if (askedAt != 0 && now - askedAt < ASK_AGAIN_NANOS) return;
+        askedAt = now;
+        Local.worlds().refresh(SharedScreens.me());
     }
 
     /** The game's transfer: the world moved to this address. From the network's thread, then the game's. */
