@@ -6,6 +6,7 @@ import com.overlobby.core.Worlds.Phase;
 import com.overlobby.core.Worlds.Status;
 import com.overlobby.mod.Game;
 import com.overlobby.mod.Local;
+import com.overlobby.mod.WorldSide;
 import com.overlobby.shared.Words;
 import java.util.Arrays;
 
@@ -18,10 +19,13 @@ final class LeavingPage extends Page {
     private int ticks;
     /** Who was first in line when the page came, as names are read only while the world is hosted. */
     private final String next;
+    /** What is said when friends are still in and none of them can take the world over; else empty. */
+    private final String alone;
 
     LeavingPage() {
         super(null, null, "");
         next = nextHost();
+        alone = alone();
     }
 
     /** The first other member in the world, in the owner's order: the one the core hands it to. */
@@ -31,6 +35,14 @@ final class LeavingPage extends Page {
         if (p == null || s.inWorld().isEmpty()) return "";
         for (Member m : p.members()) if (m.member().equals(s.inWorld().get(0))) return Hosts.nameOf(m);
         return "";
+    }
+
+    /** Only said: the save goes on meanwhile. How to have it otherwise next time is said once for a world. */
+    private static String alone() {
+        WorldSide world = WorldSide.current();
+        if (world == null || world.guests().isEmpty() || !SharedScreens.status().inWorld().isEmpty()) return "";
+        String line = Words.get("leave.nobody");
+        return ShareToast.mayAskAtLeaving(world) ? line + " " + Words.get("leave.share_next") : line;
     }
 
     @Override
@@ -91,6 +103,7 @@ final class LeavingPage extends Page {
             draw(draw -> draw.bar(width / 2 - BUTTON / 2, at, BUTTON, done, handing ? 1 : total));
             y += 9;
         }
+        if (!alone.isEmpty() && !handing) y = lines(y + 4, alone, Ui.GREY, Ui.TEXT);
         if (!anyway) return;
         if (!handing) y = lines(y + 4, Words.get("leave.anyway.line"), Ui.GREY, Ui.TEXT);
         centred(y + 8, Words.get("leave.anyway"), () -> Local.worlds().quitAnyway());

@@ -32,6 +32,7 @@ public final class Screens {
             WorldSide.watch(changed -> Ui.game().execute(() -> say(changed)));
         }
         AskToast.look(world);
+        ShareToast.look(world);
         Away.tick(world);
         if (world != null && world.wanted()) LanButtons.forget(world);
     }
@@ -102,6 +103,6 @@ public final class Screens {
 
     /** True when the key was for us. */
     public static boolean key(int key) {
-        return AskToast.pressed(key);
+        return AskToast.pressed(key) || ShareToast.pressed(key);
     }
 }

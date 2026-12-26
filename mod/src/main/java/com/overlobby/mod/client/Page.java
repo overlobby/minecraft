@@ -35,6 +35,8 @@ abstract class Page extends Screen {
     final WorldSide world;
     private final Screen back;
     private final List<Consumer<Draw>> drawn = new ArrayList<>();
+    /** Under the buttons. */
+    private final List<Consumer<Draw>> behind = new ArrayList<>();
     private Object built;
     /** Which page of a long list shows, for pages that have one. */
     int page;
@@ -54,6 +56,7 @@ abstract class Page extends Screen {
     @Override
     protected void init() {
         drawn.clear();
+        behind.clear();
         built = contents();
         build(width / 2 - WIDTH / 2);
         int y = titleY();
@@ -119,17 +122,21 @@ abstract class Page extends Screen {
     final void pager(int x, int y, int width, int last) {
         button(x, y, width, Words.get("page.of", page + 1, last + 1), () -> {
             page = page == last ? 0 : page + 1;
-            turned();
             rebuild();
         });
     }
 
-    /** Called as another page of the list comes. */
-    void turned() {}
-
     final void draw(Consumer<Draw> what) {
         drawn.add(what);
     }
+
+    /** Drawn before the buttons, so also the place to say which of them show. */
+    final void behind(Consumer<Draw> what) {
+        behind.add(what);
+    }
+
+    /** What went wrong with something pressed on this page, for those that have a place for it. */
+    void say(String problem) {}
 
     /** Text over as many lines as it takes, as wide as {@code width}, centred on the page; returns the y below it. */
     final int lines(int y, String text, int color, int width) {
@@ -169,27 +176,42 @@ abstract class Page extends Screen {
     //? if >=26.4 {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics) {
-        super.extractRenderState(graphics);
         Draw draw = new Draw(graphics, font);
+        behind.forEach(one -> one.accept(draw));
+        super.extractRenderState(graphics);
     //?} elif >=26.1 {
     /*@Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float part) {
-        super.extractRenderState(graphics, mouseX, mouseY, part);
         Draw draw = new Draw(graphics, font);
+        behind.forEach(one -> one.accept(draw));
+        super.extractRenderState(graphics, mouseX, mouseY, part);
     *///?} elif >=1.20 {
     /*@Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float part) {
+        Draw draw = new Draw(graphics, font);
+        // From 1.20.2 to 1.21.5 the game draws the background in there: see renderBackground.
         //? if <1.20.2
         /^renderBackground(graphics);^/
+        //? if <1.20.2 || >=1.21.6
+        /^behind.forEach(one -> one.accept(draw));^/
         super.render(graphics, mouseX, mouseY, part);
-        Draw draw = new Draw(graphics, font);
     *///?} else {
     /*@Override
     public void render(PoseStack graphics, int mouseX, int mouseY, float part) {
-        renderBackground(graphics);
-        super.render(graphics, mouseX, mouseY, part);
         Draw draw = new Draw(graphics, font);
+        renderBackground(graphics);
+        behind.forEach(one -> one.accept(draw));
+        super.render(graphics, mouseX, mouseY, part);
     *///?}
         drawn.forEach(one -> one.accept(draw));
     }
+
+    //? if >=1.20.2 && <1.21.6 {
+    /*@Override
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float part) {
+        super.renderBackground(graphics, mouseX, mouseY, part);
+        Draw draw = new Draw(graphics, font);
+        behind.forEach(one -> one.accept(draw));
+    }
+    *///?}
 }

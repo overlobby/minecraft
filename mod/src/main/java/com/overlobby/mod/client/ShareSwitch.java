@@ -13,6 +13,7 @@ import com.overlobby.mod.Mod;
 import com.overlobby.mod.SharedWorld;
 import com.overlobby.mod.WorldSaving;
 import com.overlobby.mod.WorldSide;
+import com.overlobby.shared.Person;
 import com.overlobby.shared.WorldFolders;
 import com.overlobby.shared.Words;
 import java.io.IOException;
@@ -23,8 +24,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
 
 /**
- * "Shared world" of the Friends screen: turning sharing on and off for the world open here, and a trusted
- * host leaving the world it hosts. Keeps how that goes until the core takes over. On the game's thread.
+ * "Share" of the Friends screen: turning sharing on as somebody is first given the world, and off again, and
+ * a friend who hosts it leaving it. Keeps how that goes until the core takes over. On the game's thread.
  */
 final class ShareSwitch {
     /** Saves the mod asks for between the game's own, so that a host who vanishes loses little. */
@@ -48,7 +49,127 @@ final class ShareSwitch {
     /** The world this game turned off last; empty for none. Read on the game's thread and the core's. */
     private static volatile String turnedOff = "";
 
+    /** What was pressed, to go on with once the world is shared. {@code friend} null: the link. */
+    private record Wish(WorldSide world, Person friend) {}
+
+    /** How long a wish waits for the sign-in, which takes the person to their browser. */
+    private static final int SIGN_IN_TICKS = 20 * 60 * 15;
+    /** After signing in: the account's worlds are read, among them this one if it was shared before. */
+    private static final int LIST_TICKS = 60;
+    /** Once shared: which players have the mod is counted every second. */
+    private static final int COUNT_TICKS = 40;
+
+    private static Wish wish;
+    private static boolean signingIn;
+    private static int wishTicks;
+
     private ShareSwitch() {}
+
+    /**
+     * Whether sharing can be pressed for the world open here now: by whoever plays it on this computer while
+     * it is online, and once it is shared by its owner.
+     */
+    static boolean mayShare(WorldSide here) {
+        if (here.isAway() || gettingReady() || wish != null && !signingIn || !whyNot(here).isEmpty()) return false;
+        return on(here) ? Hosts.owns() : here.sharing().gameOnline();
+    }
+
+    /** Why the world open here can't be shared at all, in words; empty when it can. */
+    static String whyNot(WorldSide here) {
+        if (on(here)) return "";
+        String why = here.whyNot();
+        if (!why.isEmpty()) return why;
+        if (!WorldSaving.canStandStill()) return Words.get("share.old");
+        Worlds worlds = Local.worldsIfMade();
+        // Not made yet: nothing went online, so nothing is known.
+        if (worlds == Worlds.NONE) return "";
+        Worlds.Availability a = worlds.availability();
+        return switch (a.why()) {
+            case NONE, STARTING, NOT_SIGNED_IN -> "";
+            default -> SharedScreens.why(a);
+        };
+    }
+
+    /**
+     * "Share" at a friend, or "Copy share link" ({@code friend} null). While the world is not shared, asks
+     * first, signs in if needed, turns sharing on, and then goes on with what was pressed.
+     */
+    static void press(WorldSide here, Person friend, Screen back) {
+        if (on(here)) {
+            if (Hosts.owns()) give(friend, back);
+            return;
+        }
+        SharedScreens.watch();
+        turnFailed = "";
+        Worlds.Availability a = Local.worlds().availability();
+        boolean signIn = a.why() == Unavailable.NOT_SIGNED_IN;
+        if (!a.available() && !signIn) {
+            Ui.show(new NoticePage(SharedScreens.why(a), back));
+            return;
+        }
+        String text = friend == null ? Words.get("turn_on.line") : Words.get("turn_on.line.friend", friend.name());
+        if (signIn) text += " " + Words.get("unavailable.not_signed_in");
+        Ui.show(new AskPage(Words.get("turn_on.title"), text, Words.get(signIn ? "sign_in" : "share.title"), () -> {
+            wish = new Wish(here, friend);
+            signingIn = signIn;
+            wishTicks = 0;
+            // Away first: the page with the link to copy goes back to what was under the question.
+            Ui.show(back);
+            if (signIn) Hosts.signIn();
+            else share(here);
+        }, back));
+    }
+
+    /** Follows a wish: signed in, shared, given. On every tick. */
+    private static void follow(WorldSide here) {
+        Wish w = wish;
+        if (w == null) return;
+        if (w.world() != here || !turnFailed.isEmpty()) {
+            wish = null;
+            return;
+        }
+        if (signingIn) {
+            if (!Local.worldsIfMade().availability().available()) {
+                if (++wishTicks > SIGN_IN_TICKS) wish = null;
+                return;
+            }
+            signingIn = false;
+            wishTicks = -LIST_TICKS;
+        }
+        if (wishTicks < 0) {
+            if (++wishTicks == 0) {
+                if (here.isAway() || !here.sharing().gameOnline()) wish = null;
+                else share(here);
+            }
+            return;
+        }
+        if (turning.isEmpty() && SharedScreens.hosted() == null) {
+            // It ended before the world was shared.
+            wish = null;
+            return;
+        }
+        if (gettingReady() || !Hosts.owns()) return;
+        if (++wishTicks < COUNT_TICKS) return;
+        boolean asksHere = w.friend() != null && Hosts.mayLetHost(w.friend().id());
+        // The link to send waits for the Friends screen: it never comes over the game.
+        if (!asksHere && !(Ui.shown() instanceof FriendsPage)) return;
+        wish = null;
+        give(w.friend(), Ui.shown());
+    }
+
+    /** The world is shared: their mod asks them, or without it there is the link to send. */
+    private static void give(Person friend, Screen back) {
+        World w = SharedScreens.hosted();
+        if (w == null) return;
+        if (friend != null && Hosts.mayLetHost(friend.id())) {
+            Hosts.letHost(friend.id(), true, problem -> {
+                if (Ui.shown() instanceof Page page) page.say(problem);
+            });
+            if (Ui.shown() != back) Ui.show(back);
+        } else {
+            Ui.show(new InvitePage(w.id(), friend == null ? "" : friend.name(), back));
+        }
+    }
 
     /** On every tick of the game. */
     static void tick() {
@@ -57,6 +178,7 @@ final class ShareSwitch {
             lastWorld = here;
             turnFailed = "";
         }
+        follow(here);
         if (!turning.isEmpty() && hostAskedAt > 0 && !heardSinceHost && System.currentTimeMillis() - hostAskedAt > SILENT_MS) {
             // The core took the world but never began: signed out meanwhile, say. Saving goes on as before.
             MinecraftServer server = Ui.game().getSingleplayerServer();
@@ -104,13 +226,13 @@ final class ShareSwitch {
         return !turnFailed.isEmpty();
     }
 
-    /** Whether "Shared world" reads ON for the world open here. */
+    /** Whether the world open here is shared, or about to be. */
     static boolean on(WorldSide here) {
         World w = SharedScreens.hosted();
         return !turning.isEmpty() || w != null && w.shared() && here != null && SharedWorld.hosts(here.server());
     }
 
-    /** Whether the world is still on its way to being shared: its page has nothing to show yet. */
+    /** Whether the world is still on its way to being shared: nobody can be given it yet. */
     static boolean gettingReady() {
         return !turning.isEmpty() && SharedScreens.hosted() == null;
     }
@@ -130,30 +252,9 @@ final class ShareSwitch {
         return "";
     }
 
-    /** "Shared world: OFF" pressed: asks, then shares the world open here. */
-    static void turnOn(WorldSide here, Screen back) {
-        Worlds worlds = Local.worlds();
-        SharedScreens.watch();
-        turnFailed = "";
-        Worlds.Availability a = worlds.availability();
-        if (!a.available()) {
-            // Someone not signed in reads what it is first, as they would before turning it on.
-            unavailable(a, back, a.why() == Unavailable.NOT_SIGNED_IN ? Words.get("turn_on.line") + " " : "");
-            return;
-        }
-        Ui.show(new AskPage(Words.get("shared.title"), Words.get("turn_on.line"), Words.get("turn_on.go"), () -> {
-            share(here);
-            Ui.show(back);
-        }, back));
-    }
-
-    /** Why shared worlds can't be had here; signing in, when that is what they need. */
+    /** Why a shared world of the list can't be opened here; signing in, when that is what it needs. */
     static void unavailable(Worlds.Availability a, Screen back) {
-        unavailable(a, back, "");
-    }
-
-    private static void unavailable(Worlds.Availability a, Screen back, String before) {
-        String why = before + SharedScreens.why(a);
+        String why = SharedScreens.why(a);
         if (a.why() == Unavailable.NOT_SIGNED_IN) {
             Ui.show(new AskPage(Words.get("shared.title"), why, Words.get("sign_in"), () -> {
                 // Away first: the page with the link to copy goes back to what was under the question.
@@ -232,7 +333,7 @@ final class ShareSwitch {
         });
     }
 
-    /** "Turn off", asked first by the Shared world page. The world stays open here, as any world. */
+    /** "Stop sharing", asked first by the page. The world stays open here, as any world. */
     static void turnOff(String id, Consumer<Boolean> done) {
         turnedOff = id;
         Local.worlds().off(id, a -> Ui.game().execute(() -> {

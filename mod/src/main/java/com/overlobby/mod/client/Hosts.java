@@ -8,9 +8,13 @@ import com.overlobby.core.Worlds.Unavailable;
 import com.overlobby.core.Worlds.World;
 import com.overlobby.mod.Local;
 import com.overlobby.mod.WorldPlayers;
+import com.overlobby.mod.WorldSide;
 import com.overlobby.shared.BrowserLink;
+import com.overlobby.shared.Friends;
+import com.overlobby.shared.Person;
 import com.overlobby.shared.WorldChannel;
 import com.overlobby.shared.Words;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -74,8 +78,41 @@ final class Hosts {
     static Member memberOf(UUID player) {
         People p = people;
         if (p == null) return null;
-        for (Member m : p.members()) if (m.minecraft().contains(player)) return m;
+        for (Member m : p.members()) if (player != null && m.minecraft().contains(player)) return m;
         return null;
+    }
+
+    /** The person at this computer owns the world it hosts, so only they share it. */
+    static boolean owns() {
+        World w = SharedScreens.hosted();
+        return w != null && w.role() == Role.OWNER && w.shared();
+    }
+
+    /** The member with this id, or null. */
+    static Member member(String id) {
+        People p = people;
+        if (p == null) return null;
+        for (Member m : p.members()) if (m.member().equals(id)) return m;
+        return null;
+    }
+
+    /** Who can only join the world open here, and who can open it; {@code p} null: not shared, or not read yet. */
+    static Friends friends(WorldSide world, People p) {
+        Person host = new Person(SharedScreens.me(), Ui.game().getUser().getName());
+        List<Person> playing = world.guests().stream().map(WorldSide.Guest::person).toList();
+        return p == null ? Friends.of(host, playing, List.of(), "", List.of())
+                : Friends.of(host, playing, p.members(), p.me(), SharedScreens.status().inWorld());
+    }
+
+    /** The owner takes it back from somebody: they can't open the world any more. */
+    static void remove(Member m, Consumer<String> problem) {
+        World w = SharedScreens.hosted();
+        if (w == null) return;
+        asked.keySet().removeAll(m.minecraft());
+        Local.worlds().remove(w.id(), m.member(), a -> Ui.game().execute(() -> {
+            peopleChanged();
+            problem.accept(a.ok() ? "" : Words.get("failed"));
+        }));
     }
 
     /** A member's name: the player's own while they are in the world, else their account's. */
@@ -88,8 +125,7 @@ final class Hosts {
 
     /** Whether the owner may let this player host from the Friends screen: their mod can be told. */
     static boolean mayLetHost(UUID player) {
-        World w = SharedScreens.hosted();
-        return w != null && w.role() == Role.OWNER && w.shared() && WorldPlayers.hasMod(player);
+        return owns() && WorldPlayers.hasMod(player);
     }
 
     /** Whether a player can host the hosted world: OFF, asked and not accepted yet, or ON. */
@@ -97,7 +133,7 @@ final class Hosts {
 
     static CanHost canHost(UUID player) {
         if (memberOf(player) != null) return CanHost.ON;
-        return asked.containsKey(player) ? CanHost.ASKED : CanHost.OFF;
+        return player != null && asked.containsKey(player) ? CanHost.ASKED : CanHost.OFF;
     }
 
     /**
@@ -112,10 +148,7 @@ final class Hosts {
             String invite = asked.remove(player);
             Member m = memberOf(player);
             if (m != null) {
-                worlds.remove(w.id(), m.member(), a -> Ui.game().execute(() -> {
-                    peopleChanged();
-                    problem.accept(a.ok() ? "" : Words.get("failed"));
-                }));
+                remove(m, problem);
             } else if (invite != null && !invite.equals(INVITING)) {
                 worlds.cancelInvite(w.id(), invite, a -> Ui.game().execute(() -> problem.accept(a.ok() ? "" : Words.get("failed"))));
             }

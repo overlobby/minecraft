@@ -1,0 +1,24 @@
+package com.overlobby.mod.client;
+
+import com.overlobby.mod.Game;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.components.PlainTextButton;
+
+/** A place that is pressed as a button and shows nothing of its own: the page draws what is there. */
+final class Spot extends PlainTextButton {
+    /** @param name what it is, for the game's narrator */
+    Spot(int x, int y, int width, int height, String name, Font font, Runnable action) {
+        // It draws the text it is made with, not the message.
+        super(x, y, width, height, Game.text(""), pressed -> action.run(), font);
+        setMessage(Game.text(name));
+    }
+
+    void size(int width, int height) {
+        this.width = width;
+        this.height = height;
+    }
+
+    boolean pointed() {
+        return Ui.pointed(this);
+    }
+}

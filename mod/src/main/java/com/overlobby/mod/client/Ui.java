@@ -3,8 +3,10 @@ package com.overlobby.mod.client;
 import com.overlobby.mod.Game;
 import com.overlobby.shared.Words;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -14,6 +16,7 @@ import net.minecraft.client.gui.components.toasts.Toast;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.inventory.PageButton;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
@@ -62,6 +65,41 @@ final class Ui {
     /** Text that is pressed as a button: a name in a list. */
     static Button plain(int x, int y, int width, String text, Font font, Runnable action) {
         return new PlainTextButton(x, y, width, font.lineHeight, Game.text(text), pressed -> action.run(), font);
+    }
+
+    /** The arrow of the game's books. */
+    static Button turn(int x, int y, boolean next, Runnable action) {
+        return new PageButton(x, y, next, pressed -> action.run(), true);
+    }
+
+    /** Whether the mouse is on it, or the keyboard. */
+    static boolean pointed(AbstractWidget widget) {
+        //? if >=26.4 {
+        return widget.isHighlighted();
+        //?} else {
+        /*return widget.isHoveredOrFocused();
+        *///?}
+    }
+
+    static boolean isVisible(AbstractWidget widget) {
+        //? if >=26.4 {
+        return widget.isVisible();
+        //?} else {
+        /*return widget.visible;
+        *///?}
+    }
+
+    static void visible(AbstractWidget widget, boolean on) {
+        //? if >=26.4 {
+        widget.setVisible(on);
+        //?} else {
+        /*widget.visible = on;
+        *///?}
+    }
+
+    /** For a friend whose Minecraft account we don't know: always the same head. */
+    static UUID unknown(String name) {
+        return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
     }
 
     static int y(AbstractWidget widget) {

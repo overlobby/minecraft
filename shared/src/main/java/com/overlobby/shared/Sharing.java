@@ -246,6 +246,15 @@ public final class Sharing {
         settings.ask(on);
     }
 
+    /** Whether this was suggested on this computer before: each suggestion comes once. */
+    public boolean suggested(String what) {
+        return settings.suggested(what);
+    }
+
+    public void suggest(String what) {
+        settings.suggest(what);
+    }
+
     private Overlobby core() {
         if (core == null) {
             core = factory.apply(setup);

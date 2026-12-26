@@ -1,18 +1,33 @@
 package com.overlobby.mod.client;
 
 import com.overlobby.mod.Game;
-import java.util.Locale;
+import java.util.UUID;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.resources.DefaultPlayerSkin;
+//? if >=26.4 {
+import net.minecraft.client.gui.GuiPipeline;
+//?} elif >=1.21.11 {
+/*import net.minecraft.client.renderer.RenderPipelines;
+*///?}
+//? if >=1.21.11 {
+import net.minecraft.resources.Identifier;
+//?} else {
+/*import net.minecraft.resources.ResourceLocation;
+*///?}
 //? if >=26.1 {
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 //?} elif >=1.20 {
 /*import net.minecraft.client.gui.GuiGraphics;
 *///?} else {
-/*import com.mojang.blaze3d.vertex.PoseStack;
+/*import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.gui.GuiComponent;
+import net.minecraft.client.renderer.GameRenderer;
 *///?}
 
-/** Text and boxes, in every version. */
+/** Text, boxes and the game's pictures, in every version. */
 //? if >=26.1 {
 record Draw(GuiGraphicsExtractor to, Font font) {
 //?} elif >=1.20 {
@@ -34,19 +49,73 @@ record Draw(GuiGraphicsExtractor to, Font font) {
         text(text, x - font.width(text) / 2, y, color);
     }
 
-    /** A player's square: their first letter on a colour of their own, as near to a head as we get. */
-    void face(String name, int x, int y) {
-        int hue = name.toLowerCase(Locale.ROOT).hashCode();
-        int[] colors = {0xFF7A2E55, 0xFF3F7A2E, 0xFF7A4E22, 0xFF2E557A, 0xFF5A2E7A, 0xFF2E7A6E};
-        box(x, y, 9, 9, colors[Math.floorMod(hue, colors.length)]);
-        String letter = name.isEmpty() ? "?" : name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT);
-        text(letter, x + 5 - font.width(letter) / 2, y + 1, 0xFFE8E8E8);
+    /** The game's own pictures, as its resource packs have them. */
+    static final String DOOR = "textures/item/oak_door.png";
+    //? if >=1.21 {
+    static final String KEY = "textures/item/trial_key.png";
+    //?} else {
+    /*// The game has no key yet: this looks most like one.
+    static final String KEY = "textures/block/tripwire_hook.png";
+    *///?}
+
+    /** One of the game's pictures of 16 by 16. */
+    void picture(String path, int x, int y, int size) {
+        //? if >=1.21.11 {
+        part(Identifier.withDefaultNamespace(path), x, y, size, 0, 0, 16, 16);
+        //?} elif >=1.21 {
+        /*part(ResourceLocation.withDefaultNamespace(path), x, y, size, 0, 0, 16, 16);
+        *///?} else {
+        /*part(new ResourceLocation(path), x, y, size, 0, 0, 16, 16);
+        *///?}
     }
 
-    /** A word on a dark box, such as "owner" beside a name. */
-    void tag(String text, int x, int y) {
-        box(x, y - 2, font.width(text) + 6, 12, 0xB0404050);
-        text(text, x + 3, y, Ui.GREY);
+    /**
+     * A player's head: their own once this game has it, as in the list of players, else the one the game
+     * gives an account without a skin. Nothing is fetched for it.
+     */
+    void head(UUID id, int x, int y, int size) {
+        ClientPacketListener connection = Ui.game().getConnection();
+        PlayerInfo player = connection == null ? null : connection.getPlayerInfo(id);
+        //? if >=1.21.11 {
+        var skin = (player == null ? DefaultPlayerSkin.get(id) : player.getSkin()).body().texturePath();
+        //?} elif >=1.20.2 {
+        /*var skin = (player == null ? DefaultPlayerSkin.get(id) : player.getSkin()).texture();
+        *///?} else {
+        /*var skin = player == null ? DefaultPlayerSkin.getDefaultSkin(id) : player.getSkinLocation();
+        *///?}
+        part(skin, x, y, size, 8, 8, 8, 64);
+        // The hat over it.
+        part(skin, x, y, size, 40, 8, 8, 64);
+    }
+
+    /** A square of a picture that is {@code whole} wide and high. */
+    //? if >=26.4 {
+    private void part(Identifier picture, int x, int y, int size, int u, int v, int of, int whole) {
+        to.blit(GuiPipeline.TEXTURED, picture, x, y, u, v, size, size, of, of, whole, whole);
+    }
+    //?} elif >=1.21.11 {
+    /*private void part(Identifier picture, int x, int y, int size, int u, int v, int of, int whole) {
+        to.blit(RenderPipelines.GUI_TEXTURED, picture, x, y, u, v, size, size, of, of, whole, whole);
+    }
+    *///?} elif >=1.20 {
+    /*private void part(ResourceLocation picture, int x, int y, int size, int u, int v, int of, int whole) {
+        to.blit(picture, x, y, size, size, u, v, of, of, whole, whole);
+    }
+    *///?} else {
+    /*private void part(ResourceLocation picture, int x, int y, int size, int u, int v, int of, int whole) {
+        RenderSystem.setShader(GameRenderer::getPositionTexShader);
+        RenderSystem.setShaderColor(1, 1, 1, 1);
+        RenderSystem.setShaderTexture(0, picture);
+        GuiComponent.blit(to, x, y, size, size, u, v, of, of, whole, whole);
+    }
+    *///?}
+
+    /** Only the edge of a box. */
+    void frame(int x, int y, int width, int height, int color) {
+        box(x, y, width, 1, color);
+        box(x, y + height - 1, width, 1, color);
+        box(x, y + 1, 1, height - 2, color);
+        box(x + width - 1, y + 1, 1, height - 2, color);
     }
 
     /** The game's own loading bar: a white frame, filled as far as {@code done} of {@code total}. */

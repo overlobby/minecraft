@@ -12,7 +12,7 @@ final class AskToast extends OurToast {
     static final int LET_IN = InputConstants.KEY_Y;
     static final int BLOCK = InputConstants.KEY_N;
     /** A key that was meant for the game right before shouldn't count. */
-    private static final long SETTLE_MS = 600;
+    static final long SETTLE_MS = 600;
 
     private static AskToast shown;
 
@@ -60,7 +60,7 @@ final class AskToast extends OurToast {
         *///?}
     }
 
-    private static String keys(String words, int key) {
+    static String keys(String words, int key) {
         return Words.get(words, key(key).toUpperCase(Locale.ROOT));
     }
 

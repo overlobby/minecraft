@@ -259,11 +259,10 @@ final class FakeWorlds implements Worlds {
 
     @Override
     public void people(String world, Consumer<Answer<People>> then) {
-        List<Member> members = List.of(
-                new Member(ANNA, "Anna", Role.OWNER, 0),
-                new Member(BEN, "Ben", Role.TRUSTED, 1, List.copyOf(accepted)),
-                new Member(KAI, "Kai", Role.TRUSTED, 2));
-        later(then, new People(members, List.of(new Invite("i-1", now() + 6 * 86_400)), ANNA, Access.NONE));
+        List<Member> members = new ArrayList<>(List.of(new Member(ANNA, "Anna", Role.OWNER, 0), new Member(KAI, "Kai", Role.TRUSTED, 2)));
+        // Only once he took the invite.
+        if (!accepted.isEmpty()) members.add(new Member(BEN, "Ben", Role.TRUSTED, 1, List.copyOf(accepted)));
+        later(then, new People(members, List.of(new Invite("i-1")), ANNA, Access.NONE));
     }
 
     @Override

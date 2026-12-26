@@ -25,7 +25,7 @@ import net.minecraft.client.resources.language.I18n;
 
 /**
  * Shared worlds on the player's side: follows the core's status, and says what happened, by page or in
- * the chat. The Friends screen's switch is {@link ShareSwitch}'s, who can host {@link Hosts}', and the
+ * the chat. Sharing the world open here is {@link ShareSwitch}'s, who can host {@link Hosts}', and the
  * game's list of worlds {@link WorldList}'s. On the game's thread.
  */
 public final class SharedScreens {
@@ -169,7 +169,7 @@ public final class SharedScreens {
     /** How saving goes, in one line: the words, and whether something is wrong. */
     record Line(String text, boolean wrong) {}
 
-    /** The line under "Shared world" and under the shared world's title. */
+    /** For the line above the boxes of the Friends screen. */
     static Line saveLine() {
         String failure = ShareSwitch.failure();
         if (!failure.isEmpty()) return new Line(failure, true);
