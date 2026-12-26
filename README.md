@@ -14,7 +14,7 @@ Friends join your world or server over the internet. They need no mod, and you o
 |---|---|
 | ![The address in the chat](.github/images/address.jpg) | ![The Friends screen](.github/images/friends.jpg) |
 
-The address works for 7 days. Sign in with Discord or email and it is yours to keep.
+The address works for 7 days, and 30 more each time a friend joins. Sign in with Discord or email and it is yours for good.
 
 This is the mod and the server plugin. They connect to the [Overlobby](https://overlobby.com)
 service, which is not in this repository; [PROTOCOL.md](PROTOCOL.md) describes everything that

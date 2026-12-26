@@ -258,7 +258,7 @@ Besides these, only when a person presses the button to match a world's mods (13
   for 60 seconds.
 - The token is sent as `Authorization: Bearer`, lives 15 minutes and is kept in
   memory only.
-- `status`: `none`, `guest`, `ended` (guest address past its 7 days) or `account`.
+- `status`: `none`, `guest`, `ended` (guest address past `guest_until`: 7 days after it was made, or 30 after a friend last played) or `account`.
   `extras`: `[{profile, port}]`; profiles are `simple-voice-chat`, `minecraft-bedrock`
   (joined at the game's own address, whatever its port) and `votifier`. `page`: `{profile, url}` of
   the live map, or null until the owner turns it on on the website. `paused`: the game is off on the website, or the
