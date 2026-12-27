@@ -514,9 +514,9 @@ final class WorldList {
         return List.copyOf(out);
     }
 
-    void invite(String world, Consumer<Answer<InviteLink>> then) {
+    void invite(String world, UUID player, Consumer<Answer<InviteLink>> then) {
         call(() -> {
-            Map<?, ?> a = c.api.world("POST", path(world, "/invites"), Map.of());
+            Map<?, ?> a = c.api.world("POST", path(world, "/invites"), player == null ? Map.of() : Map.of("minecraft", player.toString()));
             URI url = URI.create(Fields.text(a, "url", 2048));
             String host = url.getHost() == null ? "" : url.getHost();
             boolean ours = "https".equals(url.getScheme()) && url.getRawUserInfo() == null && (host.equals("overlobby.com") || host.endsWith(".overlobby.com"));

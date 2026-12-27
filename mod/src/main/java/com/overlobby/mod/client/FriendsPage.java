@@ -9,6 +9,7 @@ import com.overlobby.core.Worlds.Role;
 import com.overlobby.core.Worlds.World;
 import com.overlobby.mod.Local;
 import com.overlobby.mod.WorldSaving;
+import com.overlobby.mod.Mod;
 import com.overlobby.mod.WorldSide;
 import com.overlobby.mod.WorldSide.Guest;
 import com.overlobby.shared.Door.Waiting;
@@ -81,7 +82,7 @@ final class FriendsPage extends Page {
     @Override
     Object contents() {
         return Arrays.asList(friends(), waiting(), loading(), mayShare(), ShareSwitch.whyNot(world), onlyOwner(),
-                world.sharing().isShared(), address(), guestRow(), guestLine(), copiedTicks > 0, asked());
+                world.sharing().isShared(), open(), address(), guestRow(), guestLine(), copiedTicks > 0, asked());
     }
 
     private List<Person> waiting() {
@@ -229,8 +230,16 @@ final class FriendsPage extends Page {
         for (int i = 0; i < shown; i++) waits(waiting.get(i), people.x(), people.y() + i * height, people);
         crowd(people.below(shown * height), playing, true);
         if (playing.isEmpty() && waiting.isEmpty() && open()) {
-            int y = people.y() + people.height() / 2 - 4;
-            draw(draw -> draw.centered(Words.get("friends.nobody"), box.x() + box.width() / 2, y, Ui.GREY));
+            String send = Words.get("friends.send");
+            List<String> text = Ui.wrap(font, send + " " + Words.get("friends.send.how", Mod.gameVersion()), people.width());
+            // On a small screen only what to do.
+            if (text.size() * LINE > people.height()) text = Ui.wrap(font, send, people.width());
+            int y = people.y() + (people.height() - text.size() * LINE) / 2 + 1;
+            for (String line : text) {
+                int at = y;
+                draw(draw -> draw.centered(line, box.x() + box.width() / 2, at, Ui.GREY));
+                y += LINE;
+            }
         }
         // To read out to somebody.
         draw(draw -> {
@@ -420,7 +429,10 @@ final class FriendsPage extends Page {
         int gap = text.isEmpty() ? 0 : 8;
         int x = (width - font.width(text) - gap - buttonWidth) / 2;
         draw(draw -> draw.text(text, x, y + 6, Ui.WHITE));
-        button(x + font.width(text) + gap, y, buttonWidth, button, Hosts::signIn);
+        button(x + font.width(text) + gap, y, buttonWidth, button, () -> {
+            problem = "";
+            Hosts.signIn();
+        });
     }
 
     private void goOnline() {

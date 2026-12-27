@@ -266,7 +266,7 @@ final class FakeWorlds implements Worlds {
     }
 
     @Override
-    public void invite(String world, Consumer<Answer<InviteLink>> then) {
+    public void invite(String world, UUID player, Consumer<Answer<InviteLink>> then) {
         later(then, new InviteLink("i-2", URI.create("https://overlobby.com/worlds/join#" + CODE), 7 * 86_400));
     }
 

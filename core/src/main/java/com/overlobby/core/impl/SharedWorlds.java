@@ -210,7 +210,7 @@ final class SharedWorlds implements Worlds {
     @Override public void share(Path folder, String name, ModList mods, Consumer<Answer<World>> then) { worlds.share(folder, name, mods, then); }
     @Override public void accept(String codeOrLink, Consumer<Answer<World>> then) { worlds.accept(codeOrLink, then); }
     @Override public void people(String world, Consumer<Answer<People>> then) { worlds.people(world, then); }
-    @Override public void invite(String world, Consumer<Answer<InviteLink>> then) { worlds.invite(world, then); }
+    @Override public void invite(String world, UUID player, Consumer<Answer<InviteLink>> then) { worlds.invite(world, player, then); }
     @Override public void cancelInvite(String world, String invite, Consumer<Answer<Boolean>> then) { worlds.cancelInvite(world, invite, then); }
     @Override public void remove(String world, String member, Consumer<Answer<World>> then) { worlds.remove(world, member, then); }
     @Override public void passOwnership(String world, String member, Consumer<Answer<World>> then) { worlds.passOwnership(world, member, then); }

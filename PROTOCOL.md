@@ -291,7 +291,7 @@ is taken as still so.
 | `POST /worlds` | | `{name, mods, size}` | `{world}`: sharing is on; the mod then uploads the world (10.3). `size`: bytes the world's files take now. The world's game is this computer's game, with its address: `/me` has no address from then on |
 | `POST /worlds/accept` | | `{code}` | `{world}`: the account becomes a trusted host. `code`: the 43 base64url characters after `#` in an invite link `<website>/worlds/join#<code>`; the mod takes the link or the code |
 | `GET /worlds/{id}/people` | member | | `{members: [{member, name, role, order}], invites: [{id, expires_at}]}`: `invites` is empty but for the owner. Who may join is not here: it is the gate's `GET /access` (13.9), which works while the API is down |
-| `POST /worlds/{id}/invites` | owner | `{}` | `{id, url, expires_in}`: a link that works once, for 7 days |
+| `POST /worlds/{id}/invites` | owner | `{minecraft?}` | `{id, url, expires_in}`: a link that works once, for 7 days. Asked again, the same one until it is used or cancelled. `minecraft`: the player it is for, in the game or as a link, who has one of their own; without it, the world's one open link |
 | `POST /worlds/{id}/invites/{invite}/cancel` | owner | `{}` | `{}` |
 | `POST /worlds/{id}/remove` | owner; a trusted host for itself | `{member}` | `{world}`; `{world: null}` for a trusted host that left |
 | `POST /worlds/{id}/owner` | owner | `{member}` | `{world}`: passes the world to that trusted host; the old owner becomes one |

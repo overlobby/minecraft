@@ -172,7 +172,11 @@ public interface Worlds {
     /** The members from the gate (so also while the API is down), and the invites from the API. */
     void people(String world, Consumer<Answer<People>> then);
 
-    void invite(String world, Consumer<Answer<InviteLink>> then);
+    /**
+     * The world's one open link, or with {@code player}, a Minecraft account, that player's own: neither uses up
+     * nor cancels another's.
+     */
+    void invite(String world, UUID player, Consumer<Answer<InviteLink>> then);
 
     void cancelInvite(String world, String invite, Consumer<Answer<Boolean>> then);
 
@@ -524,7 +528,7 @@ public interface Worlds {
         @Override public void share(Path folder, String name, ModList mods, Consumer<Answer<World>> then) { no(then); }
         @Override public void accept(String code, Consumer<Answer<World>> then) { no(then); }
         @Override public void people(String world, Consumer<Answer<People>> then) { no(then); }
-        @Override public void invite(String world, Consumer<Answer<InviteLink>> then) { no(then); }
+        @Override public void invite(String world, UUID player, Consumer<Answer<InviteLink>> then) { no(then); }
         @Override public void cancelInvite(String world, String invite, Consumer<Answer<Boolean>> then) { no(then); }
         @Override public void remove(String world, String member, Consumer<Answer<World>> then) { no(then); }
         @Override public void passOwnership(String world, String member, Consumer<Answer<World>> then) { no(then); }

@@ -140,7 +140,7 @@ final class Hosts {
     }
 
     /**
-     * The owner lets a player in the world host it: the world's invite, sent to their mod, which asks
+     * The owner lets a player in the world host it: an invite of their own, sent to their mod, which asks
      * them. Off again before they accepted, the invite is cancelled; after, they are removed.
      */
     static void letHost(UUID player, boolean on, Consumer<String> problem) {
@@ -162,13 +162,13 @@ final class Hosts {
         if (asked.containsKey(player)) return;
         asked.put(player, INVITING);
         String owner = Words.clean(Ui.game().getUser().getName(), 64);
-        worlds.invite(w.id(), a -> Ui.game().execute(() -> {
+        worlds.invite(w.id(), player, a -> Ui.game().execute(() -> {
             boolean wanted = INVITING.equals(asked.get(player));
-            // Taken back before it was sent to them. Not cancelled: the world's open link may be with somebody else.
+            // Taken back before it was sent to them.
             if (!wanted) return;
             if (!a.ok() || a.value() == null) {
                 asked.remove(player);
-                problem.accept(Words.get("failed"));
+                problem.accept(notMade(a));
                 return;
             }
             String link = a.value().url().toString();
@@ -177,6 +177,11 @@ final class Hosts {
             WorldPlayers.send(player, WorldChannel.invite(owner, w.name(), code));
             problem.accept("");
         }));
+    }
+
+    /** Why no invite was made. */
+    static String notMade(Worlds.Answer<?> a) {
+        return Words.get(a.code().equals("limit_reached") ? "invite.failed.full" : "failed");
     }
 
     /** INVITE from the server this game plays on: the owner would let this person host the world. Asked first. */
@@ -258,14 +263,23 @@ final class Hosts {
                 // No browser came: the link to copy, as the Friends screen offers it.
                 () -> Ui.game().execute(() -> {
                     // Signed in some other way meanwhile: no page over what the person does now.
-                    if (!signedOut()) return;
+                    if (Local.signedIn() && !signedOut()) return;
                     signInPage = new AskPage(Words.get("friends.no_browser"), Words.get("friends.no_browser.line"),
                             Words.get("friends.copy_link"), () -> {
                                 Ui.copy(link.toString());
                                 Ui.show(back);
                             }, back);
                     Ui.show(signInPage);
-                })));
+                })), () -> Ui.game().execute(Hosts::signInFailed));
+    }
+
+    /** No link came to sign in with: said where they pressed, and they may press again at once. */
+    private static void signInFailed() {
+        signInAt = 0;
+        if (Local.signedIn() && !signedOut()) return;
+        String failed = Words.get("failed");
+        if (Ui.shown() instanceof FriendsPage page) page.say(failed);
+        else Ui.toast(new NoteToast(Words.get("sign_in"), failed));
     }
 
     /** This computer has just signed in. */
@@ -281,7 +295,7 @@ final class Hosts {
         signInPage = null;
     }
 
-    /** Whether this computer is not signed in. */
+    /** Whether this computer is known to be signed out, in a game that could share worlds: others are asked with {@link Local#signedIn}. */
     static boolean signedOut() {
         Worlds made = Local.worldsIfMade();
         return made != Worlds.NONE ? made.availability().why() == Unavailable.NOT_SIGNED_IN

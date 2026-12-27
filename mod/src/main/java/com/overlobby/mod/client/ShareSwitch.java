@@ -167,7 +167,7 @@ final class ShareSwitch {
             });
             if (Ui.shown() != back) Ui.show(back);
         } else {
-            Ui.show(new InvitePage(w.id(), friend == null ? "" : friend.name(), back));
+            Ui.show(new InvitePage(w.id(), friend, back));
         }
     }
 

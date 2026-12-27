@@ -175,11 +175,16 @@ public final class Sharing {
         state = CLOSED;
     }
 
-    public synchronized void signIn(Consumer<URI> opener) {
+    public void signIn(Consumer<URI> opener) {
+        signIn(opener, () -> {});
+    }
+
+    /** @param failed no link came; on the core's thread */
+    public synchronized void signIn(Consumer<URI> opener, Runnable failed) {
         core().signIn(link -> {
             // Only ever a web page, whatever was sent to us.
             if ("https".equals(link.getScheme())) opener.accept(link);
-        });
+        }, failed);
     }
 
     public synchronized void chooseLocation(String site) {

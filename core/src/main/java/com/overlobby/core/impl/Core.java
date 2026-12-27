@@ -392,7 +392,7 @@ public final class Core implements Overlobby {
     }
 
     @Override
-    public void signIn(Consumer<URI> opener) {
+    public void signIn(Consumer<URI> opener, Runnable failed) {
         loop.execute(() -> onceStarted(() -> away(() -> {
             Api.SignIn s = api.link();
             if (closed) return 0L;
@@ -418,6 +418,7 @@ public final class Core implements Overlobby {
             apiFails = true;
             log.warn("Can't sign in now: " + reason(e));
             publish();
+            failed.run();
         })));
     }
 

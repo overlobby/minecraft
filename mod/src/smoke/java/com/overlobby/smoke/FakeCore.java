@@ -99,7 +99,7 @@ final class FakeCore implements Overlobby {
     }
 
     @Override
-    public void signIn(Consumer<URI> opener) {
+    public void signIn(Consumer<URI> opener, Runnable failed) {
         note("signIn");
         later(() -> opener.accept(URI.create("https://overlobby.com/link/example")));
     }

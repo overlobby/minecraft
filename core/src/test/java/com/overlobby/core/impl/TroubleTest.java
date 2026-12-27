@@ -197,6 +197,9 @@ class TroubleTest extends WholeCore {
         net.api.fail = "500 internal";
         Overlobby o = open();
         await(o, 10, "down", s -> s.phase() == Phase.PROBLEM && s.problem() == Problem.SERVICE_DOWN);
+        CompletableFuture<Boolean> failed = new CompletableFuture<>();
+        o.signIn(l -> failed.complete(false), () -> failed.complete(true));
+        assertTrue(failed.get(10, TimeUnit.SECONDS), "whoever pressed is told");
         o.close();
         // A token that ran out is replaced without a word.
         net.api.fail = null;

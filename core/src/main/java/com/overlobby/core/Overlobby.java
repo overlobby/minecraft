@@ -38,7 +38,12 @@ public interface Overlobby extends AutoCloseable {
     void closeGame();
 
     /** Asks for a sign-in link and passes it to the browser opener. A server prints it instead. */
-    void signIn(Consumer<URI> opener);
+    default void signIn(Consumer<URI> opener) {
+        signIn(opener, () -> {});
+    }
+
+    /** @param failed no link came, as the API could not be reached or refused */
+    void signIn(Consumer<URI> opener, Runnable failed);
 
     /**
      * Where a player of ours comes from, by what the game sees as their address, from before they
