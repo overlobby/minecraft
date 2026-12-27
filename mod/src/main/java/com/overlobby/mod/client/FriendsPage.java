@@ -19,6 +19,7 @@ import com.overlobby.shared.FriendsLayout;
 import com.overlobby.shared.FriendsLayout.Box;
 import com.overlobby.shared.FriendsLayout.Crowd;
 import com.overlobby.shared.Person;
+import com.overlobby.shared.Tries;
 import com.overlobby.shared.Words;
 import java.util.Arrays;
 import java.util.List;
@@ -82,7 +83,7 @@ final class FriendsPage extends Page {
     @Override
     Object contents() {
         return Arrays.asList(friends(), waiting(), loading(), mayShare(), ShareSwitch.whyNot(world), onlyOwner(),
-                world.sharing().isShared(), open(), address(), guestRow(), guestLine(), copiedTicks > 0, asked());
+                world.sharing().isShared(), open(), address(), guestRow(), guestLine(), copiedTicks > 0, asked(), world.tries().last());
     }
 
     private List<Person> waiting() {
@@ -230,14 +231,17 @@ final class FriendsPage extends Page {
         for (int i = 0; i < shown; i++) waits(waiting.get(i), people.x(), people.y() + i * height, people);
         crowd(people.below(shown * height), playing, true);
         if (playing.isEmpty() && waiting.isEmpty() && open()) {
-            String send = Words.get("friends.send");
-            List<String> text = Ui.wrap(font, send + " " + Words.get("friends.send.how", Mod.gameVersion()), people.width());
+            Tries.Try failed = world.tries().last();
+            String send = failed == null ? Words.get("friends.send") : failed.line(Mod.gameVersion());
+            String all = failed == null ? send + " " + Words.get("friends.send.how", Mod.gameVersion()) : failed.title() + ". " + send;
+            int color = failed == null ? Ui.GREY : Ui.AMBER;
+            List<String> text = Ui.wrap(font, all, people.width());
             // On a small screen only what to do.
             if (text.size() * LINE > people.height()) text = Ui.wrap(font, send, people.width());
             int y = people.y() + (people.height() - text.size() * LINE) / 2 + 1;
             for (String line : text) {
                 int at = y;
-                draw(draw -> draw.centered(line, box.x() + box.width() / 2, at, Ui.GREY));
+                draw(draw -> draw.centered(line, box.x() + box.width() / 2, at, color));
                 y += LINE;
             }
         }

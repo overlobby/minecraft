@@ -5,6 +5,8 @@ import com.overlobby.mod.Confirms;
 import com.overlobby.mod.Game;
 import com.overlobby.mod.Gate;
 import com.overlobby.shared.Door.Answer;
+//? if >=1.20.2
+import com.overlobby.shared.Tries.Why;
 //? if >=26.4
 import com.overlobby.mod.WorldSide;
 import net.minecraft.network.Connection;
@@ -14,6 +16,7 @@ import net.minecraft.server.network.ServerLoginPacketListenerImpl;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 //? if >=26.4
@@ -30,12 +33,16 @@ abstract class LoginMixin implements Confirms {
 
     //? if >=1.20.2 {
     @Shadow @Final Connection connection;
+    @Shadow String requestedUsername;
     //?} else {
     /*@Shadow @Final public Connection connection;
     @Shadow GameProfile gameProfile;
     *///?}
 
     @Shadow private int tick;
+
+    /** Our side has decided about them, and told them. */
+    @Unique private boolean overlobby$asked;
 
     @Shadow public abstract void disconnect(Component why);
 
@@ -60,6 +67,7 @@ abstract class LoginMixin implements Confirms {
     private void overlobby$start(CallbackInfo info) {
         Answer answer = Gate.mayStart(server, connection, gameProfile);
         if (answer == Answer.ENTER) return;
+        overlobby$asked = true;
         info.cancel();
         disconnect(Game.text(answer.text()));
     }
@@ -73,11 +81,23 @@ abstract class LoginMixin implements Confirms {
     private void overlobby$door(CallbackInfo info) {
         GameProfile profile = gameProfile;
     *///?}
+        overlobby$asked = true;
         Answer answer = Gate.mayEnter(server, connection, profile);
         if (answer == Answer.ENTER) return;
         info.cancel();
         // The game's own limit for logging in counts ticks from the start. Ours ends earlier.
         if (answer == Answer.WAIT) tick = 0;
         else disconnect(Game.text(answer.text()));
+    }
+
+    /** A friend's own Minecraft leaves here without a word when it can't confirm its account. */
+    @Inject(method = "onDisconnect", at = @At("HEAD"), require = 0)
+    private void overlobby$left(CallbackInfo info) {
+        if (overlobby$asked) return;
+        //? if >=1.20.2 {
+        if (requestedUsername != null) Gate.failed(server, connection, requestedUsername, Why.ACCOUNT);
+        //?} else {
+        /*Gate.leftLogin(server, connection, gameProfile);
+        *///?}
     }
 }

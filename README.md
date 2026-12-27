@@ -28,8 +28,7 @@ goes over the network.
 | 1.21.1, 1.21.11 | yes | yes | |
 | 1.18.2, 1.19.2, 1.20.1 | yes | | yes |
 
-NeoForge for 26.4 is a beta, and so is our support for it: a friend may get disconnected while
-joining, and can join again.
+NeoForge for 26.4 is a beta, and so is our support for it.
 
 Paper and Spigot: one file for 1.18.2 and newer.
 
@@ -73,6 +72,9 @@ The Friends screen has two sides:
 
 Point at somebody on the Join side for **Share**. Click a head or a name for the rest: Share, Kick,
 Block and commands. **Settings** has Ask to join, Location, Rewind, who is blocked, and Go offline.
+
+When a friend can't get in, a note says why: another version of Minecraft, an account it couldn't
+confirm, or missing mods.
 
 ## Sharing a world
 

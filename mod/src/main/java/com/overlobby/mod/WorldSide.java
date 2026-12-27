@@ -4,6 +4,7 @@ import com.overlobby.core.Overlobby.State;
 import com.overlobby.shared.Door.Answer;
 import com.overlobby.shared.Person;
 import com.overlobby.shared.Sharing;
+import com.overlobby.shared.Tries;
 import com.overlobby.shared.VoicePort;
 import com.overlobby.shared.Words;
 import java.util.ArrayList;
@@ -36,6 +37,7 @@ public final class WorldSide {
 
     private final MinecraftServer server;
     private final Sharing sharing;
+    private final Tries tries = new Tries(System::currentTimeMillis);
     private final Set<UUID> mayUseCommands = ConcurrentHashMap.newKeySet();
     private volatile List<Guest> guests = List.of();
     private volatile boolean hostHasCommands;
@@ -168,6 +170,11 @@ public final class WorldSide {
         return sharing;
     }
 
+    /** Who did not get in. */
+    public Tries tries() {
+        return tries;
+    }
+
     public State state() {
         return sharing.state();
     }
@@ -261,6 +268,7 @@ public final class WorldSide {
         strictUntil = System.nanoTime() + LET_GO_NANOS;
         strict = true;
         sharing.close();
+        tries.clear();
         server.execute(this::sendPermissions);
         watcher.accept(this);
     }
@@ -395,6 +403,8 @@ public final class WorldSide {
         if (world.isHost(player.getUUID())) {
             world.hostPlayed = true;
             if (connection.isMemoryConnection()) world.away = false;
+        } else if (!connection.isMemoryConnection()) {
+            world.tries.clear();
         }
         world.look();
     }

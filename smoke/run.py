@@ -308,7 +308,7 @@ class Test:
         host.ask("back")
         time.sleep(1.5)
         host.key("y")
-        friend = self.enters(host, friend, port, "they are in after the Y key")
+        self.enters(host, "they are in after the Y key")
         ok("let in by key")
         time.sleep(20)
         host.ask("pause")
@@ -351,7 +351,7 @@ class Test:
 
         # Let in before: no question now. Then blocked, and blocked means out.
         friend = Player(self, "mossy_kay", "vanilla", 94, self.join(port))
-        friend = self.enters(host, friend, port, "in without asking")
+        self.enters(host, "in without asking")
         host.click("mossy_kay")
         host.on_screen("Commands: ON")
         host.click("Block")
@@ -385,8 +385,8 @@ class Test:
         host.click("Blocked (1)")
         host.click("Unblock")
         host.click("Done")
-        friend = self.enters(host, Player(self, "mossy_kay", "vanilla", 98, self.join(port, lan)), port,
-                             "in over the local network", lan)
+        friend = Player(self, "mossy_kay", "vanilla", 98, self.join(port, lan))
+        self.enters(host, "in over the local network")
         host.click("Go offline")
         # The second time: going offline while someone waited was the first.
         wait("closed", lambda: host.ask("calls").count("closeGame") == 2, 10)
@@ -429,7 +429,7 @@ class Test:
         # The name alone is not enough. Started together, as each takes long to start.
         thief = Player(self, "JuniperFox", "vanilla", 94, self.join(port), computer="thief", account="thief")
         friend = Player(self, "mossy_kay", "vanilla", 93, self.join(port))
-        friend = self.enters(home, friend, port, "a friend plays")
+        self.enters(home, "a friend plays")
         refused = lambda: re.search(r"Disconnecting .*JuniperFox.*confirm", home.log.read_text(errors="replace"))
         wait("the impostor is refused", refused, 240)
         thief.shot("own-thief")
@@ -486,7 +486,7 @@ class Test:
         """The other computer vanishes; the world stays open, and is saved when the game at home is closed."""
         home, me, port = self.own_home()
         friend = Player(self, "mossy_kay", "vanilla", 93, self.join(port))
-        friend = self.enters(home, friend, port, "a friend plays")
+        self.enters(home, "a friend plays")
         laptop = Player(self, "BramblePie", "vanilla", 95, self.join(port), computer="laptop")
         self.away(home, me, "diamond=5")
         home.ask("console give BramblePie minecraft:apple 1")
@@ -753,8 +753,8 @@ class Test:
         # A player without the mod who came over the local network is moved on with the game's transfer
         # (1.20.5 and newer), or told to join again.
         lan = socket.gethostbyname(socket.gethostname())
-        friend = self.enters(host, Player(self, "mossy_kay", "vanilla", 98, self.join(port, lan)), port,
-                             "a player joins over the local network", lan)
+        friend = Player(self, "mossy_kay", "vanilla", 98, self.join(port, lan))
+        self.enters(host, "a player joins over the local network")
         # Moved on as at a hand-over: Ben came over this computer, so his mod gets MOVING, waits, and joins
         # again at the address he came by.
         print("  move away: " + host.ask("worlds moveaway"), flush=True)
@@ -790,7 +790,8 @@ class Test:
         host.shot("22-turned-off")
         ok("turned off, the world stays open")
         # Online as any world at the same address: someone without the mod joins.
-        friend = self.enters(host, Player(self, "mossy_kay", "vanilla", 97, self.join(port)), port, "a player joins after Stop sharing")
+        friend = Player(self, "mossy_kay", "vanilla", 97, self.join(port))
+        self.enters(host, "a player joins after Stop sharing")
         friend.end()
         wait("mossy_kay left", lambda: "mossy_kay" not in host.ask("players"), 30)
         ok("joinable after Stop sharing")
@@ -967,8 +968,8 @@ class Test:
         # The host opened it to the local network, where it stays open.
         port, lan = self.port(host), socket.gethostbyname(socket.gethostname())
         host.click("Go offline")
-        friend = self.enters(host, Player(self, "mossy_kay", "vanilla", 97, self.join(port, lan)), port,
-                             "offline, a world the host opened still takes the local network", lan)
+        friend = Player(self, "mossy_kay", "vanilla", 97, self.join(port, lan))
+        self.enters(host, "offline, a world the host opened still takes the local network")
         friend.end()
         host.ask("back")
         host.ask("pause")
@@ -1052,23 +1053,9 @@ class Test:
         newer = tuple(int(n) for n in self.mc.split(".")[:2]) >= (1, 20)
         return ["--quickPlayMultiplayer", f"{at}:{port}"] if newer else ["--server", at, "--port", str(port)]
 
-    def enters(self, host, friend, port, what, at="127.0.0.1"):
-        """
-        NeoForge 26.4 beta drops some players without mods at this point, also in a world that only
-        the local network sees: two of its threads add or remove the same filter. They join again, as people do.
-        """
-        faults = ("Duplicate handler name: neoforge:vanilla_filter", "NoSuchElementException: neoforge:vanilla_filter",
-                  "NoSuchElementException: net.neoforged.neoforge.network.filters.VanillaConnectionNetworkFilter")
-        dropped = lambda: sum(host.log.read_text(errors="replace").count(fault) for fault in faults)
-        for display in range(101, 106):
-            before = dropped()
-            wait(what, lambda: "mossy_kay" in host.ask("players") or dropped() > before, 240)
-            if dropped() == before:
-                return friend
-            print("  note  dropped by a fault of NeoForge, joins again", flush=True)
-            friend.end()
-            friend = Player(self, "mossy_kay", "vanilla", display, self.join(port, at))
-        raise Failed(what + ": dropped every time")
+    def enters(self, host, what):
+        """At the first try: NeoForge 26.4 beta drops many players without mods here, which our mod prevents."""
+        wait(what, lambda: "mossy_kay" in host.ask("players"), 240)
 
     def waiting(self, host, peek=False):
         """Asked through the page, as the host would look."""

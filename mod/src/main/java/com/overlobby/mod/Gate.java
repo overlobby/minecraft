@@ -3,6 +3,7 @@ package com.overlobby.mod;
 import com.mojang.authlib.GameProfile;
 import com.overlobby.shared.Door.Answer;
 import com.overlobby.shared.Sharing;
+import com.overlobby.shared.Tries.Why;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -31,6 +32,7 @@ public final class Gate {
      */
     public static Answer mayEnter(MinecraftServer server, Connection connection, GameProfile profile) {
         Answer answer = answer(server, connection, profile);
+        if (answer == Answer.NOT_CONFIRMED) failed(server, connection, Game.name(profile), Why.ACCOUNT);
         return answer == Answer.ENTER || answer == Answer.WAIT ? answer : away(server, connection, answer);
     }
 
@@ -51,6 +53,24 @@ public final class Gate {
         Sharing sharing = sharing(WorldSide.of(server), server);
         if (sharing != null && isLocal(connection)) sharing.turnedAway(answer);
         return answer;
+    }
+
+    /**
+     * Someone's login ended before the door was asked about them.
+     *
+     * @param profile what is known of them; null when they said nothing yet
+     */
+    public static void leftLogin(MinecraftServer server, Connection connection, GameProfile profile) {
+        if (profile == null) return;
+        // Forge compares mods between the account and the door.
+        String name = Game.name(profile);
+        failed(server, connection, name, confirmed(Game.id(profile), name) ? Why.MODS : Why.ACCOUNT);
+    }
+
+    /** For the host's screens: somebody who came over the internet did not get in. Any thread. */
+    public static void failed(MinecraftServer server, Connection connection, String name, Why why) {
+        WorldSide world = WorldSide.of(server);
+        if (world != null && world.sharing().isShared() && isLocal(connection)) world.tries().failed(name, why);
     }
 
     private static Sharing sharing(WorldSide world, MinecraftServer server) {

@@ -3,7 +3,9 @@ package com.overlobby.mod.client;
 import com.overlobby.core.Overlobby.Phase;
 import com.overlobby.core.Overlobby.State;
 import com.overlobby.mod.Game;
+import com.overlobby.mod.Mod;
 import com.overlobby.mod.WorldSide;
+import com.overlobby.shared.Tries;
 import com.overlobby.shared.Words;
 import java.util.List;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -34,6 +36,8 @@ public final class Screens {
         AskToast.look(world);
         ShareToast.look(world);
         Away.tick(world);
+        Tries.Try failed = world == null ? null : world.tries().news();
+        if (failed != null) Ui.toast(new NoteToast(failed.title(), failed.line(Mod.gameVersion())));
         if (world != null && world.wanted()) LanButtons.forget(world);
     }
 
