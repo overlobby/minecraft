@@ -41,6 +41,8 @@ public final class WorldSide {
     private volatile boolean hostHasCommands;
     private volatile boolean wanted;
     private volatile String refusal = "";
+    /** We opened the world to the network, for friends; not the host, with the game's own screen or command. */
+    private volatile boolean openedByUs;
     /** Until then those who came over the internet may still be here, in System.nanoTime(). */
     private volatile long strictUntil;
     private volatile boolean strict;
@@ -103,15 +105,24 @@ public final class WorldSide {
         world.sharing.close();
     }
 
-    /** The world is open to the local network now. */
+    /** The world is open to the local network now. By the host, unless {@link #openedByUs} says so after it. */
     public static void published(MinecraftServer server) {
         WorldSide world = of(server);
-        if (world != null && world.wanted) world.share();
+        if (world == null) return;
+        world.openedByUs = false;
+        if (world.wanted) world.share();
     }
 
-    public static void unpublished(MinecraftServer server) {
+    /** The game is about to close the world to the local network. It may fail, or still let somebody in. */
+    public static void unpublishing(MinecraftServer server) {
         WorldSide world = of(server);
         if (world != null) world.unshare();
+    }
+
+    /** The world is closed to the local network now. */
+    public static void unpublished(MinecraftServer server) {
+        WorldSide world = of(server);
+        if (world != null) world.openedByUs = false;
     }
 
     /** Called by the server every tick. */
@@ -119,6 +130,8 @@ public final class WorldSide {
         SharedWorld.tick(server);
         WorldSide world = of(server);
         if (world == null || world.ticks++ % 10 != 0) return;
+        // Also who was still on their way in as the host went offline.
+        if (world.isClosed()) world.sendGuestsOut();
         world.look();
         if (world.strict && !world.isStrict()) {
             world.strict = false;
@@ -186,14 +199,38 @@ public final class WorldSide {
         return server.isPublished();
     }
 
+    /** Whether we opened the world to the network: then it is open for friends, and no longer than that. */
+    public boolean openedByUs() {
+        return openedByUs;
+    }
+
+    public void openedByUs(boolean us) {
+        openedByUs = us;
+    }
+
+    /** Whether nobody may join now, though the game may still listen: it can't stop before 26.2. */
+    boolean isClosed() {
+        return openedByUs && !sharing.isShared();
+    }
+
     public void share() {
-        if (sharing.isShared()) return;
+        share(server.getPort());
+    }
+
+    /**
+     * Online on this port of the game. It may open just after: then nobody comes in before our door is there.
+     *
+     * @return false if this world is refused, as {@link #refusal} says
+     */
+    public boolean share(int port) {
+        if (sharing.isShared()) return true;
         refusal = whyNot();
         if (refusal.isEmpty()) {
-            sharing.open(server.getPort());
+            sharing.open(port);
             server.execute(this::sendPermissions);
         }
         watcher.accept(this);
+        return refusal.isEmpty();
     }
 
     /**
@@ -247,6 +284,17 @@ public final class WorldSide {
     private void sendPermissions() {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             server.getPlayerList().sendPlayerPermissionLevel(player);
+        }
+    }
+
+    /**
+     * Everyone but the host, wherever they play from. On the server's thread. The game does this itself as it
+     * closes a world to the local network, which it can't before 26.2, and which we don't ask for while the
+     * host plays from another computer.
+     */
+    private void sendGuestsOut() {
+        for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
+            if (!Game.isOwner(server, player)) Game.kick(player, Words.get("join.closed"));
         }
     }
 

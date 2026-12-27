@@ -71,6 +71,8 @@ public final class Gate {
             if (id != null && sharing.people().isBlocked(id)) return Answer.BLOCKED;
             // The game lets in whoever has the host's name, as it takes the host to be in the world.
             if (world != null && world.isAway() && (world.isHost(id) || Game.isOwner(server, id, name))) return Answer.CLOSED;
+            // We opened the world for friends, and the host went offline: the local network stays out too.
+            if (world != null && world.isClosed()) return Answer.CLOSED;
             // Waited or was logging in over the internet when the host went offline.
             return world != null && world.isStrict() && isLocal(connection) ? Answer.CLOSED : Answer.ENTER;
         }

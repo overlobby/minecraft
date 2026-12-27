@@ -6,7 +6,7 @@ Friends join your world or server over the internet. They need no mod, and you o
 
 ![A friend in your world](.github/images/together.jpg)
 
-- **In a world**: open it to LAN with **Friends online** on, and send your friends the address.
+- **In a world**: press Esc, **Friends**, then **Go online**. The address is copied: send it to your friends.
 - **On a server**: put the file in `plugins` or `mods`, start the server, and read the address in the
   console. `/overlobby` has the rest.
 
@@ -51,6 +51,10 @@ A server sees each player's real address, Bedrock players included, so bans by a
 - Only players whose account Minecraft confirmed. A server needs `online-mode=true`.
 - In a world, **Ask to join** lets you decide for each new player. It is off until you turn it on.
   A server has its whitelist.
+- **Go online** opens the world to your local network too, with the world's own game mode. **Go offline**, in
+  Settings, closes both. Before Minecraft 26.2, open the world again after that to play over the local
+  network only. A world you opened with the game's own Open to LAN screen stays open there; that screen
+  has a **Friends online** switch as well.
 - Nobody gets commands by joining a world. You give them to one player at a time.
 - You can play your own world from another computer, with the same account (Minecraft 26.4). Leave it
   online at home and join at its address: the game at home steps out and keeps the world open, and you
@@ -99,7 +103,8 @@ that nobody plays depend on your [plan](https://overlobby.com/pricing).
   by then. Shared again, the world takes the address your game is online at.
 
 Everyone who can host needs the world's mods, even to join it. When they lack some, the mod says
-which, and can fetch them from Modrinth. Players who can't host join as they would without our mod,
+which, and can fetch them from Modrinth. To host, Minecraft, the loader and every mod must be the same as the
+world's. Only Fabric's own version may differ. Players who can't host join as they would without our mod,
 whatever mods they have.
 
 ## On a server
@@ -118,8 +123,8 @@ the plugin, `config/overlobby.properties` for the mod on a server.
 
 ## What is sent to us
 
-Nothing until you go online or sign in. A world goes online when you turn **Friends online** on;
-a server when it starts. Then:
+Nothing until you go online or sign in. A world goes online when you press **Go online**, or turn
+**Friends online** on; a server when it starts. Then:
 
 - The public half of a key made on your computer. It is how we know that the address is yours.
 - Your system (such as Windows), and the versions of Minecraft, the loader and this mod.

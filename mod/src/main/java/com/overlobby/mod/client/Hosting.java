@@ -228,20 +228,57 @@ public final class Hosting implements WorldHooks {
         // The world's door before the port opens, so nobody comes in through the game's own.
         if (openHere) world.sharing().hostedWorldOpenHere(port);
         else world.sharing().hostedWorld(port);
-        if (!server.isPublished()) {
-            //? if >=26.2 {
-            boolean ok = server.publishServer(MultiplayerScope.LAN, port);
-            //?} else {
-            /*boolean ok = server.publishServer(server.getDefaultGameType(), false, port);
-            *///?}
-            if (!ok) {
-                world.sharing().hostedWorld(0);
-                loaded.accept(0);
-                return;
-            }
+        if (!server.isPublished() && !openPort(world, server, port)) {
+            world.sharing().hostedWorld(0);
+            loaded.accept(0);
+            return;
         }
         SharedWorld.hosting(server);
         loaded.accept(port);
+    }
+
+    /** The game takes players on this port, in the world's own game mode and without cheats. Our door comes first. */
+    private static boolean openPort(WorldSide world, IntegratedServer server, int port) {
+        //? if >=26.2 {
+        boolean ok = server.publishServer(MultiplayerScope.LAN, port);
+        //?} else {
+        /*boolean ok = server.publishServer(server.getDefaultGameType(), false, port);
+        *///?}
+        if (ok) world.openedByUs(true);
+        return ok;
+    }
+
+    /**
+     * "Go online": opens the world itself if it isn't open to the network yet.
+     *
+     * @return false if it did not work; {@link WorldSide#refusal} says why if the world was refused
+     */
+    static boolean goOnline(WorldSide world) {
+        IntegratedServer server = Ui.game().getSingleplayerServer();
+        if (server == null || world.server() != server) return false;
+        if (server.isPublished()) return world.share(server.getPort());
+        // The game opens a world only with its player in it.
+        if (Ui.game().player == null) return false;
+        int port = HttpUtil.getAvailablePort();
+        // A refused world is never opened to the network.
+        if (!world.share(port)) return false;
+        if (openPort(world, server, port)) return true;
+        world.unshare();
+        return false;
+    }
+
+    /**
+     * "Go offline": what we opened closes to the local network too. Before 26.2 the game can't stop
+     * listening, so {@link com.overlobby.mod.Gate} turns everyone away, and who is in it is sent out.
+     */
+    static void goOffline(WorldSide world) {
+        world.unshare();
+        //? if >=26.2 {
+        IntegratedServer server = Ui.game().getSingleplayerServer();
+        if (server == null || world.server() != server || !world.openedByUs()) return;
+        // While the host plays from another computer, the game here could not open it again: Gate holds then.
+        if (!world.isAway() && server.unpublishServer()) world.openedByUs(false);
+        //?}
     }
 
     private static boolean same(Path a, Path b) {

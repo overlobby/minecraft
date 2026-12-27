@@ -31,8 +31,13 @@ abstract class IntegratedServerMixin {
     }
 
     @Inject(method = "unpublishServer", at = @At("HEAD"), require = 0)
+    private void overlobby$unpublishing(CallbackInfoReturnable<Boolean> info) {
+        WorldSide.unpublishing(overlobby$self());
+    }
+
+    @Inject(method = "unpublishServer", at = @At("RETURN"), require = 0)
     private void overlobby$unpublished(CallbackInfoReturnable<Boolean> info) {
-        WorldSide.unpublished(overlobby$self());
+        if (info.getReturnValue()) WorldSide.unpublished(overlobby$self());
     }
     //?} else {
     /*@Inject(method = "publishServer", at = @At("RETURN"), require = 0)

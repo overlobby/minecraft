@@ -457,11 +457,17 @@ public interface Worlds {
     /**
      * How this game's mods differ from a world's.
      *
-     * @param missing the world's mods this game lacks or has in another file
-     * @param extra   mods this game has that the world doesn't
+     * @param same          this game may host it: nothing differs, but for the version of Fabric's loader
+     * @param loaderDiffers another loader, or for Forge and NeoForge, which can change what is in a world,
+     *                      another version of it
+     * @param missing       the world's mods this game lacks or has in another file
+     * @param extra         mods this game has that the world doesn't
+     * @param world         the world's list; null when it can't be read
      */
-    record ModCheck(boolean same, boolean gameDiffers, boolean loaderDiffers, List<Mod> missing, List<Mod> extra) {
-        public static ModCheck of(ModList world, ModList ours) {
+    record ModCheck(boolean same, boolean gameDiffers, boolean loaderDiffers, List<Mod> missing, List<Mod> extra, ModList world) {
+        public static ModCheck of(ModList world, ModList runs) {
+            ModList ours = world.loader().equals("fabric") && runs.loader().equals("fabric")
+                    ? new ModList(runs.gameVersion(), runs.loader(), world.loaderVersion(), runs.mods()) : runs;
             Map<String, Mod> mine = new HashMap<>();
             for (Mod m : ours.mods()) mine.put(m.id(), m);
             Map<String, Mod> theirs = new HashMap<>();
@@ -473,7 +479,7 @@ public interface Worlds {
             List<Mod> extra = ours.mods().stream().filter(m -> !theirs.containsKey(m.id())).toList();
             boolean game = !world.gameVersion().equals(ours.gameVersion());
             boolean loader = !world.loader().equals(ours.loader()) || !world.loaderVersion().equals(ours.loaderVersion());
-            return new ModCheck(world.hash().equals(ours.hash()), game, loader, missing, extra);
+            return new ModCheck(world.hash().equals(ours.hash()), game, loader, missing, extra, world);
         }
     }
 

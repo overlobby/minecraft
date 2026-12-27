@@ -218,22 +218,31 @@ class Test:
     def client(self):
         host = self.host()
 
-        # Open to LAN.
+        # Online in one press.
         host.ask("back")
         host.ask("pause")
         host.shot("pause-before")
         host.click("Friends")
         host.shot("friends-offline")
-        host.click("Go online")
-        host.on_screen("Friends online: ON")
-        host.shot("open-to-lan")
+        host.click("Settings")
         host.click("Ask to join: OFF")
         host.on_screen("Ask to join: ON")
-        self.start_lan(host)
+        host.click("Done")
+        # A world that is refused is not opened to the local network either.
+        host.ask("accounts false")
+        host.click("Go online")
+        time.sleep(2)
+        if host.ask("published") != "false" or "open " in host.ask("calls"):
+            raise Failed("a refused world was opened")
+        host.ask("accounts true")
+        ok("a refused world stays closed")
+        host.click("Go online")
+        host.on_screen("Copied")
+        host.shot("friends-online")
+        host.on_screen("Copy address", 20)
         host.ask("back")
-        calls = wait("the core is opened", lambda: "open " in (c := host.ask("calls")) and c, 20)
-        port = int(re.search(r"open (\d+)", calls).group(1))
-        ok(f"shared port {port}: {calls}")
+        port = self.port(host)
+        ok(f"shared port {port}: {host.ask('calls')}")
         time.sleep(2)
         host.shot("chat-address")
         answer = status(port)
@@ -241,7 +250,7 @@ class Test:
             raise Failed("the server list answer tells: " + answer)
         ok("server list answer: " + answer)
 
-        # Going offline lets nobody in who was still waiting, though the world stays open to the network.
+        # Going offline lets nobody in who was still waiting, and closes the world to the local network.
         friend = Player(self, "mossy_kay", "vanilla", 90, self.join(port))
         wait("someone waits", lambda: self.waiting(host), 240)
         host.ask("back")
@@ -256,9 +265,23 @@ class Test:
         friend.shot("friend-went-offline")
         ok("going offline lets nobody in")
         friend.end()
+        lan = socket.gethostbyname(socket.gethostname())
+        if self.at_least(26, 2):
+            try:
+                socket.create_connection((lan, port), 5).close()
+                raise Failed("the world still listens to the local network")
+            except OSError:
+                pass
+        else:
+            # The game can't stop listening before 26.2: the door is closed instead.
+            friend = Player(self, "mossy_kay", "vanilla", 97, self.join(port, lan))
+            self.refused(friend, host, "mossy_kay")
+            friend.end()
+        ok("offline, the local network stays out")
         host.click("Done")
         host.click("Go online")
         wait("online again", lambda: host.ask("calls").count("| open ") == 2, 10)
+        port = self.port(host)
 
         # Someone without the mod joins and waits.
         friend = Player(self, "mossy_kay", "vanilla", 92, self.join(port))
@@ -352,13 +375,24 @@ class Test:
         ok("an unconfirmed account stays out")
         friend.end()
 
+        # Going offline sends out who came over the local network.
         host.ask("back")
         host.ask("pause")
         host.click("Friends")
         host.click("Settings")
+        host.click("Ask to join: ON")
+        host.on_screen("Ask to join: OFF")
+        host.click("Blocked (1)")
+        host.click("Unblock")
+        host.click("Done")
+        friend = self.enters(host, Player(self, "mossy_kay", "vanilla", 98, self.join(port, lan)), port,
+                             "in over the local network", lan)
         host.click("Go offline")
         # The second time: going offline while someone waited was the first.
         wait("closed", lambda: host.ask("calls").count("closeGame") == 2, 10)
+        wait("they are sent out", lambda: "mossy_kay" not in host.ask("players"), 10)
+        ok("going offline sends out the local network")
+        friend.end()
         host.click("Done")
         host.on_screen("Go online")
         host.click("Go online")
@@ -527,11 +561,13 @@ class Test:
         home.ask("pause")
         home.click("Friends")
         home.click("Go online")
-        home.on_screen("Friends online: ON")
-        self.start_lan(home)
-        calls = wait("the core is opened", lambda: "open " in (c := home.ask("calls")) and c, 20)
+        port = self.port(home)
         home.ask("back")
-        return int(re.search(r"open (\d+)", calls).group(1))
+        return port
+
+    def port(self, host):
+        """The game's port that went online last."""
+        return int(re.findall(r"\bopen (\d+)", wait("the core is opened", lambda: "open " in (c := host.ask("calls")) and c, 20))[-1])
 
     def away(self, home, me, things):
         wait("the host plays elsewhere", lambda: "elsewhere" in me(), 240)
@@ -569,10 +605,8 @@ class Test:
         host.ask("pause")
         host.click("Friends")
         host.click("Go online")
-        self.start_lan(host)
+        port = self.port(host)
         host.ask("back")
-        calls = wait("the core is opened", lambda: "open " in (c := host.ask("calls")) and c, 20)
-        port = int(re.search(r"open (\d+)", calls).group(1))
         ben = Player(self, "Ben", self.loader, 92, remote=True, props=signed)
         ben.on_screen("Singleplayer", 240)
         # The title screen shows before the game has loaded all it draws with; joining then may fail on 1.18.
@@ -930,6 +964,12 @@ class Test:
             raise Failed("the world from the list closed on Stop sharing")
         host.shot("22b-list-world-turned-off")
         ok("and turned off, it stays open")
+        # The host opened it to the local network, where it stays open.
+        port, lan = self.port(host), socket.gethostbyname(socket.gethostname())
+        host.click("Go offline")
+        friend = self.enters(host, Player(self, "mossy_kay", "vanilla", 97, self.join(port, lan)), port,
+                             "offline, a world the host opened still takes the local network", lan)
+        friend.end()
         host.ask("back")
         host.ask("pause")
         self.save_and_quit(host)
@@ -968,7 +1008,6 @@ class Test:
         host.ask("pause")
         host.click("Friends")
         host.click("Go online")
-        self.start_lan(host)
         calls = wait("a voice port", lambda: "beside simple-voice-chat " in (c := host.ask("calls")) and c, 30)
         port = int(re.findall(r"beside simple-voice-chat (\d+)", calls)[-1])
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:

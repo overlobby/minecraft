@@ -304,6 +304,7 @@ final class ShareSwitch {
                 case "limit_reached" -> Words.get("share.full");
                 case "plan_limit" -> Words.get("share.plan_limit");
                 case "unavailable" -> Words.get("share.unavailable");
+                case "email_not_verified" -> Words.get("share.email");
                 default -> Words.get("failed");
             };
             return;

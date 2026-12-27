@@ -128,7 +128,7 @@ final class Remote {
                     var check = com.overlobby.core.Worlds.ModCheck.of(world, ours);
                     var make = Class.forName("com.overlobby.mod.client.MissingModsPage").getDeclaredConstructors()[0];
                     make.setAccessible(true);
-                    show((Screen) make.newInstance(world, check, value));
+                    show((Screen) make.newInstance(check, value, false));
                 } catch (ReflectiveOperationException e) {
                     return "error " + e;
                 }
@@ -181,6 +181,11 @@ final class Remote {
             case "players" -> {
                 var server = game.getSingleplayerServer();
                 return server == null ? "no server" : String.join(",", server.getPlayerNames());
+            }
+            // Whether this world checks Minecraft accounts: one that doesn't may not go online.
+            case "accounts" -> game.getSingleplayerServer().setUsesAuthentication(value.equals("true"));
+            case "published" -> {
+                return String.valueOf(game.getSingleplayerServer().isPublished());
             }
             case "person" -> {
                 return person(game.getSingleplayerServer(), value);

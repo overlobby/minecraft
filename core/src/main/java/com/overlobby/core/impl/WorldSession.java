@@ -88,7 +88,10 @@ final class WorldSession {
     Progress progress = Progress.NONE;
     List<String> leftOut = List.of();
     String kept = "";
+    /** What this game's mods lack to host the world; null when they are the world's, or not checked yet. */
     ModCheck modCheck;
+    /** The world's list, once this game's {@link #mods} were checked against it: what a claim is made with. */
+    ModList worldMods;
     String handTo = "";
     /** The location whose statement the last claim carried; -1 none. */
     int statementFrom = -1;

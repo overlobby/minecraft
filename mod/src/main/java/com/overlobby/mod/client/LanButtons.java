@@ -6,13 +6,6 @@ import com.overlobby.shared.Words;
 import java.lang.ref.WeakReference;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
-//? if >=26.3 {
-import net.minecraft.client.gui.screens.WorldOptionsScreen;
-//?} elif >=26.2 {
-/*import net.minecraft.client.gui.screens.MultiplayerOptionsScreen;
-*///?} else {
-/*import net.minecraft.client.gui.screens.ShareToLanScreen;
-*///?}
 
 /** The two switches on the game's Open to LAN screen. */
 public final class LanButtons {
@@ -21,29 +14,14 @@ public final class LanButtons {
     public static final int ASK = 150;
 
     private static WeakReference<Screen> last = new WeakReference<>(null);
-    private static boolean preset;
 
     private LanButtons() {}
-
-    /** From the Friends page, with Friends online already on. */
-    static void openLanScreen(WorldSide world) {
-        preset = true;
-        Screen back = Ui.shown();
-        //? if >=26.3 {
-        Ui.show(new WorldOptionsScreen(back, Ui.game().level));
-        //?} elif >=26.2 {
-        /*Ui.show(new MultiplayerOptionsScreen(back));
-        *///?} else {
-        /*Ui.show(new ShareToLanScreen(back));
-        *///?}
-    }
 
     /** A new visit to the screen starts from how it is; a resized window keeps what was chosen. */
     public static void opened(WorldSide world, Screen screen) {
         if (last.get() == screen) return;
         last = new WeakReference<>(screen);
-        world.want(preset || world.sharing().isShared());
-        preset = false;
+        world.want(world.sharing().isShared());
     }
 
     public static Button friends(WorldSide world, int x, int y, int width, Runnable changed) {
@@ -77,8 +55,14 @@ public final class LanButtons {
     public static void apply() {
         WorldSide world = WorldSide.current();
         if (world == null || !world.isPublished()) return;
-        if (world.wanted()) world.share();
-        else world.unshare();
+        if (world.wanted()) {
+            world.share();
+        } else {
+            // Off for friends, and still open to the local network: as the host left it on this screen. Said
+            // first, or the players from there would be sent out.
+            world.openedByUs(false);
+            world.unshare();
+        }
     }
 
     /** The switch counts for the screen it was pressed on, not for a later "/publish". */

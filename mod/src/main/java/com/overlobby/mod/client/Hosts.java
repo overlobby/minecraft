@@ -155,7 +155,7 @@ final class Hosts {
             } else if (invite != null && !invite.equals(INVITING)) {
                 worlds.cancelInvite(w.id(), invite, a -> Ui.game().execute(() -> problem.accept(a.ok() ? "" : Words.get("failed"))));
             }
-            // One still on its way is cancelled as it comes.
+            // One still on its way is not sent to them.
             return;
         }
         // Asked at once: a second click turns it off rather than making a second invite.
@@ -164,10 +164,8 @@ final class Hosts {
         String owner = Words.clean(Ui.game().getUser().getName(), 64);
         worlds.invite(w.id(), a -> Ui.game().execute(() -> {
             boolean wanted = INVITING.equals(asked.get(player));
-            if (!wanted) {
-                if (a.ok() && a.value() != null) worlds.cancelInvite(w.id(), a.value().id(), ignored -> {});
-                return;
-            }
+            // Taken back before it was sent to them. Not cancelled: the world's open link may be with somebody else.
+            if (!wanted) return;
             if (!a.ok() || a.value() == null) {
                 asked.remove(player);
                 problem.accept(Words.get("failed"));

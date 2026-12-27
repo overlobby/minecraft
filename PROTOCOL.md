@@ -314,7 +314,8 @@ is taken as still so.
   someone holds the lock, and writes a `mods` mark first (13.3).
 - Codes besides those above: `not_found` (404), `forbidden` (403: not allowed for this
   role), `conflict` (409), `invite_used` and `invite_expired` (410), `limit_reached` (403),
-  `too_large` (413), and at `POST /worlds` and `on` `unavailable` (503: shared worlds are not
+  `too_large` (413), at `POST /worlds` `email_not_verified` (403: the account's email is not
+  confirmed yet), and at `POST /worlds` and `on` `unavailable` (503: shared worlds are not
   available right now).
 - `limit_reached` has `error.details` `{feature, limit, current}`. `feature` is `max_worlds`
   for the number of shared worlds the plan allows (at `POST /worlds`, `on`, and at `owner`
@@ -1001,6 +1002,10 @@ Written by the API. The gate reads it with every request.
 - `hash` is the SHA-256 of these UTF-8 lines, each ending in `\n`: `minecraft
   <game_version>`, `loader <loader> <loader_version>`, then for each mod sorted by the
   bytes of `id`, `mod <id> <version> <sha512>`.
+- **Who may host.** A mod claims (10) only if the world's list has its own hash, or would have it with this
+  game's `loader_version` when the `loader` of both is `fabric`. It then claims with the world's
+  `hash` and sends the world's list in MODS (15), so the stored list stays as it is. With Forge and NeoForge the
+  version must be the same: it can change what is in a world. The gate and the API compare hashes alone.
 - **Matching.** After the person presses the button: `POST
   https://api.modrinth.com/v2/version_files` with `{"hashes": [sha512...], "algorithm":
   "sha512"}`; for each answer, the file whose `hashes.sha512` is the one asked, from its

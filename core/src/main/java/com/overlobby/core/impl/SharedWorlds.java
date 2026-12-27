@@ -316,9 +316,12 @@ final class SharedWorlds implements Worlds {
                 WorldState.State st = WorldState.State.read(g.get(n.id, ""));
                 if (st == null || st.you() == null) throw new IOException("the gate's answer makes no sense");
                 ModCheck check = null;
+                ModList list = n.mods;
                 if (!st.modsHash().equals(n.mods.hash()) || !st.gameVersion().equals(n.mods.gameVersion())) {
                     ModList theirs = Mods.read(g.get(n.id, "/mods"));
-                    check = theirs == null ? new ModCheck(false, true, true, List.of(), List.of()) : ModCheck.of(theirs, n.mods);
+                    check = theirs == null ? new ModCheck(false, true, true, List.of(), List.of(), null) : ModCheck.of(theirs, n.mods);
+                    // The world's own, which may name another version of Fabric's loader: it stays as it is.
+                    if (check.same()) list = theirs;
                 }
                 Saver saver = new Saver(g, n.id, memory.worldDir(n.id));
                 Fetch fetch = new Fetch(g, n.id, memory.worldDir(n.id).resolve("download"));
@@ -353,11 +356,13 @@ final class SharedWorlds implements Worlds {
                 }
                 String h = head;
                 boolean unsent = dirty || saver.hasPending();
-                ModCheck differs = check;
+                ModCheck differs = check == null || check.same() ? null : check;
+                ModList worldMods = list;
                 Access access = memory.readAccess(g, n.id);
                 long copyAt = savedAt(n.folder);
                 onControl(() -> {
                     n.access = access;
+                    n.worldMods = worldMods;
                     n.copySavedAt = copyAt;
                     started(n, mode, st, saver, fetch, h, unsent, ownTerm, differs);
                 });
@@ -404,7 +409,7 @@ final class SharedWorlds implements Worlds {
         n.owner = st.you().role().equals("owner");
         n.game = st.game();
         n.modCheck = check;
-        if (check != null && !check.same()) {
+        if (check != null) {
             end(n, Ended.MODS_DIFFER, "");
             return;
         }
@@ -686,8 +691,8 @@ final class SharedWorlds implements Worlds {
         Map<String, Object> b = new LinkedHashMap<>();
         b.put("rev", claim.rev());
         b.put("have", claim.have());
-        b.put("mods_hash", n.mods.hash());
-        b.put("game_version", n.mods.gameVersion());
+        b.put("mods_hash", n.worldMods.hash());
+        b.put("game_version", n.worldMods.gameVersion());
         if (claim.gone() != null) b.put("gone", Base64.getEncoder().encodeToString(claim.gone()));
         if (claim.acceptLoss()) b.put("accept_loss", true);
         if (claim.acceptOlder()) b.put("accept_older", true);
@@ -1321,10 +1326,10 @@ final class SharedWorlds implements Worlds {
         });
     }
 
-    /** MODS of this game's mod list, or null when it is over the message's cap (PROTOCOL 15): then it is never sent. */
+    /** MODS with the world's mod list, or null when it is over the message's cap (PROTOCOL 15): then it is never sent. */
     private byte[] modsMessage(WorldSession n) {
         if (n.modsMessage == null) {
-            byte[] m = Messages.mods(Json.encode(Mods.json(n.mods)));
+            byte[] m = Messages.mods(Json.encode(Mods.json(n.worldMods)));
             if (m == null) c.log.warn("The mod list is too long for a message: players are not told the world's mods.");
             n.modsMessage = m == null ? new byte[0] : m;
         }

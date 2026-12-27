@@ -101,6 +101,19 @@ class WorldPartsTest {
         assertEquals(List.of("voice"), c.extra().stream().map(Worlds.Mod::id).toList());
         assertTrue(Worlds.ModCheck.of(world, world).same());
         assertTrue(Worlds.ModCheck.of(world, new Worlds.ModList("26.5", "fabric", "0.17.2", world.mods())).gameDiffers());
+        // Another version of Fabric's loader may host; with any other difference it may not.
+        Worlds.ModCheck fabric = Worlds.ModCheck.of(world, new Worlds.ModList("26.4", "fabric", "0.20.1", world.mods()));
+        assertTrue(fabric.same());
+        assertFalse(fabric.loaderDiffers());
+        assertFalse(Worlds.ModCheck.of(world, new Worlds.ModList("26.4", "fabric", "0.20.1", ours.mods())).same());
+        assertFalse(Worlds.ModCheck.of(world, new Worlds.ModList("26.5", "fabric", "0.20.1", world.mods())).same());
+        assertFalse(Worlds.ModCheck.of(world, new Worlds.ModList("26.4", "neoforge", "0.17.2", world.mods())).same());
+        for (String strict : List.of("neoforge", "forge")) {
+            Worlds.ModCheck other = Worlds.ModCheck.of(new Worlds.ModList("26.4", strict, "1", world.mods()),
+                    new Worlds.ModList("26.4", strict, "2", world.mods()));
+            assertFalse(other.same());
+            assertTrue(other.loaderDiffers());
+        }
         // The order of the mods doesn't change the hash.
         assertEquals(world.hash(), new Worlds.ModList("26.4", "fabric", "0.17.2", List.of(world.mods().get(1), world.mods().get(0))).hash());
 

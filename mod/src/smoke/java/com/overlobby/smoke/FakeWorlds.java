@@ -164,12 +164,12 @@ final class FakeWorlds implements Worlds {
                 Mod create = new Mod("create", "Create", "6.0.4", "a1".repeat(64));
                 Mod delight = new Mod("farmersdelight", "Farmer's Delight", "1.2.7", "b2".repeat(64));
                 ModCheck check = arg.equals("owner")
-                        ? new ModCheck(false, false, false, List.of(create), List.of(delight))
+                        ? new ModCheck(false, false, false, List.of(create), List.of(delight), worldMods())
                         : new ModCheck(false, false, false, List.of(create, delight,
                                 new Mod("jei", "Just Enough Items", "19.21.0", "c3".repeat(64)),
                                 new Mod("waystones", "Waystones", "21.1.4", "d4".repeat(64)),
                                 new Mod("supplementaries", "Supplementaries", "3.1.10", "e5".repeat(64)),
-                                new Mod("sophisticatedbackpacks", "Sophisticated Backpacks", "3.23.4", "f6".repeat(64))), List.of());
+                                new Mod("sophisticatedbackpacks", "Sophisticated Backpacks", "3.23.4", "f6".repeat(64))), List.of(), worldMods());
                 setStatus(new Status(Phase.ENDED, arg.equals("owner") ? OURS : BENS, "", Ended.MODS_DIFFER, Save.NONE, null,
                         Progress.NONE, List.of(), "", check, ANNA, List.of(), null, false));
             }

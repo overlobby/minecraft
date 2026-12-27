@@ -35,7 +35,14 @@ final class FriendsPage extends Page {
     private static final int POINTED = 0x40FFFFFF;
     private static final int SHARE_BUTTON = 50;
 
+    /** How long "Address copied" stays after going online, in ticks: longer, as nobody pressed for it. */
+    private static final int ONLINE_TICKS = 100;
+
     private int copiedTicks;
+    /** "Go online" was pressed on this page, which copies the address once there is one. */
+    private boolean copyOnceOpen;
+    /** That is what was copied last. */
+    private boolean copiedAsOpened;
     /** Why letting a friend open the world did not work. */
     private String problem = "";
     private int joinPage;
@@ -88,7 +95,25 @@ final class FriendsPage extends Page {
     @Override
     public void tick() {
         if (copiedTicks > 0) copiedTicks--;
+        if (copyOnceOpen && open() && !address().isEmpty()) {
+            copyOnceOpen = false;
+            copy(ONLINE_TICKS);
+            copiedAsOpened = true;
+        }
         super.tick();
+    }
+
+    /** Another page, or none: the address is not copied over what the person does then. */
+    @Override
+    public void removed() {
+        super.removed();
+        copyOnceOpen = false;
+    }
+
+    private void copy(int ticks) {
+        Ui.copy(address());
+        copiedTicks = ticks;
+        copiedAsOpened = false;
     }
 
     @Override
@@ -136,7 +161,8 @@ final class FriendsPage extends Page {
         boolean on = ShareSwitch.on(world);
         SharedScreens.Line saved = SharedScreens.saveLine();
         if ((on || ShareSwitch.failedToTurnOn()) && saved.wrong()) return saved;
-        String text = on ? Words.get(open() ? "status.open" : "status.closed") : Words.status(world.state());
+        String text = on ? Words.get(open() ? "status.open" : "status.closed")
+                : open() && copiedAsOpened && copiedTicks > 0 ? Words.get("status.open.copied") : Words.status(world.state());
         boolean voice = voiceFails();
         if (voice) text += " · " + Words.get("friends.voice");
         else if (on) text += " · " + saved.text();
@@ -219,10 +245,7 @@ final class FriendsPage extends Page {
             button(x, y, w, Words.get("friends.start"), this::goOnline);
             return;
         }
-        button(x, y, w, Words.get(copiedTicks > 0 ? "friends.copied" : "friends.copy"), address, () -> {
-            Ui.copy(address());
-            copiedTicks = COPIED_TICKS;
-        }).active = !address.isEmpty();
+        button(x, y, w, Words.get(copiedTicks > 0 ? "friends.copied" : "friends.copy"), address, () -> copy(COPIED_TICKS)).active = !address.isEmpty();
     }
 
     /** An address in one line, or in two from its first dot; none when there is none. */
@@ -401,7 +424,7 @@ final class FriendsPage extends Page {
     }
 
     private void goOnline() {
-        if (world.isPublished()) world.share();
-        else LanButtons.openLanScreen(world);
+        copyOnceOpen = Hosting.goOnline(world);
+        problem = copyOnceOpen ? "" : Words.get("failed");
     }
 }

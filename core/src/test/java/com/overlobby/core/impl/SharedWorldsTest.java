@@ -1645,6 +1645,22 @@ class SharedWorldsTest extends WholeCore {
     }
 
     @Test
+    void anotherFabricVersionHostsWithTheWorldsOwnList() throws Exception {
+        FakeGate.World w = setUp();
+        Started a = start(w, true);
+        w.mods = "{\"v\":1,\"game_version\":\"26.4\",\"loader\":\"fabric\",\"loader_version\":\"0.17.2\",\"mods\":[],\"hash\":\"" + a.mods().hash() + "\"}";
+        a.worlds().host(ID, a.world(), new Worlds.ModList("26.4", "fabric", "0.20.1", List.of()));
+        until(20, "hosting", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING);
+        a.worlds().saved();
+        until(20, "saved", () -> w.lines.size() == 1);
+        assertEquals(a.mods().hash(), w.lock.get("mods_hash"));
+        assertEquals(a.mods().hash(), w.modsHash, "the world's list stays as it is");
+        a.worlds().quit();
+        until(20, "ended", () -> a.worlds().status().phase() == Worlds.Phase.ENDED);
+        assertEquals(Worlds.Ended.QUIT, a.worlds().status().ended());
+    }
+
+    @Test
     void anOldReleaseGoesOnWhenTheNextSessionNeverClaims() throws Exception {
         FakeGate.World w = setUp();
         Started a = start(w, true);

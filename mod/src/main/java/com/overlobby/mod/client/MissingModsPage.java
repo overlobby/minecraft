@@ -30,8 +30,8 @@ final class MissingModsPage extends Page {
     private boolean busy;
     private int titleY;
 
-    /** @param theirs the world's mods, for the game and loader it needs; null when it needs this game's own */
-    MissingModsPage(ModList theirs, ModCheck check, String world) {
+    /** @param hosting it was not opened here, for which mods it doesn't use count too */
+    MissingModsPage(ModCheck check, String world, boolean hosting) {
         super(null, Ui.worldList(), "");
         World w = SharedScreens.world(world);
         String name = w == null ? Words.get("mods.this_world") : Words.clean(w.name(), 64);
@@ -40,8 +40,10 @@ final class MissingModsPage extends Page {
                 : n == 1 ? Words.get("mods.missing.one", name) : Words.get("mods.missing", name, n);
         for (Mod m : check.missing().subList(0, Math.min(SHOWN, n))) lines.add(modName(m));
         if (n > SHOWN) lines.add(Words.get("mods.more", n - SHOWN));
+        ModList theirs = check.world();
         if (theirs != null && check.gameDiffers()) lines.add(Words.get("mods.game", Words.clean(theirs.gameVersion(), 32)));
         if (theirs != null && check.loaderDiffers()) lines.add(Words.get("mods.loader", Words.clean(theirs.loader(), 32), Words.clean(theirs.loaderVersion(), 32)));
+        if (hosting && !check.extra().isEmpty()) lines.add(Words.get("mods.extra", names(check.extra())));
         this.world = world;
         matchable = n > 0 && !check.gameDiffers() && !check.loaderDiffers();
     }

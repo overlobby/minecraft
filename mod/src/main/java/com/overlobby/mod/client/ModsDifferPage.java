@@ -33,8 +33,9 @@ final class ModsDifferPage extends Page {
 
     /** The page for this person: the owner's question, or what a host who isn't the owner lacks. */
     static Page of(World world, ModCheck check, Screen back) {
-        if (world.role() != Role.OWNER && !check.missing().isEmpty() && !check.gameDiffers() && !check.loaderDiffers()) {
-            return new MissingModsPage(null, check, world.id());
+        if (world.role() != Role.OWNER && check.world() != null
+                && (!check.missing().isEmpty() || check.gameDiffers() || check.loaderDiffers())) {
+            return new MissingModsPage(check, world.id(), true);
         }
         if (world.role() != Role.OWNER) {
             String extra = check.extra().isEmpty() ? "" : " " + Words.get("mods.extra", MissingModsPage.names(check.extra()));

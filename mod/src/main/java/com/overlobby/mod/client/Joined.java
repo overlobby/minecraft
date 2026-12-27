@@ -150,7 +150,7 @@ public final class Joined {
             if (check.missing().isEmpty()) return;
             // Missing a mod, a member does not play the world: the page names what is missing.
             quitting = true;
-            Ui.leaveWorld(new MissingModsPage(m.mods(), check, w.id()));
+            Ui.leaveWorld(new MissingModsPage(check, w.id(), false));
         }
     }
 

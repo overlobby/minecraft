@@ -60,7 +60,7 @@ final class SettingsPage extends Page {
             all.add(new Entry(Words.get("shared.leave"), p != null && !p.me().isEmpty(), () -> leave(w)));
         } else if (world.sharing().gameOnline() && !on) {
             // Shared, the game is the world's: "Stop sharing" is the way back.
-            all.add(new Entry(Words.get("friends.stop"), true, world::unshare));
+            all.add(new Entry(Words.get("friends.stop"), true, () -> Hosting.goOffline(world)));
         }
         all.add(new Entry(Words.get("friends.terms"), true, () -> Ui.browse(TERMS)));
         String newer = world.state().newerVersion();
