@@ -45,6 +45,9 @@ final class Hosts {
     /** "Not now" to an invite: no other is shown until this game joins another server. */
     private static boolean refusedHere;
     private static long lastInviteMs;
+    /** How long another press of "Sign in" does nothing: the browser takes a moment to show. */
+    private static final long SIGN_IN_AGAIN_MS = 3_000;
+    private static long signInAt;
     /** The page with the sign-in link to copy, while it may show. */
     private static AskPage signInPage;
 
@@ -249,6 +252,9 @@ final class Hosts {
 
     /** Opens the sign-in in the browser; without one, a page with the link to copy. */
     static void signIn() {
+        long now = System.currentTimeMillis();
+        if (Math.abs(now - signInAt) < SIGN_IN_AGAIN_MS) return;
+        signInAt = now;
         Screen back = Ui.shown();
         Local.sharing().signIn(link -> BrowserLink.open(link, page -> Ui.game().execute(() -> Ui.browse(page)),
                 // No browser came: the link to copy, as the Friends screen offers it.
