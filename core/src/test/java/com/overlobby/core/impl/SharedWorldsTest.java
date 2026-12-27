@@ -1547,8 +1547,8 @@ class SharedWorldsTest extends WholeCore {
         playedWhileOff(w, a);
         w.set("term", 9L);
         a.worlds().hostOpen(ID, a.world(), a.mods());
-        until(30, "ended", () -> a.worlds().status().phase() == Worlds.Phase.ENDED);
-        assertEquals(Worlds.Ended.PLAYED_ELSEWHERE, a.worlds().status().ended());
+        // The session before it has ended too, so ENDED alone may still be that one.
+        until(30, "played elsewhere", () -> a.worlds().status().ended() == Worlds.Ended.PLAYED_ELSEWHERE);
         assertFalse(keptCopy(a.world()), "the open world's folder was moved aside");
         assertEquals("played while it was off", Files.readString(a.world().resolve("level.dat")));
         assertEquals(null, w.holder(), "nothing claimed");
