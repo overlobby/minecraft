@@ -15,6 +15,13 @@ import net.minecraft.client.gui.screens.Screen;
  * vanished and progress may be lost.
  */
 final class HostingPage extends Page {
+    /** How long the core may take to say that it began, before this page is taken for over. */
+    private static final int BEGIN_TICKS = 200;
+
+    /** What the core said last as this page came: the end of an earlier world, or nothing yet. */
+    private final Status before = SharedScreens.status();
+    private int ticks;
+
     HostingPage(Screen back) {
         super(null, back instanceof HostingPage ? null : back, "");
     }
@@ -39,6 +46,11 @@ final class HostingPage extends Page {
     @Override
     public void tick() {
         Phase phase = SharedScreens.status().phase();
+        // Not begun yet: the core says so a moment after this page is there.
+        if ((phase == Phase.IDLE || phase == Phase.ENDED) && SharedScreens.status() == before && ++ticks < BEGIN_TICKS) {
+            super.tick();
+            return;
+        }
         // Open, or over: the game's own screens or the notice take it from here.
         if (phase == Phase.HOSTING || phase == Phase.IDLE || phase == Phase.ENDED) {
             if (Ui.shown() == this && SharedScreens.status().question() == null) Ui.show(Ui.game().level == null ? Ui.worldList() : null);

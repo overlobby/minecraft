@@ -530,6 +530,8 @@ class Test:
         ben.click("Singleplayer")
         wait("the world in the list", lambda: ben.try_ask("select") == "ok", 60)
         ben.click("Play Selected")
+        # Only then can anyone have been faster.
+        wait("the world asked for", lambda: "[fake worlds] host " in ben.log.read_text(errors="replace"), 30)
         ben.on_screen("HostingPage", 30)
         ben.ask("worlds faster BramblePie")
         ben.on_screen("MovingPage", 10)

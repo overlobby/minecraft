@@ -214,10 +214,11 @@ public final class WorldList {
     /**
      * Whether the game's list stays open when it has no worlds, where the game would go straight to a new
      * world: while not signed in, as it is the only place to sign in before any world exists, and after
-     * signing in there, until the worlds friends let this person host come.
+     * signing in there, until the worlds friends let this person host come. Also while there are shared
+     * worlds: their folders are on their way.
      */
     public static boolean staysWhenEmpty() {
-        return signedInFromList || Hosts.signedOut();
+        return signedInFromList || Hosts.signedOut() || Local.worldsIfMade().list().stream().anyMatch(World::shared);
     }
 
     /** The list of worlds is shown: who plays where is asked again. */
