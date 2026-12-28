@@ -87,6 +87,11 @@ class FriendsTest {
                         assertTrue(waiting == 0 || shown > 0);
                         Box rest = people.below(shown * FriendsLayout.waitingHeight(people));
                         for (int n = 1; n <= 40; n++) fits(rest, Crowd.of(rest, n), n);
+                        int missed = FriendsLayout.missedShown(people, shown, 10, false);
+                        assertTrue((shown + missed) * FriendsLayout.waitingHeight(people) <= people.height());
+                        // Who got no answer never takes the place of those who play.
+                        missed = FriendsLayout.missedShown(people, shown, 10, true);
+                        assertTrue(missed == 0 || Crowd.of(people.below((shown + missed) * FriendsLayout.waitingHeight(people)), 1).pages() > 0);
                     }
                 }
             }

@@ -59,6 +59,15 @@ final class ShareSwitch {
     /** Once shared: which players have the mod is counted every second. */
     private static final int COUNT_TICKS = 40;
 
+    /** The email of a new account may not be confirmed yet: how often it is asked again, and for how long. */
+    private static final long EMAIL_ASK_MS = 10_000;
+    private static final long EMAIL_WAIT_MS = 15 * 60_000;
+
+    /** When the wait for the confirmed email began; 0: not waiting. */
+    private static long emailSince;
+    private static long emailAskedAt;
+    private static boolean emailAsking;
+
     private static Wish wish;
     private static boolean signingIn;
     private static int wishTicks;
@@ -123,9 +132,16 @@ final class ShareSwitch {
     /** Follows a wish: signed in, shared, given. On every tick. */
     private static void follow(WorldSide here) {
         Wish w = wish;
-        if (w == null) return;
+        if (w == null) {
+            emailSince = 0;
+            return;
+        }
         if (w.world() != here || !turnFailed.isEmpty()) {
-            wish = null;
+            stopWaiting();
+            return;
+        }
+        if (waitsForEmail()) {
+            askAgain(here);
             return;
         }
         if (signingIn) {
@@ -266,32 +282,116 @@ final class ShareSwitch {
         }
     }
 
+    /** Whether sharing goes on by itself once the account's email is confirmed. */
+    static boolean waitsForEmail() {
+        return emailSince > 0;
+    }
+
+    /** Nothing that was pressed goes on. */
+    static void stopWaiting() {
+        wish = null;
+        emailSince = 0;
+    }
+
+    /**
+     * Asks the API to share the world until it no longer says that the email is not confirmed. The game saves
+     * and plays on meanwhile, and friends can join.
+     */
+    private static void askAgain(WorldSide here) {
+        long now = System.currentTimeMillis();
+        if (emailAsking) return;
+        if (here.isAway() || !here.sharing().gameOnline()) {
+            stopWaiting();
+            return;
+        }
+        if (now - emailSince > EMAIL_WAIT_MS) {
+            stopWaiting();
+            turnFailed = Words.get("share.email");
+            return;
+        }
+        if (now - emailAskedAt < EMAIL_ASK_MS) return;
+        emailAskedAt = now;
+        emailAsking = true;
+        if (!share(here, true)) emailAsking = false;
+    }
+
     private static void share(WorldSide here) {
+        share(here, false);
+    }
+
+    /**
+     * @param again asked while waiting for the email: nothing of the world is held for it until the API agrees
+     * @return whether it was asked
+     */
+    private static boolean share(WorldSide here, boolean again) {
         MinecraftServer server = here.server();
         Path folder = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
         String folderName = folder.getFileName().toString();
         String name = Words.clean(server.getWorldData().getLevelName(), 64);
         ModList mods = Local.mods();
         if (mods == null) {
-            turnFailed = Words.get("mods.counting");
-            return;
+            if (!again) turnFailed = Words.get("mods.counting");
+            return false;
         }
         Worlds worlds = Local.worlds();
         Path saves = Ui.game().getLevelSource().getBaseDir();
-        turning = folderName;
-        turnedId = "";
-        hostAskedAt = 0;
-        WorldSaving.holdForFirstUpload(server);
+        if (!again) hold(server, folderName);
+        Consumer<Answer<World>> then = a -> Ui.game().execute(() -> {
+            if (again) answeredAgain(here, saves, folderName, folder, a, mods);
+            else shared(saves, folderName, folder, a, mods);
+        });
         Local.files().execute(() -> {
             String known = new WorldFolders(saves).worldIn(folderName);
             World had = known.isEmpty() ? null : SharedScreens.world(known);
             if (had != null && had.role() == Role.OWNER) {
                 // Shared before, and turned off since: on again, with its copy.
-                worlds.on(had.id(), a -> Ui.game().execute(() -> shared(saves, folderName, folder, a, mods)));
+                worlds.on(had.id(), then);
             } else {
-                worlds.share(folder, name, mods, a -> Ui.game().execute(() -> shared(saves, folderName, folder, a, mods)));
+                worlds.share(folder, name, mods, then);
             }
         });
+        return true;
+    }
+
+    private static void hold(MinecraftServer server, String folderName) {
+        turning = folderName;
+        turnedId = "";
+        hostAskedAt = 0;
+        WorldSaving.holdForFirstUpload(server);
+    }
+
+    /** The answer to {@link #askAgain}. */
+    private static void answeredAgain(WorldSide here, Path saves, String folderName, Path folder, Answer<World> a, ModList mods) {
+        emailAsking = false;
+        if (!waitsForEmail() || WorldSide.current() != here) {
+            // Cancelled, or closed, while it was asked.
+            if (a.ok() && a.value() != null) Local.worlds().off(a.value().id(), ignored -> {});
+            return;
+        }
+        if (!a.ok() || a.value() == null) {
+            // Still not confirmed, or the API can't be reached for a moment.
+            if (a.code().equals("email_not_verified") || a.code().equals("offline") || a.code().equals("rate_limited")
+                    || a.code().startsWith("http_5")) return;
+            stopWaiting();
+            turnFailed = refused(a);
+            return;
+        }
+        emailSince = 0;
+        wishTicks = 0;
+        hold(here.server(), folderName);
+        // Once the world is written whole.
+        here.server().execute(() -> Ui.game().execute(() -> shared(saves, folderName, folder, a, mods)));
+    }
+
+    private static String refused(Answer<World> a) {
+        return switch (a.code()) {
+            case "too_large" -> a.limit() > 0 ? Words.get("share.too_large.limit", Words.size(a.limit())) : Words.get("share.too_large");
+            case "limit_reached" -> Words.get("share.full");
+            case "plan_limit" -> Words.get("share.plan_limit");
+            case "unavailable" -> Words.get("share.unavailable");
+            case "email_not_verified" -> Words.get("share.email");
+            default -> Words.get("failed");
+        };
     }
 
     private static void shared(Path saves, String folderName, Path folder, Answer<World> a, ModList mods) {
@@ -299,14 +399,12 @@ final class ShareSwitch {
             MinecraftServer here = Ui.game().getSingleplayerServer();
             if (here != null) WorldSaving.releaseHold(here);
             turning = "";
-            turnFailed = switch (a.code()) {
-                case "too_large" -> a.limit() > 0 ? Words.get("share.too_large.limit", Words.size(a.limit())) : Words.get("share.too_large");
-                case "limit_reached" -> Words.get("share.full");
-                case "plan_limit" -> Words.get("share.plan_limit");
-                case "unavailable" -> Words.get("share.unavailable");
-                case "email_not_verified" -> Words.get("share.email");
-                default -> Words.get("failed");
-            };
+            if (a.code().equals("email_not_verified") && wish != null) {
+                emailSince = System.currentTimeMillis();
+                emailAskedAt = emailSince;
+            } else {
+                turnFailed = refused(a);
+            }
             return;
         }
         World w = a.value();

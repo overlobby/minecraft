@@ -5,6 +5,7 @@ import com.overlobby.core.Overlobby.State;
 import com.overlobby.mod.Game;
 import com.overlobby.mod.Mod;
 import com.overlobby.mod.WorldSide;
+import com.overlobby.shared.Person;
 import com.overlobby.shared.Tries;
 import com.overlobby.shared.Words;
 import java.util.List;
@@ -38,6 +39,13 @@ public final class Screens {
         Away.tick(world);
         Tries.Try failed = world == null ? null : world.tries().news();
         if (failed != null) Ui.toast(new NoteToast(failed.title(), failed.line(Mod.gameVersion())));
+        Person missed = world == null ? null : world.sharing().door().missedNews();
+        // The Friends page shows them already.
+        if (missed != null && !(Ui.shown() instanceof FriendsPage)) {
+            // With room for one line, what to do.
+            String line = Words.get(NoteToast.MOST_LINES > 1 ? "tried.answer" : "suggest.where");
+            Ui.toast(new NoteToast(Words.get("tried", missed.name()), line, () -> Ui.shown() instanceof FriendsPage));
+        }
         if (world != null && world.wanted()) LanButtons.forget(world);
     }
 
@@ -100,7 +108,7 @@ public final class Screens {
             y = 4;
             width = 98;
         }
-        int friends = world.guests().size() + world.sharing().door().waiting().size();
+        int friends = world.guests().size() + world.sharing().door().waiting().size() + world.sharing().door().missed().size();
         String text = friends == 0 ? Words.get("friends.button") : Words.get("friends.button.count", friends);
         return Ui.button(x, y, width, text, "", () -> Ui.show(new FriendsPage(world, pause)));
     }

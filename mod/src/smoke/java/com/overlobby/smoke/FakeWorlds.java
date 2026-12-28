@@ -41,6 +41,8 @@ final class FakeWorlds implements Worlds {
     private volatile WorldHooks hooks;
     private volatile Path folder;
     private volatile boolean anyway;
+    /** The account's email is not confirmed yet. */
+    private volatile boolean unconfirmed;
 
     private FakeWorlds() {
         list = List.of();
@@ -125,6 +127,8 @@ final class FakeWorlds implements Worlds {
                     new Save(System.currentTimeMillis() - 7 * 60_000, true, "offline", 7 * 60, 310L << 20, 3L << 30),
                     null, Progress.NONE));
             case "anyway" -> anyway = true;
+            case "unconfirmed" -> unconfirmed = true;
+            case "confirm" -> unconfirmed = false;
             case "leaving" -> setStatus(status(Phase.LEAVING, "", status.save(), null, percent(arg)));
             case "handing" -> setStatus(status(Phase.HANDING_OVER, "Ben", status.save(), null, Progress.NONE));
             // Handed over: the game moves its players on, as the core asks it at PROTOCOL 10.5 step 4.
@@ -239,6 +243,10 @@ final class FakeWorlds implements Worlds {
     @Override
     public void share(Path folder, String name, ModList mods, Consumer<Answer<World>> then) {
         note("share " + name);
+        if (unconfirmed) {
+            CompletableFuture.runAsync(() -> then.accept(new Answer<>(null, "email_not_verified")));
+            return;
+        }
         this.folder = folder;
         World ours = world(OURS, name, Role.OWNER, "Anna", 0, "", true, 0);
         List<World> next = new ArrayList<>(list);

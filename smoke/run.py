@@ -300,16 +300,32 @@ class Test:
             raise Failed("they came in without an answer")
         time.sleep(1.5)
         friend.shot("friend-no-answer")
+        host.shot("missed-toast")
+        host.ask("pause")
+        host.click("Friends")
+        host.on_screen("Let in")
+        host.shot("missed")
+        host.click("Let in")
+        time.sleep(1)
+        if "Let in" in host.ask("screen"):
+            raise Failed("they are still listed after being let in")
+        host.shot("missed-let-in")
         ok(f"held {held:.1f} s, then told to ask again")
         friend.end()
 
-        friend = Player(self, "mossy_kay", "vanilla", 93, self.join(port))
-        wait("they wait again", lambda: self.waiting(host), 240)
+        other = Player(self, "cara", "vanilla", 98, self.join(port))
+        wait("another one waits", lambda: self.waiting(host, name="cara"), 240)
         host.ask("back")
         time.sleep(1.5)
         host.key("y")
-        self.enters(host, "they are in after the Y key")
+        self.enters(host, "they are in after the Y key", name="cara")
         ok("let in by key")
+        other.end()
+        wait("they left", lambda: "cara" not in host.ask("players"), 60)
+
+        friend = Player(self, "mossy_kay", "vanilla", 93, self.join(port))
+        self.enters(host, "let in after the wait, they don't ask again")
+        ok("let in after the wait")
         time.sleep(20)
         host.ask("pause")
         host.click("Friends")
@@ -622,10 +638,20 @@ class Test:
         host.click("Friends")
         host.on_screen("Copy share link")
         host.shot("01-friends")
+        # A new account's email is not confirmed yet: it waits, and goes on by itself.
+        host.ask("worlds unconfirmed")
         host.click("Copy share link")
         host.on_screen("AskPage")
         host.shot("02-turn-on")
-        self.turn_on(host)
+        host.click("Share")
+        host.on_screen("FriendsPage")
+        host.on_screen("Cancel")
+        time.sleep(12)
+        host.on_screen("Cancel")
+        host.shot("02b-confirm-email")
+        host.ask("worlds confirm")
+        host.on_screen("Copy share link (off)", 20)
+        time.sleep(1)
         host.shot("03-getting-ready")
         print("  open: " + host.ask("worlds open"), flush=True)
         wait("hosted", lambda: "HOSTING" in host.ask("worlds status"), 60)
@@ -1053,14 +1079,14 @@ class Test:
         newer = tuple(int(n) for n in self.mc.split(".")[:2]) >= (1, 20)
         return ["--quickPlayMultiplayer", f"{at}:{port}"] if newer else ["--server", at, "--port", str(port)]
 
-    def enters(self, host, what):
+    def enters(self, host, what, name="mossy_kay"):
         """At the first try: NeoForge 26.4 beta drops many players without mods here, which our mod prevents."""
-        wait(what, lambda: "mossy_kay" in host.ask("players"), 240)
+        wait(what, lambda: name in host.ask("players"), 240)
 
-    def waiting(self, host, peek=False):
+    def waiting(self, host, peek=False, name="mossy_kay"):
         """Asked through the page, as the host would look."""
         answer = host.try_ask("waiting")
-        return "mossy_kay" in answer
+        return name in answer
 
     def refused(self, friend, host, name):
         text = re.compile(rf"Disconnecting .*{name}")

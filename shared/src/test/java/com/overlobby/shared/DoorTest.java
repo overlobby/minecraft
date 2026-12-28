@@ -2,6 +2,7 @@ package com.overlobby.shared;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.overlobby.core.Worlds.Access;
@@ -84,6 +85,72 @@ class DoorTest {
         now.set(Door.WAIT_MS);
         assertEquals(Door.Answer.ASK_HOST, join("a", kay));
         assertEquals(Door.Answer.WAIT, join("b", kay));
+    }
+
+    @Test
+    void whoGotNoAnswerIsKeptForAWhile() {
+        join("a", kay);
+        assertEquals(List.of(), door.missed());
+        now.set(Door.WAIT_MS);
+        join("a", kay);
+        assertEquals(kay, door.missedNews().id());
+        assertNull(door.missedNews());
+        assertEquals(List.of(kay), missed());
+        // At the door again: the question is the one to answer.
+        join("b", kay);
+        assertEquals(List.of(), door.missed());
+        now.addAndGet(Door.WAIT_MS);
+        join("b", kay);
+        assertEquals(List.of(kay), missed());
+        now.addAndGet(Door.MISSED_MS - 1);
+        assertEquals(9, door.minutesSince(door.missed().get(0)));
+        now.addAndGet(1);
+        assertEquals(List.of(), door.missed());
+    }
+
+    @Test
+    void lettingInAfterwardsCountsForTheNextTry() {
+        join("a", kay);
+        now.set(Door.WAIT_MS);
+        join("a", kay);
+        door.letIn(door.missed().get(0).person());
+        assertEquals(List.of(), door.missed());
+        assertNull(door.missedNews());
+        assertEquals(Door.Answer.ENTER, join("b", kay));
+    }
+
+    @Test
+    void whoGaveUpIsKeptTooAndWhoIsBlockedIsNot() {
+        boolean[] there = {true};
+        UUID other = UUID.randomUUID();
+        door.answer("a", () -> there[0], kay, "mossy_kay", true);
+        door.answer("b", () -> there[0], other, "cara", true);
+        there[0] = false;
+        assertEquals(List.of(other, kay), missed());
+        // They left by themselves: no news of an answer that came too late.
+        assertNull(door.missedNews());
+        door.block(new Person(kay, "mossy_kay"));
+        assertEquals(List.of(other), missed());
+        // Everybody gets in now.
+        door.ask(false);
+        assertEquals(List.of(), door.missed());
+    }
+
+    @Test
+    void strangersDontFillTheMemory() {
+        boolean[] there = {true};
+        for (int i = 0; i < 100; i++) {
+            there[0] = true;
+            door.answer(i, () -> there[0], new UUID(1, i), "p" + i, true);
+            there[0] = false;
+            door.waiting();
+        }
+        assertEquals(10, door.missed().size());
+        assertEquals(new UUID(1, 99), door.missed().get(0).person().id());
+    }
+
+    private List<UUID> missed() {
+        return door.missed().stream().map(one -> one.person().id()).toList();
     }
 
     @Test

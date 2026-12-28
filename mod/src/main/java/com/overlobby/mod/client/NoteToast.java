@@ -2,6 +2,7 @@ package com.overlobby.mod.client;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /**
  * A note that needs no answer, as the game tells of an advancement: "You can host Our base", "It's in
@@ -15,15 +16,22 @@ final class NoteToast extends OurToast {
     // The game gives a taller toast the slots it covers. Before 1.19 it puts each toast at its place times
     // its own height, so a taller one would cover the next: one line there.
     //? if >=1.19 {
-    private static final int MOST_LINES = 2;
+    static final int MOST_LINES = 2;
     //?} else {
-    /*private static final int MOST_LINES = 1;
+    /*static final int MOST_LINES = 1;
     *///?}
 
     private final String first;
     private final List<String> second;
+    private final BooleanSupplier seen;
 
     NoteToast(String first, String second) {
+        this(first, second, () -> false);
+    }
+
+    /** @param seen whether what it says is on the screen now, so the note only covers it */
+    NoteToast(String first, String second, BooleanSupplier seen) {
+        this.seen = seen;
         this.first = Ui.fit(Ui.game().font, first, TEXT_WIDTH);
         List<String> all = Ui.wrap(Ui.game().font, second, TEXT_WIDTH);
         List<String> shown = new ArrayList<>(all.subList(0, Math.min(MOST_LINES, all.size())));
@@ -53,6 +61,6 @@ final class NoteToast extends OurToast {
 
     @Override
     protected boolean over() {
-        return seenMs >= SHOWN_MS;
+        return seenMs >= SHOWN_MS || seen.getAsBoolean();
     }
 }

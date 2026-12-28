@@ -50,9 +50,19 @@ public final class Door {
 
     public record Waiting(Person person, long since, Object connection, BooleanSupplier connected) {}
 
+    /** Somebody who asked and got no answer: their game was told to try again, or they gave up. */
+    public record Missed(Person person, long at) {}
+
+    static final long MISSED_MS = 10 * 60_000;
+    private static final int MAX_MISSED = 10;
+
     private final People people;
     private final LongSupplier clock;
     private final List<Waiting> waiting = new ArrayList<>();
+    /** Newest first. */
+    private final List<Missed> missed = new ArrayList<>();
+    /** Whose time ran out, until the host is told. */
+    private Person news;
     private volatile boolean ask;
     /**
      * While a shared world is hosted: its own lists. Its switch takes the place of this computer's; its
@@ -98,23 +108,53 @@ public final class Door {
         if (w != null && !w.known()) return done(mine, Answer.NOT_YET);
         if (people.isBlocked(id) || w != null && w.isBlocked(id)) return done(mine, Answer.BLOCKED);
         boolean letIn = people.isAllowed(id) && (w == null || !w.isRemoved(id));
-        if (!asks() || letIn) return done(mine, Answer.ENTER);
+        if (!asks() || letIn) {
+            forget(id);
+            return done(mine, Answer.ENTER);
+        }
         if (mine != null && mine.connection != connection) {
             if (mine.connected.getAsBoolean()) return Answer.TWICE;
-            waiting.remove(mine);
+            gone(mine);
             mine = null;
         }
         if (mine == null) {
-            waiting.removeIf(other -> !other.connected.getAsBoolean());
+            leave();
             if (waiting.size() >= MAX_WAITING) return Answer.BUSY;
+            forget(id);
             waiting.add(new Waiting(new Person(id, name), clock.getAsLong(), connection, connected));
             return Answer.WAIT;
         }
-        return clock.getAsLong() - mine.since < WAIT_MS ? Answer.WAIT : done(mine, Answer.ASK_HOST);
+        if (clock.getAsLong() - mine.since < WAIT_MS) return Answer.WAIT;
+        gone(mine);
+        news = mine.person;
+        return Answer.ASK_HOST;
+    }
+
+    /** Waits no more, and nobody answered. */
+    private void gone(Waiting one) {
+        waiting.remove(one);
+        forget(one.person.id());
+        missed.add(0, new Missed(one.person, clock.getAsLong()));
+        if (missed.size() > MAX_MISSED) missed.remove(missed.size() - 1);
+    }
+
+    /** Those who gave up. */
+    private void leave() {
+        for (Waiting one : List.copyOf(waiting)) {
+            if (!one.connected.getAsBoolean()) gone(one);
+        }
+    }
+
+    private synchronized void forget(UUID id) {
+        missed.removeIf(one -> one.person.id().equals(id));
+        if (news != null && news.id().equals(id)) news = null;
     }
 
     private Answer done(Waiting mine, Answer answer) {
-        if (mine != null) waiting.remove(mine);
+        if (mine != null) {
+            waiting.remove(mine);
+            forget(mine.person.id());
+        }
         return answer;
     }
 
@@ -127,17 +167,41 @@ public final class Door {
 
     /** Oldest first. */
     public synchronized List<Waiting> waiting() {
-        waiting.removeIf(one -> !one.connected.getAsBoolean());
+        leave();
         return List.copyOf(waiting);
     }
 
+    /** Who asked in the last minutes and got no answer, newest first. Letting them in counts for their next try. */
+    public synchronized List<Missed> missed() {
+        leave();
+        // Asking was turned off: they get in by themselves.
+        if (!asks()) return List.of();
+        long now = clock.getAsLong();
+        missed.removeIf(one -> now - one.at >= MISSED_MS);
+        return List.copyOf(missed);
+    }
+
+    /** How long ago that was, on this door's clock, which is not the time of day. */
+    public long minutesSince(Missed one) {
+        return Math.max(0, clock.getAsLong() - one.at) / 60_000;
+    }
+
+    /** Whose time ran out since the last call; null when nobody's did. */
+    public synchronized Person missedNews() {
+        Person one = news;
+        news = null;
+        return one;
+    }
+
     public void letIn(Person person) {
+        forget(person.id());
         people.allow(person);
         WorldAccess w = world;
         if (w != null) w.letIn(person.id());
     }
 
     public void block(Person person) {
+        forget(person.id());
         WorldAccess w = world;
         if (w != null) w.block(person);
         else people.block(person);
@@ -196,5 +260,7 @@ public final class Door {
 
     public synchronized void clear() {
         waiting.clear();
+        missed.clear();
+        news = null;
     }
 }
