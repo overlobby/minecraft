@@ -24,8 +24,10 @@ import com.overlobby.shared.Tries;
 import com.overlobby.shared.Words;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 
@@ -52,6 +54,11 @@ final class FriendsPage extends Page {
     private String problem = "";
     /** Let in after their try was over: they have to try again. Empty: nobody. */
     private String comesBack = "";
+    /** The last try that failed when they were let in: a newer one is worth more than "can join now". */
+    private Tries.Try failedBefore;
+    /** Who has Let in and Block, from the top, and since when; null: not shown yet. */
+    private List<UUID> rows;
+    private long rowsSince;
     private int joinPage;
     private int sharePage;
     private int titleY;
@@ -107,7 +114,8 @@ final class FriendsPage extends Page {
     @Override
     public void tick() {
         if (copiedTicks > 0) copiedTicks--;
-        if (!comesBack.isEmpty() && friends().join().stream().anyMatch(f -> f.name().equals(comesBack))) comesBack = "";
+        if (!comesBack.isEmpty() && (world.guests().stream().anyMatch(g -> g.person().name().equals(comesBack))
+                || !Objects.equals(world.tries().last(), failedBefore) && world.tries().last() != null)) comesBack = "";
         if (copyOnceOpen && open() && !address().isEmpty()) {
             copyOnceOpen = false;
             copy(ONLINE_TICKS);
@@ -171,16 +179,16 @@ final class FriendsPage extends Page {
     private SharedScreens.Line state() {
         if (!world.refusal().isEmpty()) return new SharedScreens.Line(world.refusal(), true);
         if (!problem.isEmpty()) return new SharedScreens.Line(problem, true);
-        // With others in the box there is no room for it there.
-        if (!comesBack.isEmpty() && open() && !(friends().join().isEmpty() && waiting().isEmpty() && missed().isEmpty())) {
-            return new SharedScreens.Line(Words.get("friends.come_back", comesBack), false);
-        }
         boolean on = ShareSwitch.on(world);
         SharedScreens.Line saved = SharedScreens.saveLine();
         if ((on || ShareSwitch.failedToTurnOn()) && saved.wrong()) return saved;
         String text = on ? Words.get(open() ? "status.open" : "status.closed")
                 : open() && copiedAsOpened && copiedTicks > 0 ? Words.get("status.open.copied") : Words.status(world.state());
         boolean voice = voiceFails();
+        // With others in the box there is no room for it there.
+        if (!voice && !comesBack.isEmpty() && open() && !(friends().join().isEmpty() && waiting().isEmpty() && missed().isEmpty())) {
+            return new SharedScreens.Line(Words.get("friends.come_back", comesBack), false);
+        }
         if (voice) text += " · " + Words.get("friends.voice");
         else if (on) text += " · " + saved.text();
         return new SharedScreens.Line(text, voice || !on && (world.state().phase() == Phase.PROBLEM || ended()));
@@ -251,7 +259,10 @@ final class FriendsPage extends Page {
         int height = FriendsLayout.waitingHeight(people);
         int shown = FriendsLayout.waitingShown(people, waiting.size());
         for (int i = 0; i < shown; i++) waits(waiting.get(i), people.x(), people.y() + i * height, people);
-        int more = FriendsLayout.missedShown(people, shown, missed.size(), !playing.isEmpty());
+        int more = FriendsLayout.missedShown(people, shown, missed.size(), playing.size());
+        List<UUID> now = Stream.concat(waiting.stream().limit(shown), missed.stream().limit(more).map(Missed::person)).map(Person::id).toList();
+        if (rows != null && !rows.isEmpty() && !now.equals(rows)) rowsSince = System.currentTimeMillis();
+        rows = now;
         for (int i = 0; i < more; i++) missed(missed.get(i), people.x(), people.y() + (shown + i) * height, people);
         crowd(people.below((shown + more) * height), playing, true);
         if (all == 0 && open() && !comesBack.isEmpty()) {
@@ -354,30 +365,36 @@ final class FriendsPage extends Page {
 
     /** Somebody at the door. */
     private void waits(Person person, int x, int y, Box in) {
-        row(person, () -> Words.get("friends.asks"), x, y, in, () -> world.sharing().door().letIn(person));
+        row(person, () -> Words.get("friends.asks"), () -> Words.get("friends.asks"), x, y, in, () -> world.sharing().door().letIn(person));
     }
 
     /** Somebody who was at the door, and got no answer. */
     private void missed(Missed one, int x, int y, Box in) {
         // Counts on without new buttons.
-        row(one.person(), () -> {
-            long minutes = world.sharing().door().minutesSince(one);
-            return minutes < 1 ? Words.get("friends.tried.now") : Words.get("friends.tried", minutes);
-        }, x, y, in, () -> {
+        row(one.person(), () -> tried(one, ""), () -> tried(one, ".short"), x, y, in, () -> {
+            failedBefore = world.tries().last();
             world.sharing().door().letIn(one.person());
             comesBack = one.person().name();
         });
     }
 
-    private void row(Person person, Supplier<String> now, int x, int y, Box in, Runnable letIn) {
+    private String tried(Missed one, String length) {
+        long minutes = world.sharing().door().minutesSince(one);
+        return minutes < 1 ? Words.get("friends.tried.now" + length) : Words.get("friends.tried" + length, minutes);
+    }
+
+    /** {@code shorter}: for {@code now} where that would run into the buttons. */
+    private void row(Person person, Supplier<String> now, Supplier<String> shorter, int x, int y, Box in, Runnable letIn) {
         boolean narrow = in.narrow();
         int no = 36;
         int yes = 42;
-        String name = fit(person.name(), in.width() - 24 - (narrow ? 0 : no + yes + 6));
+        int room = in.width() - 24 - (narrow ? 0 : no + yes + 6);
+        String name = fit(person.name(), room);
         draw(draw -> {
             draw.head(person.id(), x, y + 1, FriendsLayout.SMALL_HEAD);
             draw.text(name, x + 24, y + 2, Ui.WHITE);
-            draw.text(now.get(), x + 24, y + 12, Ui.GREY);
+            String text = now.get();
+            draw.text(font.width(text) <= room ? text : fit(shorter.get(), room), x + 24, y + 12, Ui.GREY);
         });
         int buttons = narrow ? y + 22 : y + 1;
         int right = x + in.width();
@@ -385,8 +402,13 @@ final class FriendsPage extends Page {
             no = in.width() / 2 - 1;
             yes = no;
         }
-        button(right - no - yes - 2, buttons, yes, Words.get("friends.let_in"), letIn);
-        button(right - no, buttons, no, Words.get("friends.block"), () -> world.block(person));
+        Button let = button(right - no - yes - 2, buttons, yes, Words.get("friends.let_in"), letIn);
+        Button block = button(right - no, buttons, no, Words.get("friends.block"), () -> world.block(person));
+        // Somebody else may have come under the mouse right before the click.
+        behind(draw -> {
+            let.active = System.currentTimeMillis() - rowsSince >= AskToast.SETTLE_MS;
+            block.active = let.active;
+        });
     }
 
     /** People as heads, or as lines when there are many. */

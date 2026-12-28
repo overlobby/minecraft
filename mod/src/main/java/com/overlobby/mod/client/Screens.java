@@ -43,7 +43,7 @@ public final class Screens {
         // The Friends page shows them already.
         if (missed != null && !(Ui.shown() instanceof FriendsPage)) {
             // With room for one line, what to do.
-            String line = Words.get(NoteToast.MOST_LINES > 1 ? "tried.answer" : "suggest.where");
+            String line = Words.get(Ui.shown() instanceof AwayPage ? "tried.open" : NoteToast.MOST_LINES > 1 ? "tried.answer" : "suggest.where");
             Ui.toast(new NoteToast(Words.get("tried", missed.name()), line, () -> Ui.shown() instanceof FriendsPage));
         }
         if (world != null && world.wanted()) LanButtons.forget(world);

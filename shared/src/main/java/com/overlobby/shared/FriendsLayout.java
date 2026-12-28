@@ -135,14 +135,14 @@ public record FriendsLayout(Box join, Box share, int row, int bottom) {
 
     /**
      * How many who got no answer are shown under {@code shown} who wait: as many as fit, but while others
-     * play only what leaves those a place, and at most two.
+     * ({@code playing} of them) only what leaves those a place, and at most two.
      */
-    public static int missedShown(Box people, int shown, int missed, boolean playing) {
+    public static int missedShown(Box people, int shown, int missed, int playing) {
         int height = waitingHeight(people);
         int more = Math.min(missed, Math.max(0, people.height() / height - shown));
-        if (!playing) return more;
+        if (playing == 0) return more;
         more = Math.min(more, 2);
-        while (more > 0 && Crowd.of(people.below((shown + more) * height), 1).pages() == 0) more--;
+        while (more > 0 && Crowd.of(people.below((shown + more) * height), playing).pages() == 0) more--;
         return more;
     }
 }

@@ -43,6 +43,8 @@ final class FakeWorlds implements Worlds {
     private volatile boolean anyway;
     /** The account's email is not confirmed yet. */
     private volatile boolean unconfirmed;
+    /** The next world is shared, but the answer gets lost. */
+    private volatile boolean losing;
 
     private FakeWorlds() {
         list = List.of();
@@ -129,6 +131,10 @@ final class FakeWorlds implements Worlds {
             case "anyway" -> anyway = true;
             case "unconfirmed" -> unconfirmed = true;
             case "confirm" -> unconfirmed = false;
+            case "lose" -> {
+                unconfirmed = false;
+                losing = true;
+            }
             case "leaving" -> setStatus(status(Phase.LEAVING, "", status.save(), null, percent(arg)));
             case "handing" -> setStatus(status(Phase.HANDING_OVER, "Ben", status.save(), null, Progress.NONE));
             // Handed over: the game moves its players on, as the core asks it at PROTOCOL 10.5 step 4.
@@ -231,6 +237,7 @@ final class FakeWorlds implements Worlds {
 
     @Override
     public World worldAt(String address) {
+        for (World w : list) if (w.id().equals(OURS) && w.address().equals(address)) return w;
         return null;
     }
 
@@ -252,6 +259,11 @@ final class FakeWorlds implements Worlds {
         List<World> next = new ArrayList<>(list);
         next.add(0, ours);
         setList(next);
+        if (losing) {
+            losing = false;
+            CompletableFuture.runAsync(() -> then.accept(new Answer<>(null, "offline")));
+            return;
+        }
         later(then, ours);
     }
 
@@ -323,6 +335,11 @@ final class FakeWorlds implements Worlds {
         List<World> next = new ArrayList<>();
         for (World w : list) if (!w.id().equals(world)) next.add(w);
         setList(next);
+        if (status.phase() == Phase.IDLE) {
+            // Never hosted here.
+            later(then, null);
+            return;
+        }
         setStatus(new Status(Phase.ENDED, OURS, "", Ended.NOT_SHARED, status.save(), null, Progress.NONE, List.of(), "",
                 null, ANNA, List.of(), Access.NONE, false));
         WorldHooks h = hooks;

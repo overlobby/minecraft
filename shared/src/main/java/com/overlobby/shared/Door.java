@@ -105,7 +105,7 @@ public final class Door {
         Waiting mine = find(id);
         WorldAccess w = world;
         // Nobody knows yet who is blocked from this world, or it does not take players now.
-        if (w != null && !w.known()) return done(mine, Answer.NOT_YET);
+        if (w != null && !w.known()) return notYet(mine);
         if (people.isBlocked(id) || w != null && w.isBlocked(id)) return done(mine, Answer.BLOCKED);
         boolean letIn = people.isAllowed(id) && (w == null || !w.isRemoved(id));
         if (!asks() || letIn) {
@@ -128,6 +128,18 @@ public final class Door {
         gone(mine);
         news = mine.person;
         return Answer.ASK_HOST;
+    }
+
+    /** Whoever waited has to try again, and nobody answered them. */
+    private Answer notYet(Waiting mine) {
+        if (mine != null) gone(mine);
+        return Answer.NOT_YET;
+    }
+
+    /** Whether the host decided about them: here, or in the shared world's lists. */
+    private boolean decided(UUID id) {
+        WorldAccess w = world;
+        return people.isBlocked(id) || w != null && w.isBlocked(id) || people.isAllowed(id) && (w == null || !w.isRemoved(id));
     }
 
     /** Waits no more, and nobody answered. */
@@ -177,7 +189,7 @@ public final class Door {
         // Asking was turned off: they get in by themselves.
         if (!asks()) return List.of();
         long now = clock.getAsLong();
-        missed.removeIf(one -> now - one.at >= MISSED_MS);
+        missed.removeIf(one -> now - one.at >= MISSED_MS || decided(one.person.id()));
         return List.copyOf(missed);
     }
 
@@ -190,21 +202,23 @@ public final class Door {
     public synchronized Person missedNews() {
         Person one = news;
         news = null;
-        return one;
+        // Answered in the last moment.
+        return one == null || decided(one.id()) ? null : one;
     }
 
     public void letIn(Person person) {
-        forget(person.id());
         people.allow(person);
         WorldAccess w = world;
         if (w != null) w.letIn(person.id());
+        // Last: until the lists have it, their time may still run out.
+        forget(person.id());
     }
 
     public void block(Person person) {
-        forget(person.id());
         WorldAccess w = world;
         if (w != null) w.block(person);
         else people.block(person);
+        forget(person.id());
     }
 
     /** Off every list that keeps them out now. */

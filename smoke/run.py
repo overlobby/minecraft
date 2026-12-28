@@ -649,8 +649,15 @@ class Test:
         time.sleep(12)
         host.on_screen("Cancel")
         host.shot("02b-confirm-email")
-        host.ask("worlds confirm")
-        host.on_screen("Copy share link (off)", 20)
+        # Confirmed, but the answer gets lost: that world is turned off, and shared once more.
+        shares = lambda: host.log.read_text(errors="replace").count("[fake worlds] share ")
+        asked = shares()
+        host.ask("worlds lose")
+        wait("the lost world is turned off", lambda: "[fake worlds] off" in host.log.read_text(errors="replace"), 40)
+        if shares() != asked + 1:
+            raise Failed("a second world was shared before the lost one was off")
+        ok("a lost answer leaves no second world")
+        host.on_screen("Copy share link (off)", 30)
         time.sleep(1)
         host.shot("03-getting-ready")
         print("  open: " + host.ask("worlds open"), flush=True)

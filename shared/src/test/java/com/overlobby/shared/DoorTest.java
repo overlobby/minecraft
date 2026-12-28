@@ -137,6 +137,44 @@ class DoorTest {
     }
 
     @Test
+    void whoGotAnAnswerIsNeverListedAsMissed() {
+        boolean[] there = {true};
+        UUID other = UUID.randomUUID();
+        door.answer("a", () -> there[0], kay, "mossy_kay", true);
+        door.answer("b", () -> there[0], other, "cara", true);
+        // Answered, and gone before the game asks the door again.
+        door.letIn(new Person(kay, "mossy_kay"));
+        door.block(new Person(other, "cara"));
+        there[0] = false;
+        assertEquals(List.of(), missed());
+    }
+
+    @Test
+    void whoIsBlockedFromTheSharedWorldElsewhereIsNotListed() {
+        Kept kept = new Kept();
+        kept.access = new Access(1, true, List.of(), List.of());
+        door.world(new WorldAccess(() -> kept.access, kept));
+        join("a", kay);
+        now.set(Door.WAIT_MS);
+        join("a", kay);
+        assertEquals(List.of(kay), missed());
+        kept.access = new Access(2, true, List.of(), List.of(kay));
+        assertEquals(List.of(), door.missed());
+        assertNull(door.missedNews());
+    }
+
+    @Test
+    void whoWaitsWhileTheWorldBecomesSharedIsListed() {
+        join("a", kay);
+        Kept kept = new Kept();
+        kept.access = new Access(1, true, List.of(), List.of());
+        java.util.concurrent.atomic.AtomicBoolean open = new java.util.concurrent.atomic.AtomicBoolean(false);
+        door.world(new WorldAccess(() -> kept.access, open::get, kept));
+        assertEquals(Door.Answer.NOT_YET, join("a", kay));
+        assertEquals(List.of(kay), missed());
+    }
+
+    @Test
     void strangersDontFillTheMemory() {
         boolean[] there = {true};
         for (int i = 0; i < 100; i++) {

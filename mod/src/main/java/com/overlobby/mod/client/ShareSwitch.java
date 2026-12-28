@@ -67,6 +67,17 @@ final class ShareSwitch {
     private static long emailSince;
     private static long emailAskedAt;
     private static boolean emailAsking;
+    /** The code of the last answer while waiting for the email. */
+    private static String emailSaid = "";
+    /** The game's address when the wait began: a world that has it was made by a call whose answer was lost. */
+    private static String emailAddress = "";
+
+    /** Shared by the API, but not begun here yet: undone if the world is closed first. Empty: none. */
+    private static String accepted = "";
+    /** A world that got shared and must not be: turned off again until the API has it. Empty: none. */
+    private static String undoing = "";
+    private static boolean undoAsking;
+    private static long undoAskedAt;
 
     private static Wish wish;
     private static boolean signingIn;
@@ -79,6 +90,8 @@ final class ShareSwitch {
      * it is online, and once it is shared by its owner.
      */
     static boolean mayShare(WorldSide here) {
+        // What was cancelled may still be on its way.
+        if (emailAsking || !undoing.isEmpty()) return false;
         if (here.isAway() || gettingReady() || wish != null && !signingIn || !whyNot(here).isEmpty()) return false;
         return on(here) ? Hosts.owns() : here.sharing().gameOnline();
     }
@@ -193,8 +206,15 @@ final class ShareSwitch {
         if (here != lastWorld) {
             lastWorld = here;
             turnFailed = "";
+            if (!accepted.isEmpty()) {
+                // Closed before the world was written whole.
+                undo(accepted);
+                accepted = "";
+                turning = "";
+            }
         }
         follow(here);
+        turnBackOff();
         if (!turning.isEmpty() && hostAskedAt > 0 && !heardSinceHost && System.currentTimeMillis() - hostAskedAt > SILENT_MS) {
             // The core took the world but never began: signed out meanwhile, say. Saving goes on as before.
             MinecraftServer server = Ui.game().getSingleplayerServer();
@@ -203,6 +223,28 @@ final class ShareSwitch {
             hostAskedAt = 0;
             turnFailed = Words.get("failed");
         }
+    }
+
+    private static void undo(String id) {
+        undoing = id;
+        undoAskedAt = 0;
+    }
+
+    /** A shared world that nobody hosts would hold the address friends use. */
+    private static void turnBackOff() {
+        long now = System.currentTimeMillis();
+        if (undoing.isEmpty() || undoAsking || now - undoAskedAt < EMAIL_ASK_MS) return;
+        undoAsking = true;
+        undoAskedAt = now;
+        Local.worlds().off(undoing, a -> Ui.game().execute(() -> {
+            undoAsking = false;
+            if (a.ok() || !passes(a.code())) undoing = "";
+        }));
+    }
+
+    /** Whether the API may answer otherwise in a moment. After all but the second it may also have done what was asked. */
+    private static boolean passes(String code) {
+        return code.equals("offline") || code.equals("rate_limited") || code.equals("internal") || code.startsWith("http_5");
     }
 
     /** The core's status changed from {@code was} to {@code now}. */
@@ -299,17 +341,24 @@ final class ShareSwitch {
      */
     private static void askAgain(WorldSide here) {
         long now = System.currentTimeMillis();
-        if (emailAsking) return;
+        if (emailAsking || !undoing.isEmpty()) return;
         if (here.isAway() || !here.sharing().gameOnline()) {
             stopWaiting();
             return;
         }
         if (now - emailSince > EMAIL_WAIT_MS) {
             stopWaiting();
-            turnFailed = Words.get("share.email");
+            turnFailed = Words.get(emailSaid.equals("email_not_verified") ? "share.email" : "failed");
             return;
         }
         if (now - emailAskedAt < EMAIL_ASK_MS) return;
+        World lost = !passes(emailSaid) || emailAddress.isEmpty() ? null : Local.worlds().worldAt(emailAddress);
+        if (lost != null && lost.shared() && lost.role() == Role.OWNER) {
+            // Shared, but the answer never came. Asked again, that would be a second world.
+            undo(lost.id());
+            emailAskedAt = now;
+            return;
+        }
         emailAskedAt = now;
         emailAsking = true;
         if (!share(here, true)) emailAsking = false;
@@ -363,21 +412,26 @@ final class ShareSwitch {
     /** The answer to {@link #askAgain}. */
     private static void answeredAgain(WorldSide here, Path saves, String folderName, Path folder, Answer<World> a, ModList mods) {
         emailAsking = false;
-        if (!waitsForEmail() || WorldSide.current() != here) {
-            // Cancelled, or closed, while it was asked.
-            if (a.ok() && a.value() != null) Local.worlds().off(a.value().id(), ignored -> {});
+        if (!waitsForEmail() || WorldSide.current() != here || here.isAway() || !here.sharing().gameOnline()) {
+            // Cancelled, closed or taken offline while it was asked.
+            if (a.ok() && a.value() != null) undo(a.value().id());
             return;
         }
         if (!a.ok() || a.value() == null) {
             // Still not confirmed, or the API can't be reached for a moment.
-            if (a.code().equals("email_not_verified") || a.code().equals("offline") || a.code().equals("rate_limited")
-                    || a.code().startsWith("http_5")) return;
+            emailSaid = a.code();
+            if (a.code().equals("email_not_verified")) return;
+            if (passes(a.code())) {
+                Local.worlds().refresh(SharedScreens.me());
+                return;
+            }
             stopWaiting();
             turnFailed = refused(a);
             return;
         }
         emailSince = 0;
         wishTicks = 0;
+        accepted = a.value().id();
         hold(here.server(), folderName);
         // Once the world is written whole.
         here.server().execute(() -> Ui.game().execute(() -> shared(saves, folderName, folder, a, mods)));
@@ -395,6 +449,7 @@ final class ShareSwitch {
     }
 
     private static void shared(Path saves, String folderName, Path folder, Answer<World> a, ModList mods) {
+        accepted = "";
         if (!a.ok() || a.value() == null) {
             MinecraftServer here = Ui.game().getSingleplayerServer();
             if (here != null) WorldSaving.releaseHold(here);
@@ -402,6 +457,8 @@ final class ShareSwitch {
             if (a.code().equals("email_not_verified") && wish != null) {
                 emailSince = System.currentTimeMillis();
                 emailAskedAt = emailSince;
+                emailSaid = a.code();
+                emailAddress = wish.world().state().address();
             } else {
                 turnFailed = refused(a);
             }
@@ -412,8 +469,9 @@ final class ShareSwitch {
         MinecraftServer open = Ui.game().getSingleplayerServer();
         if (turning.isEmpty() || open == null || !open.getWorldPath(LevelResource.ROOT)
                 .toAbsolutePath().normalize().equals(folder)) {
-            // The world was closed meanwhile: it is shared, and opens the next time it is chosen.
+            // The world was closed meanwhile, before there was a copy: as if Share was not pressed.
             turning = "";
+            undo(w.id());
             return;
         }
         turnedId = w.id();

@@ -26,7 +26,7 @@ final class AwayPage extends Page {
     }
 
     private String friends() {
-        int friends = world.guests().size() + world.sharing().door().waiting().size();
+        int friends = world.guests().size() + world.sharing().door().waiting().size() + world.sharing().door().missed().size();
         return friends == 0 ? Words.get("friends.button") : Words.get("friends.button.count", friends);
     }
 
