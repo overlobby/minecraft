@@ -171,7 +171,7 @@ final class FriendsPage extends Page {
 
     private boolean voiceFails() {
         State state = world.state();
-        return state.phase() == Phase.OPEN && world.sharing().has(Overlobby.VOICE)
+        return open() && world.sharing().has(Overlobby.VOICE)
                 && state.extra(Overlobby.VOICE).filter(one -> !one.working()).isPresent();
     }
 

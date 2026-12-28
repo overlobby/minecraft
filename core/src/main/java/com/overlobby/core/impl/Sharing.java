@@ -33,7 +33,7 @@ final class Sharing implements Links.Out {
     private static final long NEW_SESSION_EVERY = 15_000;
     /** A location takes 5 seconds for a connection to say who it is, and some for what is still on its way. */
     private static final long OLD_ONE_MAY_ARRIVE = 10_000;
-    private static final int UDP = 17;
+    static final int UDP = 17;
     /** TURNED_AWAY in a second. */
     private static final int MAX_AWAY = 10;
 
@@ -263,10 +263,19 @@ final class Sharing implements Links.Out {
 
     /** The game as the location in use has it, or null. While a shared world is hosted, that one's. */
     Link.Game game() {
-        Conn c = inUse();
+        Conn c = telling();
         if (c == null || c.games.isEmpty()) return null;
-        if (hosted != null) return c.games.stream().filter(g -> g.id() == hosted.game).findFirst().orElse(null);
-        return c.games.get(0);
+        return hosted != null ? c.world() : c.games.get(0);
+    }
+
+    /**
+     * Whose word on the game counts: the location in use. One may hear of a shared world later than another,
+     * and its players come through either, so while the one in use doesn't have it, any that does.
+     */
+    private Conn telling() {
+        Conn c = inUse();
+        if (hosted == null || c != null && c.world() != null) return c;
+        return conns.values().stream().filter(o -> o.world() != null).findFirst().orElse(c);
     }
 
     /** The location in use told us our games, and there are none. */
@@ -277,7 +286,7 @@ final class Sharing implements Links.Out {
 
     /** Whether players get to {@code what} over UDP. */
     boolean udpWorks(String what) {
-        Conn c = inUse();
+        Conn c = telling();
         return c != null && c.udp != null && c.udp.working() && c.hasUdp(what);
     }
 
@@ -648,6 +657,12 @@ final class Sharing implements Links.Out {
                     : 0;
         }
 
+        /** The hosted shared world as this location has it, or null. */
+        private Link.Game world() {
+            Hosted h = hosted;
+            return h == null ? null : games.stream().filter(g -> g.id() == h.game).findFirst().orElse(null);
+        }
+
         boolean hasUdp(String what) {
             return games.stream().anyMatch(g -> g.extras().stream().anyMatch(e -> e.transport() == UDP && e.profile().equals(what)));
         }
@@ -675,7 +690,8 @@ final class Sharing implements Links.Out {
             InnerUdp p = InnerUdp.read(buffer, at, length);
             if (p == null) return;
             for (Link.Game g : games) {
-                if (g.state() != Link.READY) continue;
+                // While a shared world is hosted, this computer's own game is closed (PROTOCOL 12).
+                if (g.state() != Link.READY || hosted != null && g.id() != hosted.game) continue;
                 for (Link.Extra e : g.extras()) {
                     if (e.transport() == UDP && e.port() == p.toPort) {
                         Overlobby.Local local = beside.get(e.profile());

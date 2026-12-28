@@ -17,7 +17,7 @@ java {
 dependencies {
     api(project(":core"))
     // Simple Voice Chat brings its own when it is there.
-    compileOnly("de.maxhenkel.voicechat:voicechat-api:2.6.0")
+    compileOnly("de.maxhenkel.voicechat:voicechat-api:2.6.13")
     testImplementation("org.junit.jupiter:junit-jupiter:5.13.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.13.4")
 }

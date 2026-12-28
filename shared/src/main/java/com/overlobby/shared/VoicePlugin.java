@@ -26,13 +26,22 @@ public final class VoicePlugin implements VoicechatPlugin {
     public void registerEvents(EventRegistration events) {
         events.registerEvent(VoiceHostEvent.class, event -> {
             String address = VoicePort.address();
-            if (!address.isEmpty()) event.setVoiceHost(address);
+            if (!address.isEmpty() && !playsHere(event)) event.setVoiceHost(address);
         });
         // An opened world's voice chat takes any free port and tells nobody which. A socket knows.
         events.registerEvent(VoicechatServerStartingEvent.class, event -> {
             VoicechatSocket other = event.getSocketImplementation();
             event.setSocketImplementation(new Known(other == null ? new Plain() : other));
         }, -1000);
+    }
+
+    private static boolean playsHere(VoiceHostEvent event) {
+        try {
+            return VoicePort.playsHere(event.getPlayer().getUuid());
+        } catch (NoSuchMethodError e) {
+            // Voice chat before 2.6.13 doesn't say who it is for.
+            return false;
+        }
     }
 
     /** Any socket, whose port we are told. */

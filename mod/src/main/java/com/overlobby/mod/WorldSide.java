@@ -93,7 +93,7 @@ public final class WorldSide {
 
     public static void loaded(MinecraftServer server) {
         WorldSide world = new WorldSide(server);
-        VoicePort.use(world.sharing);
+        VoicePort.use(world.sharing, world::playsHere);
         current = world;
     }
 
@@ -365,6 +365,11 @@ public final class WorldSide {
     public static boolean hasPlace(MinecraftServer server, UUID id) {
         WorldSide world = of(server);
         return world != null && world.isHost(id);
+    }
+
+    private boolean playsHere(UUID id) {
+        ServerPlayer player = server.getPlayerList().getPlayer(id);
+        return player != null && isHere(player);
     }
 
     private static boolean isHere(ServerPlayer player) {

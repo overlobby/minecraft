@@ -100,6 +100,11 @@ public final class Sharing {
         return port != 0 || hostedPort != 0;
     }
 
+    /** Whether a shared world is hosted here. {@link State#phase} is not about it. */
+    boolean hostsWorld() {
+        return hostedPort != 0;
+    }
+
     /** Whether the game is wanted online as any world; a shared world is online as the world it is. */
     public boolean gameOnline() {
         return port != 0;

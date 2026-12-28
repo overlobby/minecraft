@@ -808,6 +808,11 @@ shared world until all of them can host one.
   count as closed. The world's game is in GAMES only for a link that hosts it. The mod
   answers OPEN for any game it doesn't have open with OPEN_FAILED 1.
 - Players go to the host from every location, whichever one the host is linked to.
+- A world whose mod list (13.7) has the mod `voicechat` has one extra port, UDP with the
+  profile `simple-voice-chat`; the service adds it by itself, and `/me` never lists it. It is in
+  GAMES with the world's game, and its packets (4) come only on the session of a link that hosts
+  the world. The port stays the same whoever hosts, so voice chat gives friends the world's
+  address and this port. While hosting, the mod drops packets for a port of any other game.
 - Players read "The world is loading" while a link hosts the world and it is not open, and
   "Nobody is hosting right now" while no link hosts it. For 30 s after a game becomes a
   shared world's (6.1, turning it on), while the link of the computer whose game it was is

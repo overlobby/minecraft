@@ -548,7 +548,8 @@ public final class Core implements Overlobby {
                 if (askDue) ask();
                 // Known from last time: friends can join again even while the API is down.
                 if (sharing == null && !stopped() && !remembered.address().isEmpty()) share();
-                if (me != null && !me.address().isEmpty()) askBeside();
+                // A hosted world's ports are not this computer's to ask for.
+                if (!hostingWorld && me != null && !me.address().isEmpty()) askBeside();
             }
         }
         if (sharing != null) {
@@ -974,7 +975,8 @@ public final class Core implements Overlobby {
     }
 
     private List<Extra> extras() {
-        if (me == null || me.address().isEmpty()) return List.of();
+        if (hostingWorld) return worldExtras();
+        if (!wantOpen || me == null || me.address().isEmpty()) return List.of();
         List<Extra> all = new ArrayList<>();
         for (String what : BY_ITSELF) {
             Integer port = me.ports().get(what);
@@ -985,6 +987,16 @@ public final class Core implements Overlobby {
         }
         if (!me.page().isEmpty()) all.add(new Extra(me.pageOf(), me.page(), beside.containsKey(me.pageOf()) && sharing != null && sharing.up()));
         return List.copyOf(all);
+    }
+
+    /** What the hosted world has next to it, as the locations say: this computer's own game has other ports. */
+    private List<Extra> worldExtras() {
+        Link.Game g = sharing == null ? null : sharing.game();
+        if (g == null || g.state() != Link.READY || g.address().isEmpty()) return List.of();
+        return g.extras().stream()
+                .filter(e -> e.transport() == Sharing.UDP && e.profile().equals(VOICE))
+                .map(e -> new Extra(VOICE, g.address() + ":" + e.port(), beside.containsKey(VOICE) && sharing.udpWorks(VOICE)))
+                .toList();
     }
 
     private boolean signIn(Link.Game g) {

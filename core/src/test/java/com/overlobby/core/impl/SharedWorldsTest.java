@@ -3,6 +3,7 @@ package com.overlobby.core.impl;
 import static com.overlobby.core.fake.FakeNet.until;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -15,6 +16,13 @@ import com.overlobby.core.fake.Certs;
 import com.overlobby.core.fake.FakeGate;
 import com.overlobby.core.fake.FakeNet;
 import com.overlobby.core.fake.FakePop;
+import java.io.ByteArrayOutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumSet;
@@ -1565,6 +1573,143 @@ class SharedWorldsTest extends WholeCore {
         until(10, "nothing unsent", () -> Files.readString(folder.resolve("home/worlds/" + ID + "/world.properties")).contains("hosting=false"));
         Files.writeString(a.world().resolve("level.dat"), "played while it was off");
         a.game().open = true;
+    }
+
+    /** GAMES with this computer's own game, and the world with its voice chat if {@code world} is not null. */
+    private static byte[] ownAnd(FakeGate.World world) {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        b.write(world == null ? 1 : 2);
+        byte[] own = FakePop.games(1, "own-fox-1234.example.net", 1, OWN_VOICE);
+        b.write(own, 1, own.length - 1);
+        if (world != null) {
+            byte[] w = FakePop.games(42, world.address, 1, WORLD_VOICE);
+            b.write(w, 1, w.length - 1);
+        }
+        return b.toByteArray();
+    }
+
+    private static final int OWN_VOICE = 24454;
+    private static final int WORLD_VOICE = 31042;
+    private static final int FRIEND = 0xcb007109;
+
+    private static DatagramSocket voiceMod(Overlobby core) throws Exception {
+        DatagramSocket s = new DatagramSocket(0, InetAddress.getByName("127.0.0.1"));
+        core.beside(Overlobby.VOICE, new Overlobby.Local(null, new InetSocketAddress(s.getLocalAddress(), s.getLocalPort())));
+        return s;
+    }
+
+    /** What the voice chat mod heard; null: nothing for a while. */
+    private static String heard(DatagramSocket voice, int withinMs) throws Exception {
+        DatagramPacket d = new DatagramPacket(new byte[100], 100);
+        voice.setSoTimeout(withinMs);
+        try {
+            voice.receive(d);
+        } catch (SocketTimeoutException e) {
+            return null;
+        }
+        return new String(d.getData(), 0, d.getLength(), StandardCharsets.UTF_8);
+    }
+
+    private static List<Overlobby.Extra> voiceAt(String address, boolean works) {
+        return List.of(new Overlobby.Extra(Overlobby.VOICE, address + ":" + WORLD_VOICE, works));
+    }
+
+    @Test
+    void aHostedWorldsVoiceChatIsAtTheWorldsAddress() throws Exception {
+        FakeGate.World w = setUp();
+        FakePop pop = net.pops.get(0);
+        pop.udpSession = true;
+        pop.games = ownAnd(null);
+        // This computer has a game of its own, with voice chat at another port.
+        net.api.address = "own-fox-1234.example.net";
+        net.api.ports.put(Overlobby.VOICE, OWN_VOICE);
+        Started a = start(w, true);
+        try (DatagramSocket voice = voiceMod(a.core())) {
+            a.worlds().host(ID, a.world(), a.mods());
+            until(20, "hosting", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING);
+            assertEquals(List.of(), a.core().state().extras(), "never this computer's own port");
+            pop.last().send(0x08, ownAnd(w));
+            until(10, "the world's voice chat", () -> a.core().state().extras().equals(voiceAt(w.address, true)));
+            assertEquals(Overlobby.Phase.CLOSED, a.core().state().phase());
+
+            pop.last().session.toAgent(VoiceTest.inner(FRIEND, 50_000, OWN_VOICE, "own"));
+            pop.last().session.toAgent(VoiceTest.inner(FRIEND, 50_000, WORLD_VOICE, "world"));
+            assertEquals("world", heard(voice, 5_000), "this computer's own game is closed meanwhile");
+            assertNull(heard(voice, 300));
+
+            // Its voice chat stopped: known, and said to work no more.
+            a.core().beside(Overlobby.VOICE, null);
+            until(10, "off", () -> a.core().state().extras().equals(voiceAt(w.address, false)));
+            a.worlds().quit();
+            until(20, "ended", () -> a.worlds().status().phase() == Worlds.Phase.ENDED);
+            until(10, "nothing is online", () -> a.core().state().extras().isEmpty());
+        }
+        assertFalse(net.api.calls.contains("POST /extras"), "a world's ports are not the mod's to ask for");
+    }
+
+    /** A location that is not in use yet may hear of a world first, and players come through it. */
+    @Test
+    void theVoiceChatsAddressIsKnownFromAnyLocation() throws Exception {
+        FakeGate.World w = setUp("ams", "fra");
+        for (FakePop p : net.pops) {
+            p.udpSession = true;
+            p.games = ownAnd(null);
+        }
+        Started a = start(w, true);
+        try (DatagramSocket voice = voiceMod(a.core())) {
+            a.worlds().host(ID, a.world(), a.mods());
+            until(20, "hosting", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING);
+            until(20, "both", () -> net.pops.stream().allMatch(p -> !p.controls.isEmpty())
+                    && net.pops.stream().filter(p -> p.last().role == 1).count() == 1);
+            FakePop backup = net.pops.stream().filter(p -> p.last().role != 1).findFirst().orElseThrow();
+            backup.last().send(0x08, ownAnd(w));
+            until(10, "known", () -> a.core().state().extras().equals(voiceAt(w.address, true)));
+        }
+    }
+
+    @Test
+    void afterAHandOverTheNewHostHasTheVoiceChat() throws Exception {
+        FakeGate.World w = setUp();
+        FakePop pop = net.pops.get(0);
+        pop.udpSession = true;
+        pop.games = new byte[] {0};
+        Started a = start(w, true);
+        try (DatagramSocket annas = voiceMod(a.core())) {
+            a.worlds().host(ID, a.world(), a.mods());
+            until(20, "hosting", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING);
+            FakePop.Control toAnna = pop.last();
+            toAnna.send(0x08, FakePop.games(42, w.address, 1, WORLD_VOICE));
+            until(10, "Anna's voice chat", () -> a.core().state().extras().equals(voiceAt(w.address, true)));
+            toAnna.session.toAgent(VoiceTest.inner(FRIEND, 50_000, WORLD_VOICE, "to Anna"));
+            assertEquals("to Anna", heard(annas, 5_000));
+            a.worlds().saved();
+            until(20, "saved", () -> w.lines.size() == 1);
+            a.worlds().quit();
+            until(20, "given up", () -> a.worlds().status().phase() == Worlds.Phase.ENDED && w.holder() == null);
+            until(10, "Anna tells no address", () -> a.core().state().extras().isEmpty());
+            toAnna.send(0x08, new byte[] {0});
+
+            Overlobby ben = net.core(folder.resolve("ben"));
+            Game game = new Game(EnumSet.allOf(WorldHooks.Hook.class));
+            ben.worlds().hooks(game);
+            ben.worlds().refresh(UUID.randomUUID());
+            until(10, "signed in", () -> ben.worlds().availability().available());
+            w.add("m2", HexFormat.of().parseHex(net.api.lastKey), "Ben", "trusted", 1);
+            try (DatagramSocket bens = voiceMod(ben)) {
+                ben.worlds().host(ID, folder.resolve("bens/Our world"), a.mods());
+                until(30, "Ben hosts", () -> ben.worlds().status().phase() == Worlds.Phase.HOSTING);
+                FakePop.Control toBen = pop.last();
+                assertNotEquals(toAnna, toBen);
+                toBen.send(0x08, FakePop.games(42, w.address, 1, WORLD_VOICE));
+                until(10, "the same address", () -> ben.state().extras().equals(voiceAt(w.address, true)));
+                toBen.session.toAgent(VoiceTest.inner(FRIEND, 50_001, WORLD_VOICE, "to Ben"));
+                assertEquals("to Ben", heard(bens, 5_000));
+                // Still on its way as the world moved.
+                toAnna.session.toAgent(VoiceTest.inner(FRIEND, 50_000, WORLD_VOICE, "late"));
+                assertNull(heard(annas, 500), "Anna hears no more of it");
+                assertEquals(List.of(), a.core().state().extras());
+            }
+        }
     }
 
     @Test
