@@ -169,6 +169,28 @@ final class FakeWorlds implements Worlds {
                 }
                 setList(next);
             }
+            // Our world is at this address: a game that runs here, so that joining it works.
+            case "address" -> {
+                List<World> next = new ArrayList<>();
+                for (World w : list) {
+                    next.add(!w.id().equals(OURS) ? w : new World(w.id(), w.game(), arg, w.name(), w.role(), w.owner(),
+                            w.order(), w.forcedSaveS(), w.modsHash(), w.sizeLimit(), w.deleteAt(), w.hostedBy(), true, w.savedAt(), true, false));
+                }
+                setList(next);
+            }
+            // Somebody else opened it while this game was about to.
+            case "faster" -> setStatus(new Status(Phase.ENDED, OURS, arg, Ended.HOSTED_ELSEWHERE, Save.NONE, null, Progress.NONE,
+                    List.of(), "", null, ANNA, List.of(), null, false));
+            // MODS (PROTOCOL 15) to a player, with the mods this game really runs, but for the one named after them.
+            case "sendmods" -> {
+                WorldHooks h = hooks;
+                ModList ours = Local.mods();
+                if (h == null || ours == null) return "no hooks or mods yet";
+                String[] who = arg.split(" ");
+                List<Mod> mods = ours.mods().stream().filter(m -> who.length < 2 || !m.id().equals(who[1])).toList();
+                h.send(UUID.fromString(who[0]), modsMessage(new ModList(ours.gameVersion(), ours.loader(), ours.loaderVersion(), mods)));
+                return "ok " + mods.stream().map(Mod::id).toList();
+            }
             // Ours, as the owner who changed mods; or Ben's, as a host who lacks theirs.
             case "modsdiffer" -> {
                 Mod create = new Mod("create", "Create", "6.0.4", "a1".repeat(64));
@@ -200,6 +222,18 @@ final class FakeWorlds implements Worlds {
             }
         }
         return "ok";
+    }
+
+    private static byte[] modsMessage(ModList l) {
+        StringBuilder mods = new StringBuilder();
+        for (Mod m : l.mods()) {
+            mods.append(mods.length() == 0 ? "" : ",").append(String.format("{\"id\":\"%s\",\"name\":\"%s\",\"version\":\"%s\",\"sha512\":\"%s\"}",
+                    m.id(), m.name().replace("\"", ""), m.version(), m.sha512()));
+        }
+        byte[] json = String.format("{\"v\":1,\"game_version\":\"%s\",\"loader\":\"%s\",\"loader_version\":\"%s\",\"mods\":[%s]}",
+                l.gameVersion(), l.loader(), l.loaderVersion(), mods).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return java.nio.ByteBuffer.allocate(5 + json.length).put((byte) com.overlobby.shared.WorldChannel.MODS)
+                .putInt(json.length).put(json).array();
     }
 
     /** The world's list: this game's, and one more mod. */

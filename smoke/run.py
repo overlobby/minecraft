@@ -7,12 +7,18 @@
     smoke/run.sh server 26.4 fabric 0.20.1
     smoke/run.sh server 26.4 paper latest
     smoke/run.sh worlds 26.4 fabric 0.20.1 [--shots FOLDER]
+    smoke/run.sh again 26.4 fabric 0.20.1
+    smoke/run.sh minimap 26.4 neoforge 26.4.0.34-beta --mod JOURNEYMAP.jar --mod FERRITECORE.jar
+    smoke/run.sh lacks 26.4 neoforge 26.4.0.34-beta --mod XAEROMINIMAP.jar
 
 client: one player opens a world; a second one, without any mod, joins, waits, is let in, removed and
 blocked. own: the host goes on playing from another computer, and back;
 ownlost: that one vanishes; ownrace: both want the world at once. voice: the same with the voice chat mod. server: a dedicated server starts and answers its
 command. worlds: every screen of Share, against sample worlds, with a second player who has the
-mod and a third who is new to it (fresh: only that one). Needs Docker, the JDKs in ~/.jdks, and the jars of :mod:<target>:build and :mod:<target>:smokeJars.
+mod and a third who is new to it (fresh: only that one). again: a world a friend joined goes online by itself, also after
+the game was closed, until the host goes offline; and from 26.2 on, who hosts is said as the game starts, and a world
+somebody else just opened is joined. minimap: a player-side mod only the host has is not asked for, and another mod is. lacks: a world played with a
+player-side mod is opened without it, and a friend who has it joins. Needs Docker, the JDKs in ~/.jdks, and the jars of :mod:<target>:build and :mod:<target>:smokeJars.
 """
 
 import argparse
@@ -194,13 +200,16 @@ class Test:
         """The one for this loader, or the only one."""
         jars = list(folder.glob("*.jar"))
         jars = [p for p in jars if p.stem.endswith("-" + self.loader)] or jars
+        # Those of earlier versions stay in the folder.
+        version = re.search(r"^mod\.version=(.+)$", (HERE.parent / "gradle.properties").read_text(), re.M).group(1).strip()
+        jars = [p for p in jars if f"-{version}" in p.stem] or jars
         if len(jars) != 1:
             raise Failed(f"expected one jar in {folder}, found {jars}")
         return jars
 
-    def host(self):
+    def host(self, props=None):
         """A player with the mod, in a new world."""
-        host = Player(self, "BramblePie", self.loader, 91, remote=True)
+        host = Player(self, "BramblePie", self.loader, 91, remote=True, props=props)
         wait("the game starts", lambda: host.try_ask("screen"), 240)
         host.on_screen("Singleplayer", 240)
         ok("started")
@@ -419,6 +428,212 @@ class Test:
         # The core lives as long as the game: leaving the world only takes it offline.
         wait("left", lambda: host.ask("calls").count("closeGame") == 3, 30)
         ok("leaving the world takes it offline")
+        host.end()
+
+    def again(self):
+        host = self.host()
+        opened = lambda: host.ask("calls").count("| open ")
+
+        def leave():
+            host.ask("back")
+            host.ask("pause")
+            self.save_and_quit(host)
+
+        def stays_offline(why):
+            self.open_first(host)
+            time.sleep(8)
+            if opened() != before or host.ask("published") != "false":
+                raise Failed(f"the world went online by itself: {why}")
+            ok(f"stays offline: {why}")
+
+        # Online, but nobody came.
+        self.online(host)
+        time.sleep(2)
+        leave()
+        before = opened()
+        stays_offline("nobody has joined it")
+
+        # A friend joins: from now on it goes online by itself.
+        port = self.online(host)
+        friend = Player(self, "mossy_kay", "vanilla", 92, self.join(port))
+        self.enters(host, "a friend is in")
+        time.sleep(2)
+        friend.end()
+        wait("they left", lambda: "mossy_kay" not in host.ask("players"), 60)
+        leave()
+        before = opened()
+        self.open_first(host)
+        wait("the world goes online by itself", lambda: opened() == before + 1, 20)
+        time.sleep(1)
+        host.shot("again-online")
+        time.sleep(5)
+        if opened() != before + 1:
+            raise Failed("it went online more than once")
+        friend = Player(self, "mossy_kay", "vanilla", 93, self.join(self.port(host)))
+        self.enters(host, "the friend is in, and the host pressed nothing")
+        ok("a world a friend joined goes online by itself, and they get in")
+        friend.end()
+        leave()
+
+        # Another world is another matter.
+        host.click("Singleplayer")
+        host.on_screen("Create New World")
+        host.click("Create New World")
+        time.sleep(1)
+        before = opened()
+        host.click("Create New World", 240)
+        wait("the second world", lambda: "world true" in host.try_ask("screen"), 240)
+        time.sleep(8)
+        if opened() != before or host.ask("published") != "false":
+            raise Failed("a new world went online by itself")
+        ok("a new world stays offline")
+        leave()
+        host.end()
+
+        # The game was closed. The first world is remembered; the one played last is not, and is taken away.
+        saves = self.work / "BramblePie/saves"
+        last = max((p for p in saves.iterdir() if (p / "level.dat").exists()), key=lambda p: (p / "level.dat").stat().st_mtime)
+        shutil.rmtree(last)
+        host = Player(self, "BramblePie", self.loader, 94, remote=True)
+        self.open_first(host)
+        wait("online after the game was closed", lambda: "open " in host.ask("calls"), 20)
+        ok("also after the game was closed")
+
+        # Until the host goes offline.
+        host.ask("pause")
+        host.click("Friends")
+        host.click("Settings")
+        host.click("Go offline")
+        wait("offline", lambda: "closeGame" in host.ask("calls"), 10)
+        time.sleep(5)
+        if host.ask("calls").count("open ") != 1:
+            raise Failed("it went online again in the same world")
+        leave()
+        before = opened()
+        stays_offline("the host went offline")
+        if not self.at_least(26, 2):
+            host.end()
+            return
+
+        # Somebody hosts a world this friend can host: said once, as the game starts.
+        port = self.online(host)
+        ben = self.member("Ben", 95, {})
+        ben.on_screen("Singleplayer", 240)
+        time.sleep(12)
+        if ben.ask("toasts"):
+            raise Failed("a note though nobody hosts: " + ben.ask("toasts"))
+        ok("no note while nobody hosts")
+
+        # The list says nobody is on, and somebody opens it before this friend does.
+        ben.ask(f"worlds address 127.0.0.1:{port}")
+        time.sleep(2)
+        ben.click("Singleplayer")
+        wait("the world in the list", lambda: ben.try_ask("select") == "ok", 60)
+        ben.click("Play Selected")
+        ben.on_screen("HostingPage", 30)
+        ben.ask("worlds faster BramblePie")
+        ben.on_screen("MovingPage", 10)
+        ben.shot("again-faster")
+        self.enters(host, "joins whoever was faster", name="Ben")
+        time.sleep(5)
+        if "world true" not in ben.ask("screen"):
+            raise Failed("not in the world: " + ben.ask("screen"))
+        ok("a world somebody else just opened is joined")
+        ben.end()
+
+        anna = self.member("Anna", 96, {}, friend=False)
+        said = wait("the note", lambda: anna.try_ask("toasts"), 240, 0.2)
+        if anna.ask("loading") != "false":
+            raise Failed("the note shows over the loading screen")
+        if "Ben is hosting" not in said or "Ben's island" not in said.replace("’", "'") or "|" in said:
+            raise Failed("the note says: " + said)
+        anna.shot("again-note")
+        wait("it goes away", lambda: not anna.try_ask("toasts"), 60)
+        time.sleep(5)
+        if anna.ask("toasts"):
+            raise Failed("the note came back")
+        ok("who hosts is said once: " + said)
+        anna.end()
+        host.end()
+
+    def member(self, name, display, props, friend=True):
+        """Someone signed in with the mod, as the last time their game ran."""
+        known = self.work / name / ".local/share/overlobby/minecraft/worlds"
+        known.mkdir(parents=True, exist_ok=True)
+        (known / "account").write_text("")
+        props = props | {"overlobby.smoke.account": "acct"} | ({"overlobby.smoke.friend": "true"} if friend else {})
+        return Player(self, name, self.loader, display, remote=True, props=props)
+
+    def minimap(self):
+        """The host has all of --mod, Ben none: the first is player-side, the second is asked for."""
+        host = self.host({"overlobby.smoke.account": "acct"})
+        port = self.online(host)
+        host.ask("pause")
+        host.click("Friends")
+        host.click("Copy share link")
+        self.turn_on(host)
+        print("  open: " + host.ask("worlds open"), flush=True)
+        wait("hosted", lambda: "HOSTING" in host.ask("worlds status"), 60)
+        others, self.jars = self.jars, [p for p in self.jars if p not in self.extra]
+        ben = self.member("Ben", 92, {})
+        self.jars = others
+        ben.on_screen("Singleplayer", 240)
+        time.sleep(15)
+        ben.ask(f"worlds address 127.0.0.1:{port}")
+        time.sleep(1)
+        ben.ask(f"connect 127.0.0.1:{port}")
+        wait("the loader lets in who lacks them", lambda: "Ben" in host.ask("players"), 60)
+        time.sleep(8)
+        ok("the loader lets in who lacks them")
+        ident = account_id("Ben")
+        both = wait("the mods are counted", lambda: (a := host.ask("worlds sendmods " + ident + " ferritecore")).startswith("ok") and a, 30)
+        if len(both.strip("ok []").split(", ")) < 2 or "ferritecore" in both:
+            raise Failed("not the list this test is about: " + both)
+        time.sleep(6)
+        if "world true" not in ben.ask("screen") or "Ben" not in host.ask("players"):
+            raise Failed("put out for a minimap: " + ben.ask("screen"))
+        ok("a minimap only the host has is not asked for: " + both)
+        print("  all: " + host.ask("worlds sendmods " + ident), flush=True)
+        # The game drops what waits for its thread as it leaves a world, a question of ours too.
+        time.sleep(5)
+        ben.on_screen("MissingModsPage", 20)
+        lines = ben.ask("lines")
+        if lines.count(",") or "FerriteCore" not in lines.replace(" ", ""):
+            raise Failed("the page names: " + lines)
+        ben.shot("minimap-other-mod")
+        ok("another mod is, and only that: " + lines)
+        ben.end()
+        host.end()
+
+    def lacks(self):
+        """A world played with the player-side mod of --mod goes on where that mod isn't, and who has it joins there."""
+        host = self.host()
+        if self.extra[0].name not in [p.name for p in (self.work / "BramblePie/mods").iterdir()]:
+            raise Failed("the mod is not there")
+        host.ask("pause")
+        self.save_and_quit(host)
+        host.end()
+        for jar in self.extra:
+            (self.work / "BramblePie/mods" / jar.name).unlink()
+        every, self.jars = self.jars, [p for p in self.jars if p not in self.extra]
+        host = Player(self, "BramblePie", self.loader, 93, remote=True)
+        self.jars = every
+        self.open_first(host)
+        ok("the world opens without it")
+        port = self.online(host)
+        ben = self.member("Ben", 94, {})
+        ben.on_screen("Singleplayer", 240)
+        time.sleep(15)
+        ben.ask(f"worlds address 127.0.0.1:{port}")
+        time.sleep(1)
+        ben.ask(f"connect 127.0.0.1:{port}")
+        wait("who has it joins", lambda: "Ben" in host.ask("players"), 60)
+        wait("the mods are counted", lambda: host.ask("worlds sendmods " + account_id("Ben")).startswith("ok"), 30)
+        time.sleep(8)
+        if "world true" not in ben.ask("screen") or "Ben" not in host.ask("players"):
+            raise Failed("put out: " + ben.ask("screen"))
+        ok("who has it joins, and stays")
+        ben.end()
         host.end()
 
     def own(self):
@@ -1165,7 +1380,7 @@ class Test:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("side", choices=["client", "own", "ownlost", "ownrace", "voice", "server", "worlds", "fresh"])
+    parser.add_argument("side", choices=["client", "own", "ownlost", "ownrace", "voice", "server", "worlds", "fresh", "again", "minimap", "lacks"])
     parser.add_argument("mc")
     parser.add_argument("loader", choices=["fabric", "neoforge", "forge", "paper"])
     parser.add_argument("loader_version", help="for paper: latest")

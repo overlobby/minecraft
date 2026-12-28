@@ -142,6 +142,15 @@ final class Ui {
         *///?}
     }
 
+    /** Whether the game's loading screen covers everything, as it starts: a screen may be there behind it. */
+    static boolean loading() {
+        //? if >=26.2 {
+        return game().gui.overlay() != null;
+        //?} else {
+        /*return game().getOverlay() != null;
+        *///?}
+    }
+
     /** A line that only the host sees. */
     static void chat(Component line) {
         //? if >=26.2 {

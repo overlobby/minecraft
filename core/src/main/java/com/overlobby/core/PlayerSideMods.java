@@ -17,7 +17,11 @@ final class PlayerSideMods {
             "notenoughanimations", "skinlayers3d", "waveycapes", "firstperson", "betterthirdperson", "chat_heads", "chatanimation", "capes",
             "mousetweaks", "controlling", "searchables", "inventoryprofilesnext", "libipn", "invmove",
             "betterf3", "betteradvancements", "paginatedadvancements", "advancementplaques", "cherishedworlds", "cwb", "rrls", "drippyloadingscreen",
-            "dynamiccrosshair", "cutthrough", "freecam", "litematica", "malilib", "craftpresence", "resourcify");
+            "dynamiccrosshair", "cutthrough", "freecam", "litematica", "malilib", "craftpresence", "resourcify",
+            // What these bring or need, which NeoForge lists as mods of their own. Nothing of a world's either.
+            "xaerolib", "commonnetworking", "journeymap_api", "transition", "trender", "conditional_mixin", "dynamic_fps_common", "libbamboo",
+            "fabric_api_base", "fabric_block_view_api_v2", "fabric_renderer_api_v1", "fabric_rendering_data_attachment_v1",
+            "cloth_config", "iceberg", "konkrete", "melody", "fzzy_config", "unilib", "txnilib", "fancymenu");
 
     private PlayerSideMods() {}
 

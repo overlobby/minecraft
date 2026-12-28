@@ -106,8 +106,9 @@ that nobody plays depend on your [plan](https://overlobby.com/pricing).
 
 Everyone who can host needs the world's mods, even to join it. When they lack some, the mod says
 which, and can fetch them from Modrinth. To host, Minecraft, the loader and every mod must be the same as the
-world's. Only Fabric's own version may differ, and well-known mods that only change what you see, such as a
-minimap or shaders. Players who can't host join as they would without our mod,
+world's. Only Fabric's own version may differ, and well-known mods that only change what you see, such as
+Sodium or JourneyMap. The loader may still ask for one to join: NeoForge does for Xaero's Minimap, when
+the host has it. Players who can't host join as they would without our mod,
 whatever mods they have.
 
 ## On a server

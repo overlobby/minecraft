@@ -94,7 +94,7 @@ public final class SharedScreens {
             lookedWhoHosts = true;
             return;
         }
-        if (!(Ui.shown() instanceof TitleScreen)) return;
+        if (!(Ui.shown() instanceof TitleScreen) || Ui.loading()) return;
         List<World> worlds = Local.worldsIfMade().list().stream().filter(World::shared).toList();
         // The gate tells of each world by itself: the first that somebody hosts is enough.
         lookedWhoHosts = !worlds.isEmpty() && worlds.stream().allMatch(World::hostKnown);

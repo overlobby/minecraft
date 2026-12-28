@@ -163,6 +163,41 @@ final class Remote {
                         .map(l -> ((WorldSelectionList) l).children().stream().map(e -> e.getClass().getSimpleName()).toList().toString())
                         .findFirst().orElse("no list"));
             }
+            // Our notes that are on screen or about to be, by their words.
+            case "toasts" -> {
+                //? if >=26.2 {
+                try {
+                    var manager = game.gui.toastManager();
+                    List<Object> all = new ArrayList<>((java.util.Collection<?>) field(manager, "queued"));
+                    for (Object shown : (List<?>) field(manager, "visibleToasts")) all.add(field(shown, "toast"));
+                    List<String> said = new ArrayList<>();
+                    for (Object one : all) {
+                        if (one.getClass().getSimpleName().equals("NoteToast")) said.add(field(one, "first") + " / " + field(one, "second"));
+                    }
+                    return String.join(" | ", said);
+                } catch (ReflectiveOperationException e) {
+                    return "error " + e;
+                }
+                //?} else {
+                /*return "error: only from 26.2 on";
+                *///?}
+            }
+            // Whether the game's loading screen covers everything.
+            case "loading" -> {
+                //? if >=26.2 {
+                return String.valueOf(game.gui.overlay() != null);
+                //?} else {
+                /*return String.valueOf(game.getOverlay() != null);
+                *///?}
+            }
+            // What the page of missing mods names.
+            case "lines" -> {
+                try {
+                    return String.valueOf(field(screen(), "lines"));
+                } catch (ReflectiveOperationException e) {
+                    return "error " + e;
+                }
+            }
             case "calls" -> {
                 return String.join(" | ", FakeCore.CALLS);
             }
@@ -212,6 +247,12 @@ final class Remote {
             }
         }
         return "ok";
+    }
+
+    private static Object field(Object of, String name) throws ReflectiveOperationException {
+        var field = of.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(of);
     }
 
     /** Where somebody plays from, and what they have. */
