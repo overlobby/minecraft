@@ -9,7 +9,7 @@ import java.util.List;
 /**
  * The mods of Forge and NeoForge, asked by name: their classes differ between versions more than
  * what we ask of them. Neither says reliably which mods run only on the player's side, so all are
- * listed.
+ * listed, and the check against a world leaves out those we know.
  */
 public final class LoaderMods {
     private LoaderMods() {}

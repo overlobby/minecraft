@@ -159,4 +159,21 @@ class FriendsTest {
         assertFalse(again.suggested("leave /saves/Our base"));
         assertTrue(again.ask());
     }
+
+    @Test
+    void aWorldGoesOnlineAgainUntilTheHostGoesOffline(@TempDir Path folder) throws Exception {
+        Path file = folder.resolve("settings.properties");
+        Settings settings = new Settings(file, Runnable::run, false);
+        settings.suggest("play /saves/Our base");
+        assertFalse(settings.online("/saves/Our base 1"));
+        settings.online("/saves/Our base 1", true);
+        assertFalse(Files.readString(file).contains("Our base"));
+        Settings again = new Settings(file, Runnable::run, false);
+        assertTrue(again.online("/saves/Our base 1"));
+        assertFalse(again.online("/saves/Our base 2"));
+        again.online("/saves/Our base 1", false);
+        Settings last = new Settings(file, Runnable::run, false);
+        assertFalse(last.online("/saves/Our base 1"));
+        assertTrue(last.suggested("play /saves/Our base"));
+    }
 }

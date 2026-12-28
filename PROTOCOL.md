@@ -1010,7 +1010,8 @@ Written by the API. The gate reads it with every request.
 - **Who may host.** A mod claims (10) only if the world's list has its own hash, or would have it with this
   game's `loader_version` when the `loader` of both is `fabric`. It then claims with the world's
   `hash` and sends the world's list in MODS (15), so the stored list stays as it is. With Forge and NeoForge the
-  version must be the same: it can change what is in a world. The gate and the API compare hashes alone.
+  version must be the same: it can change what is in a world. Mods known to run only on the player's side
+  (`PlayerSideMods` in `core`) don't count, on either side, whatever their version. The gate and the API compare hashes alone.
 - **Matching.** After the person presses the button: `POST
   https://api.modrinth.com/v2/version_files` with `{"hashes": [sha512...], "algorithm":
   "sha512"}`; for each answer, the file whose `hashes.sha512` is the one asked, from its

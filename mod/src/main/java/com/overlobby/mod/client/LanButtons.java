@@ -54,7 +54,10 @@ public final class LanButtons {
     /** The world was open already, so only our switch has changed. */
     public static void apply() {
         WorldSide world = WorldSide.current();
-        if (world == null || !world.isPublished()) return;
+        if (world == null) return;
+        // Also when the screen has closed the world to the network by now.
+        if (!world.wanted()) OnlineAgain.stop(world);
+        if (!world.isPublished()) return;
         if (world.wanted()) {
             world.share();
         } else {

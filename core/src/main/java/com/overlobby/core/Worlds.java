@@ -461,7 +461,8 @@ public interface Worlds {
     /**
      * How this game's mods differ from a world's.
      *
-     * @param same          this game may host it: nothing differs, but for the version of Fabric's loader
+     * @param same          this game may host it: nothing differs, but for the version of Fabric's loader and
+     *                      mods that only run on the player's side ({@link PlayerSideMods}), which are in no list here
      * @param loaderDiffers another loader, or for Forge and NeoForge, which can change what is in a world,
      *                      another version of it
      * @param missing       the world's mods this game lacks or has in another file
@@ -477,13 +478,15 @@ public interface Worlds {
             Map<String, Mod> theirs = new HashMap<>();
             for (Mod m : world.mods()) theirs.put(m.id(), m);
             List<Mod> missing = world.mods().stream().filter(m -> {
+                if (PlayerSideMods.has(m.id())) return false;
                 Mod o = mine.get(m.id());
                 return o == null || !o.sha512().equals(m.sha512());
             }).toList();
-            List<Mod> extra = ours.mods().stream().filter(m -> !theirs.containsKey(m.id())).toList();
+            List<Mod> extra = ours.mods().stream().filter(m -> !theirs.containsKey(m.id()) && !PlayerSideMods.has(m.id())).toList();
             boolean game = !world.gameVersion().equals(ours.gameVersion());
             boolean loader = !world.loader().equals(ours.loader()) || !world.loaderVersion().equals(ours.loaderVersion());
-            return new ModCheck(world.hash().equals(ours.hash()), game, loader, missing, extra, world);
+            boolean same = world.hash().equals(ours.hash()) || !game && !loader && missing.isEmpty() && extra.isEmpty();
+            return new ModCheck(same, game, loader, missing, extra, world);
         }
     }
 

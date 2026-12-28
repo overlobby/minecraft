@@ -92,12 +92,12 @@ class WorldPartsTest {
     void modLists() throws Exception {
         String a = "a".repeat(128);
         Worlds.ModList world = new Worlds.ModList("26.4", "fabric", "0.17.2",
-                List.of(new Worlds.Mod("lithium", "Lithium", "1.0", a), new Worlds.Mod("sodium", "Sodium", "2.0", "b".repeat(128))));
+                List.of(new Worlds.Mod("lithium", "Lithium", "1.0", a), new Worlds.Mod("botania", "Botania", "2.0", "b".repeat(128))));
         Worlds.ModList ours = new Worlds.ModList("26.4", "fabric", "0.17.2",
                 List.of(new Worlds.Mod("lithium", "Lithium", "1.0", a), new Worlds.Mod("voice", "Voice", "1.0", "c".repeat(128))));
         Worlds.ModCheck c = Worlds.ModCheck.of(world, ours);
         assertFalse(c.same());
-        assertEquals(List.of("sodium"), c.missing().stream().map(Worlds.Mod::id).toList());
+        assertEquals(List.of("botania"), c.missing().stream().map(Worlds.Mod::id).toList());
         assertEquals(List.of("voice"), c.extra().stream().map(Worlds.Mod::id).toList());
         assertTrue(Worlds.ModCheck.of(world, world).same());
         assertTrue(Worlds.ModCheck.of(world, new Worlds.ModList("26.5", "fabric", "0.17.2", world.mods())).gameDiffers());
@@ -114,6 +114,22 @@ class WorldPartsTest {
             assertFalse(other.same());
             assertTrue(other.loaderDiffers());
         }
+        // A mod that only changes what its player sees may be there or not, or in another version.
+        Worlds.Mod create = new Worlds.Mod("create", "Create", "6.0", a);
+        Worlds.Mod minimap = new Worlds.Mod("xaerominimap", "Xaero's Minimap", "1", a);
+        Worlds.ModList with = new Worlds.ModList("26.4", "neoforge", "1", List.of(create, minimap));
+        Worlds.ModList without = new Worlds.ModList("26.4", "neoforge", "1", List.of(create));
+        Worlds.ModList newer = new Worlds.ModList("26.4", "neoforge", "1",
+                List.of(create, new Worlds.Mod("xaerominimap", "Xaero's Minimap", "2", "b".repeat(128))));
+        for (Worlds.ModList one : List.of(with, without, newer)) {
+            for (Worlds.ModList two : List.of(with, without, newer)) assertTrue(Worlds.ModCheck.of(one, two).same());
+        }
+        // Everything else still counts, beside it too.
+        Worlds.ModCheck lacks = Worlds.ModCheck.of(with, new Worlds.ModList("26.4", "neoforge", "1", List.of(minimap)));
+        assertFalse(lacks.same());
+        assertEquals(List.of(create), lacks.missing());
+        assertFalse(Worlds.ModCheck.of(with, new Worlds.ModList("26.4", "neoforge", "2", List.of(create))).same());
+        assertFalse(Worlds.ModCheck.of(new Worlds.ModList("26.4", "neoforge", "1", List.of(minimap)), without).same());
         // The order of the mods doesn't change the hash.
         assertEquals(world.hash(), new Worlds.ModList("26.4", "fabric", "0.17.2", List.of(world.mods().get(1), world.mods().get(0))).hash());
 

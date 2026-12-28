@@ -36,6 +36,7 @@ public final class Screens {
         }
         AskToast.look(world);
         ShareToast.look(world);
+        OnlineAgain.look(world);
         Away.tick(world);
         Tries.Try failed = world == null ? null : world.tries().news();
         if (failed != null) Ui.toast(new NoteToast(failed.title(), failed.line(Mod.gameVersion())));

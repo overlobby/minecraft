@@ -265,6 +265,15 @@ public final class Sharing {
         settings.suggest(what);
     }
 
+    /** Whether this world goes online as it is opened: a friend joined it, and the host didn't go offline since. */
+    public boolean goesOnline(String world) {
+        return settings.online(world);
+    }
+
+    public void goesOnline(String world, boolean on) {
+        settings.online(world, on);
+    }
+
     private Overlobby core() {
         if (core == null) {
             core = factory.apply(setup);

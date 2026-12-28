@@ -320,7 +320,7 @@ final class SharedWorlds implements Worlds {
                 if (!st.modsHash().equals(n.mods.hash()) || !st.gameVersion().equals(n.mods.gameVersion())) {
                     ModList theirs = Mods.read(g.get(n.id, "/mods"));
                     check = theirs == null ? new ModCheck(false, true, true, List.of(), List.of(), null) : ModCheck.of(theirs, n.mods);
-                    // The world's own, which may name another version of Fabric's loader: it stays as it is.
+                    // The world's own, which may name another version of Fabric's loader or other player-side mods: it stays as it is.
                     if (check.same()) list = theirs;
                 }
                 Saver saver = new Saver(g, n.id, memory.worldDir(n.id));

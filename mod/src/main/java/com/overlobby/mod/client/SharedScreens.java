@@ -20,6 +20,8 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.resources.language.I18n;
 
@@ -34,6 +36,8 @@ public final class SharedScreens {
     private static boolean wasSignedIn;
     private static Status seen = Status.IDLE;
     private static String saidKept = "";
+    /** Who hosts was looked at since the game started, for the note on the title screen. */
+    private static boolean lookedWhoHosts;
 
     private SharedScreens() {}
 
@@ -80,6 +84,28 @@ public final class SharedScreens {
         Joined.tick();
         Hosts.takeAccepted();
         ShareSwitch.tick();
+        if (!lookedWhoHosts) sayWhoHosts();
+    }
+
+    /** "Ben is hosting", "Our base": once, on the title screen the game starts with. */
+    private static void sayWhoHosts() {
+        // In a world, or past the list that shows it: too late to be news.
+        if (Ui.game().level != null || Ui.shown() instanceof SelectWorldScreen) {
+            lookedWhoHosts = true;
+            return;
+        }
+        if (!(Ui.shown() instanceof TitleScreen)) return;
+        List<World> worlds = Local.worldsIfMade().list().stream().filter(World::shared).toList();
+        // The gate tells of each world by itself: the first that somebody hosts is enough.
+        lookedWhoHosts = !worlds.isEmpty() && worlds.stream().allMatch(World::hostKnown);
+        String me = Ui.game().getUser().getName();
+        for (World w : worlds) {
+            // This account may host it from another computer.
+            if (w.hostedBy().isEmpty() || w.hostedBy().equals(me)) continue;
+            lookedWhoHosts = true;
+            Ui.toast(new NoteToast(Words.get("list.playing", Words.clean(w.hostedBy(), 32)), Words.clean(w.name(), 64)));
+            return;
+        }
     }
 
     private static void changed(Status now) {
@@ -129,6 +155,11 @@ public final class SharedScreens {
         // This game follows the world to its next host: the waiting page says so, and joins.
         boolean moved = now.ended() == Ended.HANDED_OVER || now.ended() == Ended.HOSTED_ELSEWHERE;
         if (moved && Ui.shown() instanceof MovingPage) return;
+        // Someone opened it just before: this game joins them.
+        if (now.ended() == Ended.HOSTED_ELSEWHERE && w != null && !inWorld) {
+            Ui.show(new MovingPage(Ui.server(Words.clean(w.name(), 64), w.address()), now.hostName(), hostingNow(now.hostName())));
+            return;
+        }
         String text = ended(now);
         if (!text.isEmpty()) Ui.show(new NoticePage(text, inWorld ? null : Ui.worldList()));
     }

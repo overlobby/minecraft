@@ -106,7 +106,8 @@ that nobody plays depend on your [plan](https://overlobby.com/pricing).
 
 Everyone who can host needs the world's mods, even to join it. When they lack some, the mod says
 which, and can fetch them from Modrinth. To host, Minecraft, the loader and every mod must be the same as the
-world's. Only Fabric's own version may differ. Players who can't host join as they would without our mod,
+world's. Only Fabric's own version may differ, and well-known mods that only change what you see, such as a
+minimap or shaders. Players who can't host join as they would without our mod,
 whatever mods they have.
 
 ## On a server
@@ -126,7 +127,8 @@ the plugin, `config/overlobby.properties` for the mod on a server.
 ## What is sent to us
 
 Nothing until you go online or sign in. A world goes online when you press **Go online**, or turn
-**Friends online** on; a server when it starts. Then:
+**Friends online** on. Once a friend has joined it, it goes online each time you open it, until you press
+**Go offline**. A server when it starts. Then:
 
 - The public half of a key made on your computer. It is how we know that the address is yours.
 - Your system (such as Windows), and the versions of Minecraft, the loader and this mod.
@@ -160,7 +162,7 @@ When a world needs mods you lack and you press **Get them**, the hashes of those
 
 In there: the key (`identity`), your address and the locations used last, the list of our
 locations, who you let in and blocked (`players.txt`), and your settings, with the suggestions you
-had. Whoever has `identity` has your address, so keep it to yourself.
+had and which worlds go online by themselves. Whoever has `identity` has your address, so keep it to yourself.
 
 Shared worlds add these:
 

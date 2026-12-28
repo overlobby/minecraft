@@ -272,6 +272,7 @@ public final class Hosting implements WorldHooks {
      * listening, so {@link com.overlobby.mod.Gate} turns everyone away, and who is in it is sent out.
      */
     static void goOffline(WorldSide world) {
+        OnlineAgain.stop(world);
         world.unshare();
         //? if >=26.2 {
         IntegratedServer server = Ui.game().getSingleplayerServer();

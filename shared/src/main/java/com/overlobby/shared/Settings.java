@@ -15,7 +15,7 @@ import java.util.concurrent.Executor;
 /** The few things we remember, in a file people may edit. */
 public final class Settings {
     /** More than anybody has worlds; the oldest go. */
-    private static final int MOST_SUGGESTED = 200;
+    private static final int MOST_REMEMBERED = 200;
 
     private final Path file;
     private final Executor disk;
@@ -25,6 +25,8 @@ public final class Settings {
     private volatile String location = "";
     /** What was suggested once and is not again, the oldest first. */
     private final Set<String> suggested = new LinkedHashSet<>();
+    /** Worlds that go online as they are opened, the oldest first. */
+    private final Set<String> online = new LinkedHashSet<>();
 
     public Settings(Path file, Executor disk, boolean server) {
         this.file = file;
@@ -41,7 +43,8 @@ public final class Settings {
         ask = Boolean.parseBoolean(saved.getProperty("ask", "false").trim());
         enabled = Boolean.parseBoolean(saved.getProperty("enabled", "true").trim());
         location = saved.getProperty("location", "").trim();
-        for (String one : saved.getProperty("suggested", "").trim().split(" ")) if (!one.isEmpty()) remember(one);
+        for (String one : saved.getProperty("suggested", "").trim().split(" ")) if (!one.isEmpty()) remember(suggested, one);
+        for (String one : saved.getProperty("online", "").trim().split(" ")) if (!one.isEmpty()) remember(online, one);
         if (server && Files.notExists(file)) save();
     }
 
@@ -75,12 +78,21 @@ public final class Settings {
 
     /** Never suggests this again. */
     public synchronized void suggest(String what) {
-        if (remember(key(what))) save();
+        if (remember(suggested, key(what))) save();
     }
 
-    private boolean remember(String key) {
-        boolean added = suggested.add(key);
-        if (suggested.size() > MOST_SUGGESTED) suggested.remove(suggested.iterator().next());
+    /** Whether this world goes online as it is opened. */
+    public synchronized boolean online(String world) {
+        return online.contains(key(world));
+    }
+
+    public synchronized void online(String world, boolean on) {
+        if (on ? remember(online, key(world)) : online.remove(key(world))) save();
+    }
+
+    private static boolean remember(Set<String> in, String key) {
+        boolean added = in.add(key);
+        if (in.size() > MOST_REMEMBERED) in.remove(in.iterator().next());
         return added;
     }
 
@@ -96,7 +108,7 @@ public final class Settings {
                         "enabled=" + enabled,
                         "# Empty: the best one. Or one that \"/overlobby location\" shows.",
                         "location=" + location)
-                : List.of("ask=" + ask, "suggested=" + String.join(" ", suggested));
+                : List.of("ask=" + ask, "suggested=" + String.join(" ", suggested), "online=" + String.join(" ", online));
         disk.execute(() -> {
             try {
                 Path next = file.resolveSibling(file.getFileName() + ".new");
