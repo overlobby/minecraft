@@ -11,6 +11,7 @@
     smoke/run.sh minimap 26.4 neoforge 26.4.0.34-beta --mod JOURNEYMAP.jar --mod FERRITECORE.jar
     smoke/run.sh cleanup 26.4 fabric 0.20.1
     smoke/run.sh lacks 26.4 neoforge 26.4.0.34-beta --mod XAEROMINIMAP.jar
+    smoke/run.sh mapless 26.4 fabric 0.20.1 --mod XAEROMINIMAP.jar --mod FABRIC_API.jar [--mod FARMERSDELIGHT.jar]
     smoke/run.sh waypoints 26.4 fabric 0.20.1 --mod XAEROMINIMAP.jar --mod FABRIC_API.jar [--shots FOLDER]
 
 client: one player opens a world; a second one, without any mod, joins, waits, is let in, removed and
@@ -20,7 +21,9 @@ command. worlds: every screen of Share, against sample worlds, with a second pla
 mod and a third who is new to it (fresh: only that one). again: a world a friend joined goes online by itself, also after
 the game was closed, until the host goes offline; and from 26.2 on, who hosts is said as the game starts, and a world
 somebody else just opened is joined. minimap: a player-side mod only the host has is not asked for, and another mod is. lacks: a world played with a
-player-side mod is opened without it, and a friend who has it joins. waypoints: a friend's
+player-side mod is opened without it, and a friend who has it joins. mapless (from 1.21 on): a friend without the
+host's minimap joins, though it adds effects to the game, and is never sent one of those; with Farmer's Delight on both
+sides, its effects are the same for both, and who lacks it is refused. waypoints: a friend's
 waypoints in Xaero's Minimap follow a shared world that they join, host and join again, and no other world's change; two
 others have no minimap. cleanup: land the host only passed by is taken out of the open world, what they left stays,
 and the game makes the land again. Needs Docker, the JDKs in ~/.jdks, and the jars of :mod:<target>:build and
@@ -671,6 +674,74 @@ class Test:
         ben.end()
         host.end()
 
+    def mapless(self):
+        """The host has all of --mod, Ben all but the first, which is Xaero's Minimap; Cleo lacks Farmer's Delight too, if it is there."""
+        host = self.host()
+        port = self.online(host)
+        every, self.jars = self.jars, [p for p in self.jars if p != self.extra[0]]
+        ben = self.member("Ben", 92, {})
+        self.jars = every
+        self.tries(ben, port)
+        wait("who lacks the minimap joins", lambda: "Ben" in host.ask("players"), 60)
+        time.sleep(20)
+        self.plays(ben, host, "without the minimap")
+        for entries in ("fabricEntries", "neoForgeEntries"):
+            if (entries + "=true" in host.ask("hooks")) != entries.lower().startswith(self.loader):
+                raise Failed("the hook is not as it should be: " + entries)
+
+        # The friend's game doesn't know the minimap's effects, and one would end their connection.
+        for command in ("give Ben xaerominimap:no_minimap 60", "clear Ben xaerominimap:no_minimap",
+                        "give Ben xaerominimap:no_minimap 600"):
+            host.ask("console effect " + command)
+            time.sleep(1)
+        # A fall there would take the effect from them.
+        host.ask("console gamemode creative Ben")
+        host.ask("console execute in minecraft:the_nether run tp Ben 0 100 0")
+        time.sleep(5)
+        self.plays(ben, host, "with an effect of the minimap")
+        self.leaves(ben)
+        self.tries(ben, port)
+        wait("they join again", lambda: "Ben" in host.ask("players"), 60)
+        time.sleep(5)
+        self.plays(ben, host, "again, still with that effect")
+        host.ask("console effect clear @a")
+
+        farmers = [p for p in self.extra if "farmersdelight" in p.name.lower()]
+        effects = ["minecraft:speed", "minecraft:infested"] + (["farmersdelight:nourishment", "farmersdelight:comfort"] if farmers else [])
+        for effect in effects:
+            host.ask(f"console effect give @a {effect} 60")
+        time.sleep(3)
+        theirs = [sorted(p.ask("sees").split(" | ")[0].split()[1:]) for p in (host, ben)]
+        if theirs[0] != theirs[1] or sorted(e.split("=")[0] for e in theirs[0]) != sorted(effects):
+            raise Failed(f"not the same effects: {theirs}")
+        ok("the other effects are the same for both: " + " ".join(theirs[1]))
+        ben.end()
+
+        if farmers:
+            self.jars = [p for p in self.jars if p not in (self.extra[0], *farmers)]
+            cleo = self.member("Cleo", 93, {})
+            self.jars = every
+            self.tries(cleo, port)
+            wait("who lacks a mod with things of its own is refused", lambda: re.search("Disconnect|Connection Lost", cleo.ask("screen")), 60)
+            if "Cleo" in host.ask("players"):
+                raise Failed("Cleo came in")
+            ok("who lacks Farmer's Delight is refused: " + cleo.ask("screen"))
+            cleo.end()
+        host.end()
+
+    def tries(self, player, port):
+        """Joins from the title screen, if the host's game lets them."""
+        player.on_screen("Singleplayer", 240)
+        time.sleep(15)
+        player.ask(f"worlds address 127.0.0.1:{port}")
+        time.sleep(1)
+        player.ask(f"connect 127.0.0.1:{port}")
+
+    def plays(self, player, host, how):
+        if "world true" not in player.ask("screen") or player.name not in host.ask("players"):
+            raise Failed(f"{player.name} is out, {how}: " + player.ask("screen"))
+        ok(f"{player.name} plays {how}")
+
     def waypoints(self):
         """
         Ben has all of --mod, Anna all but the first, which is the minimap. The world goes from Anna to Ben, back, and to Ben again, as a copy
@@ -810,7 +881,7 @@ class Test:
         self.own_world(ben, record)
         ben.end()
 
-        # Cleo has no minimap either, and joins Anna: the loaders keep them out of Ben's, as his adds effects to the game.
+        # Cleo has no minimap either, and joins Anna.
         every, self.jars = self.jars, [p for p in self.jars if p != self.extra[0]]
         cleo = self.member("Cleo", 93, {})
         self.jars = every
@@ -1908,7 +1979,7 @@ class Test:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("side", choices=["client", "own", "ownlost", "ownrace", "voice", "server", "worlds", "fresh", "again", "minimap", "lacks",
+    parser.add_argument("side", choices=["client", "own", "ownlost", "ownrace", "voice", "server", "worlds", "fresh", "again", "minimap", "lacks", "mapless",
                                          "waypoints", "cleanup"])
     parser.add_argument("mc")
     parser.add_argument("loader", choices=["fabric", "neoforge", "forge", "paper"])

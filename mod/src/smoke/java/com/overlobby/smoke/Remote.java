@@ -207,7 +207,7 @@ final class Remote {
             case "hooks" -> {
                 StringBuilder placed = new StringBuilder();
                 for (String hook : List.of("door", "commands", "status", "stop", "loaded", "published", "tick",
-                        "clientTick", "keys", "pause", "lan", "openShared", "askOwner", "owner", "ownFile", "came", "went", "stayAway", "place", "answered", "stayWithPack", "worldInfo", "worldList", "signIn", "staySignedOut", "chunkFiles")) {
+                        "clientTick", "keys", "pause", "lan", "openShared", "askOwner", "owner", "ownFile", "came", "went", "stayAway", "place", "answered", "stayWithPack", "worldInfo", "worldList", "signIn", "staySignedOut", "chunkFiles", "effects", "fabricEntries", "neoForgeEntries")) {
                     placed.append(hook).append('=').append(Hooks.has(hook)).append(' ');
                 }
                 return placed.toString();
@@ -219,6 +219,25 @@ final class Remote {
             case "players" -> {
                 var server = game.getSingleplayerServer();
                 return server == null ? "no server" : String.join(",", server.getPlayerNames());
+            }
+            // What this player's own game makes of their effects, the thing in their hand and the block under them.
+            case "sees" -> {
+                //? if >=1.21 {
+                if (game.player == null) return "no world";
+                StringBuilder seen = new StringBuilder("effects");
+                for (var one : game.player.getActiveEffects()) {
+                    var effect = one.getEffect().value();
+                    var effects = net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT;
+                    seen.append(' ').append(effects.getKey(effect)).append('=').append(effect.getDisplayName().getString().replace(' ', '_'))
+                            .append('#').append(effects.getId(effect));
+                }
+                var hand = game.player.getMainHandItem();
+                return seen + " | hand " + hand.getItem() + "=" + hand.getHoverName().getString() + " | on "
+                        + game.level.getBlockState(game.player.blockPosition().below()).getBlock() + " | in "
+                        + game.level.dimension() + " | health " + game.player.getHealth();
+                //?} else {
+                /*return "error: only from 1.21 on";
+                *///?}
             }
             // Whether this world checks Minecraft accounts: one that doesn't may not go online.
             case "accounts" -> game.getSingleplayerServer().setUsesAuthentication(value.equals("true"));
