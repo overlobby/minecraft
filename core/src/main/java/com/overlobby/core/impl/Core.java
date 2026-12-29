@@ -2,11 +2,13 @@ package com.overlobby.core.impl;
 
 import com.overlobby.core.JsonReader;
 import com.overlobby.core.Overlobby;
+import com.overlobby.core.QuietLand;
 import com.overlobby.core.Worlds;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -20,6 +22,7 @@ import java.util.TreeMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -146,6 +149,17 @@ public final class Core implements Overlobby {
         worlds = new SharedWorlds(log, work, events, setup.folder().resolve("worlds"), new WorldLinks(), () -> list,
                 () -> signedIn, setup.kind() == Kind.SERVER);
         start();
+    }
+
+    /** For {@link QuietLand}. */
+    public static QuietLand quietLand(Path world, List<QuietLand.Place> keep,
+            BooleanSupplier stop, QuietLand.Progress progress) throws IOException {
+        return Quiet.find(world, keep, stop, progress);
+    }
+
+    /** For {@link QuietLand#stamps}. */
+    public static int[] regionStamps(Path dimension, int x, int z) throws IOException {
+        return Quiet.stamps(dimension, x, z);
     }
 
     /** For {@link JsonReader#read}: the classes of {@code core.impl} are not seen outside it. */

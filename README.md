@@ -102,6 +102,12 @@ that nobody plays depend on your [plan](https://overlobby.com/pricing).
 - Your waypoints in Xaero's Minimap come along, whoever hosts. The parts of its world map you have
   seen don't: that map is one for when you host and one for when you join.
 - **Rewind** takes the world, or one player, back to an earlier save. "Before a rewind" undoes one.
+- The Friends screen shows how large the world is and how large it may be. At the limit, saving stops;
+  the mod says so from 80% on.
+- **Free up space**, offered from then on to the owner while they host: takes out land that players only passed by.
+  Minecraft makes it again when somebody goes back. Land where somebody spent a minute stays, and so does
+  what players left behind, such as a chest or a pet, with the land around it. So does land that the
+  world's seed doesn't make, as in a map somebody built. The mod shows what goes on a map first.
 - **Stop sharing**, in Settings: nobody else can open it, and we delete our copy after 30 days. Your
   world stays open, and on your computer. The address is your game's again, unless your game has another one
   by then. Shared again, the world takes the address your game is online at.

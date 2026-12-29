@@ -50,6 +50,8 @@ final class WorldSession {
     volatile boolean keepFailed;
     long blockedUntil;
     String blockedCode = "";
+    /** Land was taken out of the world while a save was on its way. */
+    boolean shrunk;
     long blockedLimit;
     int warmFails;
     boolean checked;

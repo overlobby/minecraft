@@ -235,6 +235,14 @@ public interface Worlds {
     void saved();
 
     /**
+     * Land was taken out of the hosted world ({@link QuietLand}): it is saved now, also if the gate refused
+     * the last save as too large and the next would wait.
+     */
+    default void shrunk() {
+        saved();
+    }
+
+    /**
      * The game began to stop the hosted world by its own way (the death screen, the window closed), and
      * saves it as it stops: no tick meanwhile is no frozen game. {@link #quit} follows once it has stopped.
      */

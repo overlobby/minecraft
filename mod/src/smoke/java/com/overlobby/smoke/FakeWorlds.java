@@ -130,6 +130,11 @@ final class FakeWorlds implements Worlds {
             case "failing" -> setStatus(status(Phase.HOSTING, "",
                     new Save(System.currentTimeMillis() - 7 * 60_000, true, "offline", 7 * 60, 310L << 20, 3L << 30),
                     null, Progress.NONE));
+            // The world takes this many MB.
+            case "size" -> setStatus(status(Phase.HOSTING, "",
+                    new Save(System.currentTimeMillis() - 20_000, false, "", 0, Long.parseLong(arg) << 20, 3L << 30), null, Progress.NONE));
+            case "full" -> setStatus(status(Phase.HOSTING, "",
+                    new Save(System.currentTimeMillis() - 7 * 60_000, true, "too_large", 7 * 60, 3174L << 20, 3L << 30), null, Progress.NONE));
             case "anyway" -> anyway = true;
             case "unconfirmed" -> unconfirmed = true;
             case "confirm" -> unconfirmed = false;
@@ -425,6 +430,7 @@ final class FakeWorlds implements Worlds {
 
     @Override public void ticked() {}
     @Override public void saved() {}
+    @Override public void shrunk() { note("shrunk"); }
     @Override public void stopping() { note("stopping"); }
 
     @Override

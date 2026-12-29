@@ -39,6 +39,12 @@ final class Saver {
         static Result failed(String code, Map<?, ?> body) {
             return new Result(code, null, List.of(), 0, List.of(), body, true, 0);
         }
+
+        /** With the world's size, when that is what was refused before anything was sent. */
+        static Result refused(Gate.Refused e) {
+            long size = e.body.get("size") instanceof Long n ? n : 0;
+            return new Result(e.code, null, List.of(), 0, List.of(), e.body, true, size);
+        }
     }
 
     private final Gate gate;

@@ -67,6 +67,12 @@ final class Ui {
         return new PlainTextButton(x, y, width, font.lineHeight, Game.text(text), pressed -> action.run(), font);
     }
 
+    /** Text that leads somewhere: underlined, in its own colour. */
+    static Button link(int x, int y, String text, int color, Font font, Runnable action) {
+        return new PlainTextButton(x, y, font.width(text), font.lineHeight,
+                Game.text(text).withStyle(style -> style.withColor(color & 0xFFFFFF).withUnderlined(true)), pressed -> action.run(), font);
+    }
+
     /** The arrow of the game's books. */
     static Button turn(int x, int y, boolean next, Runnable action) {
         return new PageButton(x, y, next, pressed -> action.run(), true);

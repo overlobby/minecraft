@@ -207,7 +207,7 @@ final class Remote {
             case "hooks" -> {
                 StringBuilder placed = new StringBuilder();
                 for (String hook : List.of("door", "commands", "status", "stop", "loaded", "published", "tick",
-                        "clientTick", "keys", "pause", "lan", "openShared", "askOwner", "owner", "ownFile", "came", "went", "stayAway", "place", "answered", "stayWithPack", "worldInfo", "worldList", "signIn", "staySignedOut")) {
+                        "clientTick", "keys", "pause", "lan", "openShared", "askOwner", "owner", "ownFile", "came", "went", "stayAway", "place", "answered", "stayWithPack", "worldInfo", "worldList", "signIn", "staySignedOut", "chunkFiles")) {
                     placed.append(hook).append('=').append(Hooks.has(hook)).append(' ');
                 }
                 return placed.toString();
@@ -241,8 +241,11 @@ final class Remote {
             }
             case "console" -> {
                 var server = game.getSingleplayerServer();
-                //? if >=1.20.5
+                //? if >=1.19 {
                 server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), value));
+                //?} else {
+                /*server.execute(() -> server.getCommands().performCommand(server.createCommandSourceStack(), value));
+                *///?}
             }
             case "quit" -> game.stop();
             default -> {

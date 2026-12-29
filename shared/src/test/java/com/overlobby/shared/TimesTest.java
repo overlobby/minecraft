@@ -37,15 +37,15 @@ class TimesTest {
     }
 
     @Test
-    void theHostIsWarnedFromNinetyPercentOfTheLimit() {
+    void theHostIsWarnedFromEightyPercentOfTheLimit() {
         long gb = 1L << 30;
         assertFalse(SaveLines.nearLimit(new Save(0, false, "", 0, gb, 0)));
         assertFalse(SaveLines.nearLimit(new Save(0, false, "", 0, 2 * gb, 3 * gb)));
-        assertTrue(SaveLines.nearLimit(new Save(0, false, "", 0, 3 * gb - 3 * gb / 10, 3 * gb)));
+        assertTrue(SaveLines.nearLimit(new Save(0, false, "", 0, 3 * gb * 4 / 5 + 1, 3 * gb)));
         assertTrue(SaveLines.nearLimit(new Save(0, false, "", 0, 3 * gb, 3 * gb)));
         // Over it, saving fails and says so itself.
         assertFalse(SaveLines.nearLimit(new Save(0, false, "", 0, 3 * gb + 1, 3 * gb)));
-        assertEquals("This world uses 2.8 GB of its 3 GB. Make it smaller, or saving stops.",
+        assertEquals("This world uses 2.8 GB of its 3 GB. When it’s full, saving stops.",
                 SaveLines.nearLimitLine(new Save(0, false, "", 0, 3 * gb - gb / 5, 3 * gb)));
     }
 }

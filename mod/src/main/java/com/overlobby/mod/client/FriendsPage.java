@@ -6,6 +6,7 @@ import com.overlobby.core.Overlobby.State;
 import com.overlobby.core.Worlds;
 import com.overlobby.core.Worlds.People;
 import com.overlobby.core.Worlds.Role;
+import com.overlobby.core.Worlds.Save;
 import com.overlobby.core.Worlds.World;
 import com.overlobby.mod.Local;
 import com.overlobby.mod.WorldSaving;
@@ -20,6 +21,7 @@ import com.overlobby.shared.FriendsLayout;
 import com.overlobby.shared.FriendsLayout.Box;
 import com.overlobby.shared.FriendsLayout.Crowd;
 import com.overlobby.shared.Person;
+import com.overlobby.shared.SaveLines;
 import com.overlobby.shared.Tries;
 import com.overlobby.shared.Words;
 import java.net.URI;
@@ -44,6 +46,9 @@ final class FriendsPage extends Page {
     private static final int POINTED = 0x40FFFFFF;
     private static final int DIM = 0xFF6E6E78;
     private static final int SHARE_BUTTON = 50;
+    private static final int TRACK = 0xFF33333D;
+    /** Lines of a box that the world's size takes. */
+    private static final int SIZE_LINES = 3;
 
     /** How long "Address copied" stays after going online, in ticks: longer, as nobody pressed for it. */
     private static final int ONLINE_TICKS = 100;
@@ -99,7 +104,7 @@ final class FriendsPage extends Page {
     Object contents() {
         return Arrays.asList(friends(), waiting(), loading(), mayShare(), ShareSwitch.whyNot(world), onlyOwner(),
                 world.sharing().isShared(), open(), address(), guestRow(), guestLine(), copiedTicks > 0, asked(), world.tries().last(),
-                missed(), comesBack, ShareSwitch.waitsForEmail());
+                missed(), comesBack, ShareSwitch.waitsForEmail(), sizeShown(), SaveLines.nearlyFull(save()), CleanUpPage.can(SharedScreens.hosted()));
     }
 
     private List<Person> waiting() {
@@ -184,7 +189,9 @@ final class FriendsPage extends Page {
         if (!problem.isEmpty()) return new SharedScreens.Line(problem, true);
         boolean on = ShareSwitch.on(world);
         SharedScreens.Line saved = SharedScreens.saveLine();
+        if (on && SaveLines.full(save())) return new SharedScreens.Line(Words.get("save.full"), true);
         if ((on || ShareSwitch.failedToTurnOn()) && saved.wrong()) return saved;
+        if (sizeShown() && SaveLines.nearlyFull(save())) return new SharedScreens.Line(Words.get("save.almost_full"), true);
         String text = on ? Words.get(open() ? "status.open" : "status.closed")
                 : open() && copiedAsOpened && copiedTicks > 0 ? Words.get("status.open.copied") : Words.status(world.state());
         boolean voice = voiceFails();
@@ -344,7 +351,7 @@ final class FriendsPage extends Page {
     private void share(Box box, List<Friend> can) {
         String why = ShareSwitch.whyNot(world);
         header(box, Draw.KEY, "share.title", why.isEmpty() ? can.size() : 0, "share.line", Ui.LIME, Ui.LIME);
-        Box people = box.people();
+        Box people = box.people(sizeShown() ? SIZE_LINES : 0);
         int middle = box.x() + box.width() / 2;
         if (!why.isEmpty()) {
             int y = people.y() + 6;
@@ -361,6 +368,7 @@ final class FriendsPage extends Page {
         }
         if (loading()) draw(draw -> draw.centered(Words.get("shared.loading"), middle, people.y() + people.height() / 2 - 4, Ui.GREY));
         else crowd(people, can, false);
+        if (sizeShown()) size(box);
         String only = onlyOwner();
         if (!only.isEmpty()) {
             String text = fit(only, box.width() - 8);
@@ -371,6 +379,58 @@ final class FriendsPage extends Page {
             problem = "";
             ShareSwitch.press(world, null, this);
         }).active = mayShare();
+    }
+
+    private static Save save() {
+        return SharedScreens.status().save();
+    }
+
+    /** The world is shared and hosted here, and its size was measured. */
+    private boolean sizeShown() {
+        return ShareSwitch.on(world) && SharedScreens.hosted() != null && save().size() > 0 && save().limit() > 0;
+    }
+
+    /** How full the world is, over the box's button; under that what makes room. */
+    private void size(Box box) {
+        int x = box.x() + 10;
+        int room = box.width() - 20;
+        int y = box.button() - 31;
+        String title = Words.get("world_size");
+        draw(draw -> {
+            Save save = save();
+            boolean nearly = SaveLines.nearlyFull(save);
+            String of = Words.get("world_size.of", Words.size(save.size()), Words.size(save.limit()));
+            draw.text(title, x, y, Ui.GREY);
+            draw.text(of, x + room - font.width(of), y, nearly ? Ui.AMBER : Ui.WHITE);
+            draw.box(x, y + 11, room, 4, TRACK);
+            draw.box(x, y + 11, (int) (room * Math.min(save.size(), save.limit()) / Math.max(1, save.limit())), 4, nearly ? Ui.AMBER : Ui.LIME);
+        });
+        World w = SharedScreens.hosted();
+        if (w == null) return;
+        int under = y + 18;
+        int left = room;
+        if (SaveLines.nearlyFull(save()) && CleanUpPage.can(w)) {
+            String clean = Words.get("cleanup.title");
+            addRenderableWidget(Ui.link(x, under, clean, Ui.GREY, font, () -> Ui.show(new CleanUpPage(world, w, this))));
+            left -= font.width(clean) + 8;
+        }
+        if (save().limit() >= Ultra.WORLD) return;
+        String more = Words.size(Ultra.WORLD);
+        if (w.role() == Role.OWNER) {
+            String text = longest(left, Words.get("ultra", more), Words.get("ultra.short", more), Words.get("ultra.shortest"));
+            addRenderableWidget(Ui.link(x + room - font.width(text), under, text, Ui.LIME, font, () -> Ui.browse(Ultra.PAGE)));
+        } else if (SaveLines.nearlyFull(save())) {
+            // Only the owner's plan counts.
+            String owner = Words.clean(w.owner(), 32);
+            String text = fit(longest(room, Words.get("ultra.owner", owner, more), Words.get("ultra.owner.short", owner)), room);
+            draw(draw -> draw.text(text, x + room - font.width(text), under, Ui.GREY));
+        }
+    }
+
+    /** The first that has room, else the last. */
+    private String longest(int room, String... texts) {
+        for (String text : texts) if (font.width(text) <= room) return text;
+        return texts[texts.length - 1];
     }
 
     /** What sharing still needs. It goes on by itself, and friends can join meanwhile. */

@@ -990,7 +990,9 @@ final class SharedWorlds implements Worlds {
                             h.resumeSaving();
                         }
                         // The gate would refuse it only once its first pack is up, at every try.
-                        if (x.changed() > 0 && limit > 0 && x.next().size() > limit) throw new Gate.Refused(413, "too_large", Map.of("limit", limit));
+                        if (x.changed() > 0 && limit > 0 && x.next().size() > limit) {
+                            throw new Gate.Refused(413, "too_large", Map.of("limit", limit, "size", x.next().size()));
+                        }
                         return x;
                     };
                     // How far the upload is, for the host's screens: a first one takes long.
@@ -1002,7 +1004,7 @@ final class SharedWorlds implements Worlds {
                     r = last ? saveStill(n.saver, at, term, scan, repack, sent) : n.saver.save(at, term, scan, repack, sent);
                 }
             } catch (IOException | RuntimeException e) {
-                r = Saver.Result.failed(e instanceof Gate.Refused g ? g.code : "offline", e instanceof Gate.Refused g ? g.body : Map.of());
+                r = e instanceof Gate.Refused g ? Saver.Result.refused(g) : Saver.Result.failed("offline", Map.of());
             } finally {
                 if (resume[0]) {
                     try {
@@ -1082,6 +1084,8 @@ final class SharedWorlds implements Worlds {
             case "too_large", "ceiling" -> block(n, r.code(), REFUSED_WAIT);
             default -> {}
         }
+        if (n.shrunk && r.code().equals("too_large")) n.blockedUntil = 0;
+        n.shrunk = false;
         // Names from the world's folder may hold anything, control characters too.
         List<String> leftOut = r.leftOut().stream().map(x -> Text.clean(x, Names.MAX_BYTES + 80)).toList();
         if (!leftOut.isEmpty() && !leftOut.equals(n.leftOut)) {
@@ -1242,6 +1246,18 @@ final class SharedWorlds implements Worlds {
             WorldSession n = s;
             if (n == null || n.machine == null || n.machine.phase() != LockMachine.Phase.HOSTING || n.busy) return;
             n.clock.gameSaved(now());
+            save(n, false);
+        });
+    }
+
+    @Override
+    public void shrunk() {
+        onControl(() -> {
+            WorldSession n = s;
+            if (n == null || n.machine == null || n.machine.phase() != LockMachine.Phase.HOSTING || n.busy) return;
+            // One on its way read the world as it was before: being refused doesn't count.
+            n.shrunk = n.clock.saving();
+            if (n.blockedCode.equals("too_large")) n.blockedUntil = 0;
             save(n, false);
         });
     }

@@ -9,6 +9,7 @@
     smoke/run.sh worlds 26.4 fabric 0.20.1 [--shots FOLDER]
     smoke/run.sh again 26.4 fabric 0.20.1
     smoke/run.sh minimap 26.4 neoforge 26.4.0.34-beta --mod JOURNEYMAP.jar --mod FERRITECORE.jar
+    smoke/run.sh cleanup 26.4 fabric 0.20.1
     smoke/run.sh lacks 26.4 neoforge 26.4.0.34-beta --mod XAEROMINIMAP.jar
     smoke/run.sh waypoints 26.4 fabric 0.20.1 --mod XAEROMINIMAP.jar --mod FABRIC_API.jar [--shots FOLDER]
 
@@ -21,7 +22,9 @@ the game was closed, until the host goes offline; and from 26.2 on, who hosts is
 somebody else just opened is joined. minimap: a player-side mod only the host has is not asked for, and another mod is. lacks: a world played with a
 player-side mod is opened without it, and a friend who has it joins. waypoints: a friend's
 waypoints in Xaero's Minimap follow a shared world that they join, host and join again, and no other world's change; two
-others have no minimap. Needs Docker, the JDKs in ~/.jdks, and the jars of :mod:<target>:build and :mod:<target>:smokeJars.
+others have no minimap. cleanup: land the host only passed by is taken out of the open world, what they left stays,
+and the game makes the land again. Needs Docker, the JDKs in ~/.jdks, and the jars of :mod:<target>:build and
+:mod:<target>:smokeJars.
 """
 
 import argparse
@@ -36,6 +39,7 @@ import sys
 import tempfile
 import time
 
+import land
 from accounts import Accounts, account_id
 from game import Box, CACHE, client_command, server_command
 
@@ -1424,6 +1428,196 @@ class Test:
         host.end()
         self.fresh()
 
+    def cleanup(self):
+        """Free up space, on a world that is open: checked in the world's files, not by what the mod says."""
+        host = Player(self, "Anna", self.loader, 91, remote=True, props={"overlobby.smoke.account": "acct"})
+        wait("the game starts", lambda: host.try_ask("screen"), 240)
+        host.on_screen("Singleplayer", 240)
+        host.click("Singleplayer", 30)
+        self.create_world(host)
+        host.ask("type Our base")
+        self.more_commands(host)
+        host.click("Create New World", 240)
+        wait("the world", lambda: "world true" in host.try_ask("screen"), 240)
+        time.sleep(3)
+        hooks = host.ask("hooks")
+        if "chunkFiles=true" not in hooks:
+            raise Failed("the game's writers of chunks are not seen: " + hooks)
+        host.ask("back")
+        host.ask("console gamemode creative Anna")
+
+        # Passed by: eight places far away, a few seconds each. A chest is left at one, a named pig at another.
+        passed = [(5000 + 700 * i, 5000) for i in range(8)]
+        chest, pig = passed[3], passed[6]
+        for x, z in passed:
+            host.ask(f"console tp Anna {x} 200 {z}")
+            time.sleep(4)
+            if (x, z) == chest:
+                host.ask(f"console setblock {x} 180 {z} minecraft:chest")
+            if (x, z) == pig:
+                host.ask(f"console summon minecraft:pig {x} 200 {z} {{CustomName:'\"Rosa\"',NoGravity:1b,NoAI:1b}}")
+            time.sleep(1)
+        host.ask("console execute in minecraft:the_nether run tp Anna 6000 100 6000")
+        time.sleep(8)
+        # And a home, where a minute goes by.
+        home = (3000, 3000)
+        host.ask(f"console execute in minecraft:overworld run tp Anna {home[0]} 200 {home[1]}")
+        time.sleep(3)
+        if self.at_least(1, 20, 5):
+            host.ask("console tick sprint 1300")
+            time.sleep(20)
+        else:
+            time.sleep(70)
+
+        host.ask("pause")
+        host.click("Friends")
+        host.click("Go online")
+        self.port(host)
+        host.click("Copy share link")
+        host.on_screen("AskPage")
+        host.click("Share")
+        host.on_screen("Copy share link (off)", 30)
+        # Only then: being asked to host it says "preparing" again.
+        asked = lambda: host.log.read_text(errors="replace").count("[fake worlds] host ")
+        wait("asked to host", asked, 30)
+        time.sleep(1)
+        host.ask("worlds open")
+        wait("hosted", lambda: "HOSTING" in host.ask("worlds status"), 60)
+        # What was pressed goes on by itself: the link.
+        host.on_screen("InvitePage", 30)
+        host.ask("back")
+        host.ask("pause")
+        host.click("Friends")
+        host.ask("worlds size 1229")
+        time.sleep(1.5)
+        if "Free up space" in host.on_screen("FriendsPage"):
+            raise Failed("it is offered with plenty of room")
+        host.shot("50-size")
+        host.ask("worlds size 2867")
+        host.on_screen("Free up space")
+        host.shot("51-almost-full")
+        host.ask("worlds full")
+        time.sleep(1.5)
+        host.shot("52-full")
+        host.ask("worlds size 2867")
+        time.sleep(1)
+
+        root = self.work / "Anna/saves/Our base"
+        base = root if (root / "region").exists() else root / "dimensions/minecraft/overworld"
+        host.click("Free up space")
+        host.on_screen("CleanUpPage")
+        began = time.time()
+        screen = wait("what goes", lambda: re.search(r"Free up \d+ MB", host.try_ask("screen")), 60)
+        ok(f"looked at in {time.time() - began:.1f} s")
+        time.sleep(1)
+        host.shot("53-what-goes")
+        near = lambda at, spot, r: max(abs(at[0] - (spot[0] >> 4)), abs(at[1] - (spot[1] >> 4))) <= r
+        before = {f: land.chunks(base / f) for f in ("region", "entities", "poi")}
+        times = {at: land.time_spent(land.chunk(base / "region", *at)) for at in before["region"]}
+        shapes = {at: land.ground(land.chunk(base / "region", *at)) for at in before["region"] if near(at, passed[0], 1)}
+        host.click(screen.group(0))
+        host.on_screen("Rewind", 60)
+        time.sleep(1)
+        host.shot("54-done")
+
+        after = {f: land.chunks(base / f) for f in before}
+        gone = before["region"].keys() - after["region"].keys()
+        if [at for at in gone if times[at] >= 1200]:
+            raise Failed("land where time was spent is gone")
+        for what, spot in (("the chest", chest), ("the pig", pig), ("home", home)):
+            if [at for at in gone if near(at, spot, 2)]:
+                raise Failed(f"land near {what} is gone")
+        # Some of it may stay for what the game itself put there: a village's beds, say.
+        by = {at for at in before["region"] for spot in passed if spot not in (chest, pig) and near(at, spot, 8)}
+        if len(by & gone) < 0.8 * len(by):
+            raise Failed(f"only {len(by & gone)} of {len(by)} chunks that were passed by are gone")
+        for f in ("entities", "poi"):
+            if gone & after[f].keys():
+                raise Failed(f"{f} of land that is gone are still there")
+        ok(f"{len(gone)} of {len(before['region'])} chunks are gone, and only those passed by")
+        nether = root / "DIM-1" if (root / "DIM-1").exists() else root / "dimensions/minecraft/the_nether"
+        if len(land.chunks(nether / "region")) and (375, 375) in land.chunks(nether / "region"):
+            raise Failed("the Nether passed by is still there")
+        wait("the core is told", lambda: "[fake worlds] shrunk" in host.log.read_text(errors="replace"), 10)
+
+        # Back there: the game makes the same land again, and keeps it.
+        host.ask("back")
+        host.ask(f"console tp Anna {passed[0][0]} 200 {passed[0][1]}")
+        time.sleep(8)
+        host.shot("55-made-again")
+        host.ask(f"console tp Anna {chest[0]} 200 {chest[1]}")
+        time.sleep(4)
+        # Written as it is left behind, in the game's own time.
+        def written():
+            now = {at: land.chunk(base / "region", *at) for at in shapes}
+            return now if all(c and land.ground(c) for c in now.values()) else None
+
+        again = wait("the land is made again", written, 90)
+        same = [land.alike(land.ground(again[at]), shape) for at, shape in shapes.items()]
+        kept = land.chunk(base / "region", chest[0] >> 4, chest[1] >> 4)
+        kept = kept.get("Level", kept)
+        if "chest" not in str(kept.get("block_entities", kept.get("TileEntities"))):
+            raise Failed("the chest is gone")
+        if sum(same) < len(same) - 1:
+            raise Failed(f"the land made again has another shape: {same}")
+        ok(f"the land is made again as it was ({sum(same)} of {len(same)} chunks), and the chest is still there")
+        log = host.log.read_text(errors="replace")
+        bad = [l for l in log.splitlines() if re.search(
+            r"Failed to (store|save|load|read) chunk|Couldn't (save|load) chunk|Chunk file at .* is|at (com\.overlobby|net\.minecraft\.world\.level\.chunk)|Freeing up space .* did not work", l)]
+        if bad:
+            raise Failed("the log has: " + bad[0])
+
+        # The same land under another seed, as in a map somebody else made: it would not come back, so all stays.
+        def offered():
+            host.ask("worlds size 2867")
+            host.ask("back")
+            host.ask("pause")
+            host.click("Friends")
+            host.on_screen("Free up space")
+            host.click("Free up space")
+            host.on_screen("CleanUpPage")
+            found = wait("the look", lambda: re.search(r"Free up [\d.]+ [KMG]B|CleanUpPage[^;]*\| Done", host.try_ask("screen")), 60).group(0)
+            if re.search(r"Freeing up space .* did not work", host.log.read_text(errors="replace")):
+                raise Failed("looking did not work")
+            return "nothing" if "Done" in found else found
+
+        # More land passed by: less than a megabyte is not offered.
+        for x, z in ((-5000, 5000), (-6000, 5000), (-7000, 5000)):
+            host.ask(f"console tp Anna {x} 200 {z}")
+            time.sleep(5)
+        host.ask(f"console tp Anna {home[0]} 200 {home[1]}")
+        time.sleep(5)
+        first = offered()
+        if not first.startswith("Free up"):
+            raise Failed("the land made again is not offered: " + first)
+        host.ask("back")
+        host.ask("back")
+        # Hosted by nobody: the game's own button.
+        host.ask("worlds idle")
+        time.sleep(1)
+        host.ask("pause")
+        self.save_and_quit(host)
+        time.sleep(3)
+        land.change_seed(root)
+        host.click("Singleplayer")
+        wait("a world selected", lambda: host.try_ask("select") == "ok", 30)
+        host.click("Play Selected")
+        wait("asked to host it again", lambda: asked() > 1, 60)
+        time.sleep(1)
+        host.ask("worlds open")
+        wait("the world", lambda: "world true" in host.try_ask("screen"), 240)
+        wait("hosted again", lambda: "HOSTING" in host.ask("worlds status"), 60)
+        time.sleep(5)
+        before = land.chunks(base / "region").keys()
+        second = offered()
+        host.shot("56-another-seed")
+        if "nothing" not in second:
+            raise Failed("land the seed doesn't make is offered: " + second)
+        if before - land.chunks(base / "region").keys():
+            raise Failed("land the seed doesn't make is gone")
+        ok(f"with its own seed: {first}; with another: nothing")
+        host.end()
+
     def fresh(self):
         """A friend new to the mod, with no worlds: the list stays, they sign in there, and Anna's is listed."""
         cleo = Player(self, "Cleo", self.loader, 93, remote=True, props={"overlobby.smoke.friend": "true"})
@@ -1674,7 +1868,8 @@ class Test:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("side", choices=["client", "own", "ownlost", "ownrace", "voice", "server", "worlds", "fresh", "again", "minimap", "lacks", "waypoints"])
+    parser.add_argument("side", choices=["client", "own", "ownlost", "ownrace", "voice", "server", "worlds", "fresh", "again", "minimap", "lacks",
+                                         "waypoints", "cleanup"])
     parser.add_argument("mc")
     parser.add_argument("loader", choices=["fabric", "neoforge", "forge", "paper"])
     parser.add_argument("loader_version", help="for paper: latest")
