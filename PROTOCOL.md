@@ -206,8 +206,7 @@ The mod sends only to an address that the signed list has for that location.
 
 ## 5. Choosing locations
 
-The rules of `linkmgr.rs` and `measure.rs` of the agent, with numbers of its own for how it
-measures and compares:
+The same rules and numbers as `linkmgr.rs` and `measure.rs` of the agent:
 
 - `Ping`/`Pong` over UDP 7844, ten per location, 100 ms apart, 1 s wait; score is
   the middle round trip plus the square of the percentage lost / 20, in ms: 5 for one lost,
