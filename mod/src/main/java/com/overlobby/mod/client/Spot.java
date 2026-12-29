@@ -3,6 +3,8 @@ package com.overlobby.mod.client;
 import com.overlobby.mod.Game;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.PlainTextButton;
+//? if >=1.19.4
+import net.minecraft.client.gui.components.Tooltip;
 
 /** A place that is pressed as a button and shows nothing of its own: the page draws what is there. */
 final class Spot extends PlainTextButton {
@@ -16,6 +18,12 @@ final class Spot extends PlainTextButton {
     void size(int width, int height) {
         this.width = width;
         this.height = height;
+    }
+
+    /** Shows its name when the mouse is on it. */
+    void hint() {
+        //? if >=1.19.4
+        setTooltip(Tooltip.create(getMessage()));
     }
 
     boolean pointed() {

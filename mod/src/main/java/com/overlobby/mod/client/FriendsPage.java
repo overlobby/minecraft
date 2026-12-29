@@ -22,6 +22,7 @@ import com.overlobby.shared.FriendsLayout.Crowd;
 import com.overlobby.shared.Person;
 import com.overlobby.shared.Tries;
 import com.overlobby.shared.Words;
+import java.net.URI;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -36,6 +37,8 @@ import net.minecraft.client.gui.screens.Screen;
  * to get somebody onto each side. Above them whether friends can join, and what is wrong.
  */
 final class FriendsPage extends Page {
+    private static final URI WEBSITE = URI.create("https://overlobby.com/?utm_source=minecraft-mod");
+    private static final URI DISCORD = URI.create("https://discord.gg/Tz3cPVZkQv");
     private static final int INSIDE = 0xA0101018;
     private static final int JOIN_FRAME = 0xFF808080;
     private static final int POINTED = 0x40FFFFFF;
@@ -218,15 +221,42 @@ final class FriendsPage extends Page {
         join(at.join(), friends.join(), waiting, missed());
         share(at.share(), friends.share());
         if (guestRow()) guest(at.row());
-        // Whose screen this is, in the corner; the name only where the buttons leave room for it.
-        draw(draw -> {
-            int y = height - Draw.LOGO - 6;
-            draw.logo(6, y);
-            if (6 + Draw.LOGO + 5 + font.width("Overlobby") + 6 < width / 2 - 101) draw.text("Overlobby", 6 + Draw.LOGO + 5, y + 2, Ui.GREY);
-        });
+        corner(width / 2 - 101);
         int half = 98;
         button(width / 2 - half - 3, at.bottom(), half, Words.get("friends.settings"), () -> Ui.show(new SettingsPage(world, this)));
         button(width / 2 + 3, at.bottom(), half, Words.get("friends.done"), this::onClose);
+    }
+
+    /** Whose screen this is, and where to find us. {@code end}: where the buttons beside it start. */
+    private void corner(int end) {
+        String website = Words.get("friends.website");
+        String discord = Words.get("friends.discord");
+        int y = height - Draw.LOGO - 6;
+        int first = 6 + Draw.LOGO + 5;
+        int line = first + font.width(website) + 4;
+        int second = line + 5;
+        int right = second + font.width(discord);
+        // The game's own window, 427 wide, has just enough room. On a smaller one the logo is the link.
+        boolean room = right + 3 <= end;
+        Spot site = addRenderableWidget(new Spot(6, y, (room ? line - 4 : 6 + Draw.LOGO) - 6, Draw.LOGO,
+                Words.get("friends.website.hint"), font, () -> Ui.browse(WEBSITE)));
+        site.hint();
+        draw(draw -> {
+            draw.logo(6, y);
+            if (!room) return;
+            link(draw, website, first, y + 2, site);
+            draw.box(line, y + 2, 1, 8, DIM);
+        });
+        if (!room) return;
+        Spot chat = addRenderableWidget(new Spot(second, y, right - second, Draw.LOGO, Words.get("friends.discord.hint"), font, () -> Ui.browse(DISCORD)));
+        chat.hint();
+        draw(draw -> link(draw, discord, second, y + 2, chat));
+    }
+
+    private void link(Draw draw, String text, int x, int y, Spot spot) {
+        int color = spot.pointed() ? Ui.WHITE : Ui.GREY;
+        draw.text(text, x, y, color);
+        draw.box(x, y + 9, font.width(text) - 1, 1, color);
     }
 
     /** The longer line where there is room. */
