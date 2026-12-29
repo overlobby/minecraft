@@ -15,11 +15,6 @@ import java.util.function.Consumer;
 final class Joining extends Player implements Link.Login {
     /** Of login bytes from the player. */
     static final int MAX_FROM_PLAYER = 32 * 1024;
-    /**
-     * Of login bytes from the game. It says little before it encrypts, but it asks nobody to encrypt who
-     * has the name of a world's own host, and Forge sends its registries before anyone is let in.
-     */
-    static final int MAX_FROM_GAME = 1024 * 1024;
 
     // Why a login ended, for LOGIN_END.
     static final int TOO_MUCH = 1;
@@ -40,17 +35,24 @@ final class Joining extends Player implements Link.Login {
     private Loop.Timer limit;
     private int fromPop;
     private int fromGame;
+    private final int mostFromGame;
     private boolean gameOpen;
     private boolean plainOpen;
     private boolean lastCame;
     private boolean answered;
 
-    /** @param head the first bytes of the plain connection */
+    /**
+     * @param head         the first bytes of the plain connection
+     * @param mostFromGame login bytes. The game says little before it encrypts, but it asks nobody to encrypt
+     *                     who has the name of a world's own host, and Forge sends its registries before anyone
+     *                     is let in.
+     */
     Joining(Loop loop, InetSocketAddress to, InetSocketAddress from, Faces faces, Link link, byte[] id, byte[] head,
-            Consumer<Player> gone) throws IOException {
+            int mostFromGame, Consumer<Player> gone) throws IOException {
         super(loop, to, from, faces, false, link::dialPlain, head, reason -> link.openFailed(id, reason), gone);
         this.link = link;
         this.id = id;
+        this.mostFromGame = mostFromGame;
         limit = loop.after(LOGIN_WITHIN, () -> end(TOO_SLOW));
     }
 
@@ -142,7 +144,7 @@ final class Joining extends Player implements Link.Login {
             int n = game.read(b);
             fromGame += Math.max(n, 0);
             if (n < 0) end(GAME_ENDED);
-            else if (fromGame > MAX_FROM_GAME) end(TOO_MUCH);
+            else if (fromGame > mostFromGame) end(TOO_MUCH);
             else if (!link.login(id, b.flip())) end(LINK_BUSY);
             return n != 0;
         } finally {

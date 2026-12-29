@@ -40,7 +40,7 @@ import net.minecraft.client.gui.screens.Screen;
  */
 final class FriendsPage extends Page {
     private static final URI WEBSITE = URI.create("https://overlobby.com/?utm_source=minecraft-mod");
-    private static final URI DISCORD = URI.create("https://discord.gg/Tz3cPVZkQv");
+    private static final URI DISCORD = URI.create("https://overlobby.com/chat");
     private static final int INSIDE = 0xA0101018;
     private static final int JOIN_FRAME = 0xFF808080;
     private static final int POINTED = 0x40FFFFFF;
@@ -414,8 +414,8 @@ final class FriendsPage extends Page {
             addRenderableWidget(Ui.link(x, under, clean, Ui.GREY, font, () -> Ui.show(new CleanUpPage(world, w, this))));
             left -= font.width(clean) + 8;
         }
-        if (save().limit() >= Ultra.WORLD) return;
-        String more = Words.size(Ultra.WORLD);
+        if (save().limit() >= Ultra.world()) return;
+        String more = Words.size(Ultra.world());
         if (w.role() == Role.OWNER) {
             String text = longest(left, Words.get("ultra", more), Words.get("ultra.short", more), Words.get("ultra.shortest"));
             addRenderableWidget(Ui.link(x + room - font.width(text), under, text, Ui.LIME, font, () -> Ui.browse(Ultra.PAGE)));

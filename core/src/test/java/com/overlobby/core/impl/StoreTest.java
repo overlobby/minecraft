@@ -14,6 +14,7 @@ import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -126,7 +127,8 @@ class StoreTest {
 
     @Test
     void whatIsRememberedComesBackAndNonsenseDoesNot() throws Exception {
-        Store.Remembered r = new Store.Remembered("fra", "a.example.net", List.of(List.of(1, 2), List.of(3)));
+        Store.Remembered r = new Store.Remembered("fra", "a.example.net", List.of(List.of(1, 2), List.of(3)),
+                new Tuning(2, 4_000, 60, 1 << 19), new Overlobby.Offer(false, 5L << 30, Set.of("zoomify", "just_zoom")));
         store().remember(r);
         assertEquals(r, store().remembered());
         Path f = dir.resolve("home/state.properties");
@@ -136,7 +138,11 @@ class StoreTest {
         assertEquals(Store.Remembered.NOTHING, store().remembered());
         Files.write(f, new byte[100_000]);
         assertEquals(Store.Remembered.NOTHING, store().remembered());
+        // Out of bounds, unknown and not an id.
+        Files.writeString(f, "tuning=9,1,,99999999999,7\nplayer_mods=ok,No Id\n");
+        assertEquals(Store.Remembered.NOTHING.tuning(new Tuning(2, 3_000, 200, 2 << 20)).offer(new Overlobby.Offer(true, 20L << 30, Set.of("ok"))),
+                store().remembered());
         Files.writeString(f, "address=evil \\u00a7c\nsite=lon\n");
-        assertEquals(new Store.Remembered("lon", "", List.of()), store().remembered());
+        assertEquals(Store.Remembered.NOTHING.site("lon"), store().remembered());
     }
 }

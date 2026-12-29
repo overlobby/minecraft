@@ -53,13 +53,18 @@ class LinksTest {
         private long nonce;
 
         World(IntUnaryOperator random, String[] sites, long... rtt) {
+            this(2, random, sites, rtt);
+        }
+
+        /** With so many connections. */
+        World(int want, IntUnaryOperator random, String[] sites, long... rtt) {
             this.rtt = rtt.clone();
             silent = new boolean[rtt.length];
             udpBlocked = new boolean[rtt.length];
             draining = new boolean[rtt.length];
             refuse = new int[rtt.length];
             for (int i = 0; i < rtt.length; i++) pops.add(pop(i + 1, sites == null ? "" : sites[i]));
-            links = new Links(pops, 0, this, random, () -> ++nonce);
+            links = new Links(pops, want, 0, this, random, () -> ++nonce);
         }
 
         World(String[] sites, long... rtt) {
@@ -794,5 +799,241 @@ class LinksTest {
         p[38] = (byte) pop;
         p[39] = 0;
         return p;
+    }
+
+    // One connection.
+
+    private static World one(String[] sites, long... rtt) {
+        World w = new World(1, n -> n / 2, sites, rtt);
+        for (int i = 0; i < rtt.length; i++) if (rtt[i] < 0) w.silent[i] = true;
+        w.run(10);
+        return w;
+    }
+
+    /** Steps until this one is in use, with one in use all the time unless told otherwise. */
+    private static long movesTo(World w, int id, long within, boolean gap) {
+        long start = w.now;
+        while (w.inUse() != id) {
+            w.step(50);
+            assertTrue(gap || w.inUse() != 0, "nothing in use while moving");
+            assertTrue(w.now - start <= within, "still on " + w.inUse() + " after " + within + " ms");
+        }
+        return w.now - start;
+    }
+
+    @Test
+    void oneIsKeptAndNoMore() {
+        World w = one(null, 10, 20, 30);
+        assertEquals(1, w.inUse());
+        w.run(1_000);
+        assertEquals(List.of(1), w.linked());
+        assertEquals(1, w.opened);
+        assertEquals(List.of(List.of(1)), w.links.linked());
+    }
+
+    @Test
+    void theLostOneIsReplacedAtOnceAndTakesOverAgainOnceItIsBack() {
+        World w = one(null, 10, 40, 50);
+        w.silent[0] = true;
+        // 5 seconds until the silence counts as the end, and a second at most.
+        assertTrue(movesTo(w, 2, 6_100, true) >= 5_000);
+        w.run(30);
+        assertEquals(List.of(2), w.linked());
+        assertEquals(2, w.opened, "the one that failed waits");
+        w.silent[0] = false;
+        long took = movesTo(w, 1, 200_000, false);
+        assertTrue(took >= SUSTAIN, "moved without waiting to be sure");
+        assertEquals(List.of(1, 2), w.linked(), "both for a moment, for who is logging in");
+        w.run(6);
+        assertEquals(List.of(1), w.linked());
+        w.run(600);
+        assertEquals(3, w.opened);
+    }
+
+    @Test
+    void whileNothingWorksTheTriesAreFewAndAnyoneThatComesBackIsFound() {
+        for (int back = 0; back < 4; back++) {
+            World w = one(null, 10, 20, 30, 40);
+            Arrays.fill(w.silent, true);
+            w.run(120);
+            int attempts = w.attempts;
+            w.run(600);
+            assertTrue(w.attempts - attempts <= 40, w.attempts - attempts + " tries in ten minutes");
+            assertEquals(0, w.inUse());
+            w.silent[back] = false;
+            movesTo(w, back + 1, 240_000, true);
+        }
+        World w = one(null, 10, 20, 30, 40);
+        Arrays.fill(w.silent, true);
+        w.run(600);
+        Arrays.fill(w.silent, false);
+        long start = w.now;
+        while (w.inUse() == 0) w.step(100);
+        assertTrue(w.now - start <= 46_000, "back after " + (w.now - start));
+    }
+
+    @Test
+    void theOneAndOnlyLocationIsTriedAgain() {
+        World w = one(null, 10);
+        w.silent[0] = true;
+        w.run(120);
+        w.silent[0] = false;
+        movesTo(w, 1, 46_000, true);
+    }
+
+    @Test
+    void theHostsChoiceMovesTheOneWithoutAGap() {
+        World w = one(null, 10, 20, 90);
+        w.links.choose("pop-3", w.now);
+        assertTrue(movesTo(w, 3, 200, false) <= 200);
+        w.run(6);
+        assertEquals(List.of(3), w.linked());
+        w.run(400);
+        assertEquals(3, w.inUse());
+        assertEquals(2, w.opened, "better ones must not undo it");
+        // It fails: another fills in, and it is back later.
+        w.silent[2] = true;
+        movesTo(w, 1, 6_600, true);
+        w.run(100);
+        assertEquals(1, w.inUse());
+        w.silent[2] = false;
+        movesTo(w, 3, 300_000, false);
+        // Another choice while one is still being tried.
+        w.links.choose("", w.now);
+        w.run(5);
+        assertEquals(List.of(1, 3), w.linked());
+        w.links.choose("pop-2", w.now);
+        movesTo(w, 2, 500, false);
+    }
+
+    @Test
+    void aChoiceThatCannotBeReachedCostsNothing() {
+        World w = one(null, 10, 20, -1);
+        w.links.choose("pop-3", w.now);
+        w.run(600);
+        assertEquals(List.of(1), w.linked());
+        assertEquals(1, w.moves);
+        assertTrue(w.opened <= 3, w.opened + " opened");
+    }
+
+    @Test
+    void aDrainingOneIsLeftWithoutAGapAndTheOnlyOneIsKept() {
+        World w = one(null, 10, 20, 30);
+        w.draining[0] = true;
+        movesTo(w, 2, 1_000, false);
+        w.run(10);
+        assertEquals(List.of(2), w.linked());
+
+        w = one(null, 10, -1);
+        w.draining[0] = true;
+        w.run(300);
+        assertEquals(1, w.inUse());
+        w.silent[1] = false;
+        movesTo(w, 2, 400_000, false);
+    }
+
+    @Test
+    void oneThatOnlyLookedBetterIsLetGo() {
+        World w = one(null, 40, 90);
+        assertEquals(1, w.inUse());
+        for (int i = 0; i < 3_600; i++) {
+            // What is measured now and then says otherwise than the connections.
+            w.candidate(1).score = new Round.Score(90, 0, false);
+            w.candidate(2).score = new Round.Score(20, 0, false);
+            w.step(1_000);
+        }
+        assertEquals(1, w.moves);
+        assertTrue(w.opened <= 10, w.opened + " opened in an hour");
+    }
+
+    @Test
+    void aRefusalOfTheKeyIsNotTakenElsewhere() {
+        World w = one(null, 10, 20, 30);
+        Arrays.fill(w.refuse, Links.SUSPENDED);
+        w.links.refused(w.links.slots().get(0).id, Links.SUSPENDED, w.now);
+        int opened = w.opened;
+        w.run(300);
+        assertEquals(opened, w.opened);
+        assertTrue(w.links.slots().get(0).refusal == Links.SUSPENDED);
+        Arrays.fill(w.refuse, 0);
+        w.run(200);
+        assertEquals(1, w.inUse());
+    }
+
+    @Test
+    void aFullOnlyOneIsLeftForTheNext() {
+        World w = new World(1, n -> 0, null, 10, 20, 30);
+        w.refuse[0] = Links.FULL;
+        w.run(10);
+        assertEquals(List.of(2), w.linked());
+    }
+
+    @Test
+    void lastTimesOneIsUsedAtOnceUnlessItDoesNotAnswer() {
+        World w = new World(1, n -> 0, null, 30, 20, 28);
+        w.links.recall(List.of(List.of(3), List.of(1)));
+        w.step(0);
+        w.step(10);
+        assertEquals(3, w.inUse());
+        assertEquals(1, w.opened);
+
+        w = new World(1, n -> 0, null, 10, 20, 30);
+        w.silent[2] = true;
+        w.links.recall(List.of(List.of(3)));
+        while (w.inUse() != 1) {
+            w.step(100);
+            assertTrue(w.now < 3_500);
+        }
+    }
+
+    @Test
+    void howManyCanChangeWhileConnected() {
+        World w = one(null, 10, 20, 30);
+        w.links.want(2, w.now);
+        w.run(5);
+        assertEquals(List.of(1, 2), w.linked());
+        w.links.want(1, w.now);
+        w.run(2);
+        assertEquals(List.of(1), w.linked());
+        w.run(400);
+        assertEquals(List.of(1), w.linked());
+        assertEquals(1, w.moves, "the one in use never changed");
+    }
+
+    /** Whatever happens: one in use soon after things work again, and one connection in the end. */
+    @Test
+    void anythingGoesAndItEndsWell() {
+        for (int seed = 0; seed < 300; seed++) {
+            Random r = new Random(seed);
+            int n = 1 + r.nextInt(5);
+            long[] rtt = r.longs(n, 5, 200).toArray();
+            World w = new World(1 + r.nextInt(2), r::nextInt, null, rtt);
+            for (int i = 0; i < 40; i++) {
+                int p = r.nextInt(n);
+                switch (r.nextInt(8)) {
+                    case 0, 1 -> w.silent[p] = !w.silent[p];
+                    case 2 -> w.draining[p] = !w.draining[p];
+                    case 3 -> w.refuse[p] = r.nextBoolean() ? 0 : 1 + r.nextInt(5);
+                    case 4 -> w.links.choose(r.nextBoolean() ? "" : "pop-" + (p + 1), w.now);
+                    case 5 -> w.links.want(1 + r.nextInt(2), w.now);
+                    case 6 -> w.rtt[p] = 5 + r.nextInt(200);
+                    default -> w.udpBlocked[p] = !w.udpBlocked[p];
+                }
+                w.run(r.nextInt(60));
+            }
+            w.links.want(1, w.now);
+            Arrays.fill(w.silent, false);
+            Arrays.fill(w.draining, false);
+            Arrays.fill(w.udpBlocked, false);
+            Arrays.fill(w.refuse, 0);
+            long start = w.now;
+            // A refusal for the key waits for up to 3 minutes.
+            while (w.inUse() == 0) {
+                w.step(500);
+                assertTrue(w.now - start <= 181_000, "seed " + seed + ": nothing in use");
+            }
+            w.run(1_500);
+            assertEquals(1, w.linked().size(), "seed " + seed);
+        }
     }
 }

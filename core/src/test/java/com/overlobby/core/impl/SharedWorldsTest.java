@@ -1651,6 +1651,7 @@ class SharedWorldsTest extends WholeCore {
     @Test
     void theVoiceChatsAddressIsKnownFromAnyLocation() throws Exception {
         FakeGate.World w = setUp("ams", "fra");
+        two();
         for (FakePop p : net.pops) {
             p.udpSession = true;
             p.games = ownAnd(null);

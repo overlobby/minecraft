@@ -24,9 +24,16 @@ public final class PlayerSideMods {
             "fabric_api_base", "fabric_block_view_api_v2", "fabric_renderer_api_v1", "fabric_rendering_data_attachment_v1",
             "cloth_config", "iceberg", "konkrete", "melody", "fzzy_config", "unilib", "txnilib", "fancymenu");
 
+    /** Those the API named since this version (PROTOCOL 6). */
+    private static volatile Set<String> since = Set.of();
+
     private PlayerSideMods() {}
 
     public static boolean has(String id) {
-        return IDS.contains(id);
+        return IDS.contains(id) || since.contains(id);
+    }
+
+    public static void alsoThese(Set<String> ids) {
+        since = Set.copyOf(ids);
     }
 }

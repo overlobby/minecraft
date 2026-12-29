@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -64,6 +65,7 @@ class MemoryTest {
                 AutoCloseable end = () -> {
                     if (program != null) program.destroyForcibly();
                 }) {
+            for (FakePop p : net.pops) p.settings = Map.of(1, 2);
             net.sharedBefore();
             Thread t = new Thread(() -> {
                 try {

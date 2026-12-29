@@ -96,9 +96,10 @@ class StoppedTest extends WholeCore {
     @Test
     void aKeyNobodyOwnsIsLeftAlone() throws Exception {
         net("fra", "lon");
+        two();
         net.sharedBefore();
         Overlobby o = open();
-        await(o, 10, "open", WholeCore::shared);
+        await(o, 10, "open", WholeCore::withBackup);
         Path saved = folder.resolve("home/state.properties");
         until(5, "saved", () -> Files.exists(saved) && Files.readString(saved).contains("address=" + ADDRESS));
         SSLSocket player = join(net.pops.get(0));
@@ -134,7 +135,7 @@ class StoppedTest extends WholeCore {
         net.api.failGuest = null;
         net.pops.forEach(p -> p.knownKeys = null);
         o.open(game.getLocalPort());
-        await(o, 10, "open", WholeCore::shared);
+        await(o, 10, "open", WholeCore::withBackup);
     }
 
     @Test

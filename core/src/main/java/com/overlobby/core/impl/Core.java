@@ -2,6 +2,7 @@ package com.overlobby.core.impl;
 
 import com.overlobby.core.JsonReader;
 import com.overlobby.core.Overlobby;
+import com.overlobby.core.PlayerSideMods;
 import com.overlobby.core.QuietLand;
 import com.overlobby.core.Worlds;
 import java.io.IOException;
@@ -134,6 +135,7 @@ public final class Core implements Overlobby {
     private volatile Boolean signedIn;
     private volatile boolean linksUp;
     private volatile long worldsListNext = Long.MIN_VALUE;
+    private volatile Offer offer = Offer.BUILT_IN;
 
     public Core(Setup setup) {
         this.setup = setup;
@@ -350,7 +352,8 @@ public final class Core implements Overlobby {
             list = s.list;
             identity = s.identity;
             // A site chosen before this moment wins.
-            remembered = new Store.Remembered(chosenEarly != null ? chosenEarly : s.remembered.site(), s.remembered.address(), s.remembered.last());
+            remembered = chosenEarly != null ? s.remembered.site(chosenEarly) : s.remembered;
+            offer(remembered.offer());
             written = s.remembered;
             http = new Http(settings.tls());
             api = new Api(http, settings, identity, new Api.Self(setup.kind() == Kind.SERVER ? "server" : "world",
@@ -458,7 +461,7 @@ public final class Core implements Overlobby {
                 return;
             }
             if (site.equals(remembered.site())) return;
-            remembered = new Store.Remembered(site, remembered.address(), remembered.last());
+            remembered = remembered.site(site);
             save();
             if (sharing != null) sharing.choose(site);
             publish();
@@ -481,6 +484,16 @@ public final class Core implements Overlobby {
     @Override
     public State state() {
         return state;
+    }
+
+    @Override
+    public Offer offer() {
+        return offer;
+    }
+
+    private void offer(Offer now) {
+        offer = now;
+        PlayerSideMods.alsoThese(now.playerMods());
     }
 
     @Override
@@ -629,7 +642,13 @@ public final class Core implements Overlobby {
                 leave();
                 publish();
             }
-        }, remembered.site(), remembered.last());
+
+            @Override
+            public void tuned(Tuning now) {
+                remembered = remembered.tuning(now);
+                save();
+            }
+        }, remembered.tuning(), remembered.site(), remembered.last());
         listTimer = loop.after(LIST_FIRST, this::refreshList);
     }
 
@@ -648,7 +667,7 @@ public final class Core implements Overlobby {
         // A shared world's links don't hang on this computer's own game.
         if (!hostingWorld) leave();
         if (remembered.address().isEmpty()) return;
-        remembered = new Store.Remembered(remembered.site(), "", remembered.last());
+        remembered = remembered.address("");
         save();
     }
 
@@ -666,8 +685,8 @@ public final class Core implements Overlobby {
     private void rememberLinks() {
         List<List<Integer>> last = sharing == null ? List.of() : sharing.linked();
         // Both or nothing: a short break must not make it forget the backup.
-        if (last.size() < Links.WANT || last.equals(remembered.last())) return;
-        remembered = new Store.Remembered(remembered.site(), remembered.address(), last);
+        if (last.size() < remembered.tuning().links() || last.equals(remembered.last())) return;
+        remembered = remembered.last(last);
         save();
     }
 
@@ -777,6 +796,11 @@ public final class Core implements Overlobby {
         health.trusted();
         Api.Me before = me;
         me = m;
+        if (m.offer() != null && !m.offer().equals(remembered.offer())) {
+            offer(m.offer());
+            remembered = remembered.offer(m.offer());
+            save();
+        }
         apiFails = suspended = full = false;
         apiFailures = 0;
         boolean ended = m.status().equals("ended");
@@ -799,7 +823,7 @@ public final class Core implements Overlobby {
             signInNeeded = mayMakeGuest = false;
             noGame = Problem.NONE;
             if (!m.address().equals(remembered.address())) {
-                remembered = new Store.Remembered(remembered.site(), m.address(), remembered.last());
+                remembered = remembered.address(m.address());
                 save();
             }
             // The locations may have said "unknown" until now.

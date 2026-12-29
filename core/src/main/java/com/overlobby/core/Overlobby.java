@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -101,6 +102,27 @@ public interface Overlobby extends AutoCloseable {
     void beside(String profile, Local where);
 
     State state();
+
+    /**
+     * What we can change for every mod without a new version of it (PROTOCOL 6).
+     *
+     * @param freeUpSpace whether an owner is offered to take unused land out of a shared world
+     * @param ultraWorld  how large a shared world may be with our paid plan, in bytes
+     * @param playerMods  mods that only their player notices, besides those of {@link PlayerSideMods}
+     */
+    record Offer(boolean freeUpSpace, long ultraWorld, Set<String> playerMods) {
+        /** Until the API said anything. */
+        public static final Offer BUILT_IN = new Offer(true, 20L << 30, Set.of());
+
+        public Offer {
+            playerMods = Set.copyOf(playerMods);
+        }
+    }
+
+    /** As the API said last. */
+    default Offer offer() {
+        return Offer.BUILT_IN;
+    }
 
     /** Shared worlds. A core that can't have them says why in {@link Worlds#availability}. */
     default Worlds worlds() {

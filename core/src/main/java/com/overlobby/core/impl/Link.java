@@ -14,9 +14,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
+import java.util.function.IntSupplier;
 import javax.net.ssl.SSLContext;
 
-/** The control connection to one location. */
+/** A control connection to a location: a link, or a visit to one that has players for us (PROTOCOL 2.1). */
 final class Link implements NetConn.Listener {
     static final String ALPN = "ovmod/1";
     static final String DATA_ALPN = "ovmod-data/1";
@@ -51,10 +52,18 @@ final class Link implements NetConn.Listener {
     private static final int LOGIN = 0x13;
     private static final int LOGIN_END = 0x14;
     private static final int TURNED_AWAY = 0x15;
+    private static final int COME = 0x16;
+    private static final int SETTINGS = 0x17;
+
+    // The role in AUTH.
+    private static final int IN_USE = 1;
+    private static final int TO_SPARE = 2;
+    private static final int VISIT = 3;
 
     // In STATE.
     private static final int TELL_PLAYERS = 1;
     private static final int TAKES_JOIN = 2;
+    private static final int COMES = 4;
     /** In LOGIN. */
     private static final int LAST = 1;
 
@@ -71,7 +80,6 @@ final class Link implements NetConn.Listener {
     private static final long PING_AFTER = 1_000;
     /** Also while other frames keep it alive, as the round trip is wanted. */
     private static final long PING_AT_LEAST = 2_000;
-    private static final long DEAD_AFTER = 5_000;
 
     private static final byte[] AUTH_CONTEXT = "overlobby mod auth v1".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] DATA_CONTEXT = "overlobby mod data v1".getBytes(StandardCharsets.US_ASCII);
@@ -130,6 +138,12 @@ final class Link implements NetConn.Listener {
 
         /** The answer to HOST, and every change of it (PROTOCOL 12). */
         default void hosting(long game, long term, int result) {}
+
+        /** Another location has players for this mod. */
+        default void come(int pop) {}
+
+        /** SETTINGS, by number. */
+        default void settings(Map<Integer, Long> values) {}
     }
 
     /** A player who is logging in over this connection. */
@@ -155,6 +169,8 @@ final class Link implements NetConn.Listener {
     private final InetSocketAddress addr;
     private final Executor slow;
     private final SSLContext tls;
+    private final boolean visit;
+    private final IntSupplier deadAfter;
     private final Loop.Timer deadline;
 
     /** By id, until they play. */
@@ -174,9 +190,13 @@ final class Link implements NetConn.Listener {
     private long pingNonce;
     private long pingSentNs;
 
-    /** @param addr where the host name led; players of this link go to the same machine */
+    /**
+     * @param addr      where the host name led; players of this link go to the same machine
+     * @param visit     not one of {@link Links}: only for the players who come in there
+     * @param deadAfter ms without a word that end it
+     */
     Link(Loop loop, Executor slow, SSLContext tls, PopList.Pop pop, InetSocketAddress addr, Keys.Pair identity, Self self,
-            long epoch, Listener l) throws IOException {
+            long epoch, boolean visit, IntSupplier deadAfter, Listener l) throws IOException {
         this.loop = loop;
         this.slow = slow;
         this.tls = tls;
@@ -185,6 +205,8 @@ final class Link implements NetConn.Listener {
         this.identity = identity;
         this.self = self;
         this.epoch = epoch;
+        this.visit = visit;
+        this.deadAfter = deadAfter;
         listener = l;
         conn = new TlsConn(loop, slow, tls, addr, pop.host(), ALPN, this);
         deadline = loop.after(UP_WITHIN, () -> broken(new IOException("no answer in time")));
@@ -226,12 +248,12 @@ final class Link implements NetConn.Listener {
     void role(boolean inUse, long epoch) {
         this.inUse = inUse;
         this.epoch = epoch;
-        if (up()) send(ROLE, new Bytes.Out().u8(inUse ? 1 : 2).u64(epoch));
+        if (up()) send(ROLE, new Bytes.Out().u8(inUse ? IN_USE : TO_SPARE).u64(epoch));
     }
 
     void state(boolean open) {
         this.open = open;
-        int flags = (self.server ? TELL_PLAYERS : 0) | (plainFailures < MAX_PLAIN_FAILURES ? TAKES_JOIN : 0);
+        int flags = (self.server ? TELL_PLAYERS : 0) | (plainFailures < MAX_PLAIN_FAILURES ? TAKES_JOIN : 0) | (visit ? 0 : COMES);
         if (up()) send(STATE, new Bytes.Out().u8(open ? 1 : 0).u8(flags));
     }
 
@@ -247,6 +269,11 @@ final class Link implements NetConn.Listener {
     /** From now on {@code l} gets what the location says about this id. */
     void began(byte[] id, Login l) {
         logins.put(ByteBuffer.wrap(id), l);
+    }
+
+    /** Whether somebody is logging in over this connection. */
+    boolean busy() {
+        return !logins.isEmpty();
     }
 
     void over(byte[] id) {
@@ -427,6 +454,12 @@ final class Link implements NetConn.Listener {
                 if (l != null) l.close();
             }
             case SESSION -> listener.session(new Session(r));
+            case COME -> listener.come(r.u16());
+            case SETTINGS -> {
+                Map<Integer, Long> values = new HashMap<>();
+                for (int n = r.u8(); n > 0; n--) values.put(r.u8(), r.u32());
+                listener.settings(values);
+            }
             case HOSTING -> listener.hosting(r.u64(), r.u64(), r.u8());
             default -> {}
         }
@@ -473,7 +506,7 @@ final class Link implements NetConn.Listener {
         secret = identity.shared(oneUse);
         byte[] body = new Bytes.Out()
                 .bytes(identity.publicKey())
-                .u8(inUse ? 1 : 2)
+                .u8(visit ? VISIT : inUse ? IN_USE : TO_SPARE)
                 .u64(epoch)
                 .u8(self.server ? 2 : 1)
                 .str8(self.modVersion)
@@ -489,7 +522,7 @@ final class Link implements NetConn.Listener {
     private void beat() {
         if (closed) return;
         long now = Loop.now();
-        if (now - lastIn >= DEAD_AFTER) {
+        if (now - lastIn >= deadAfter.getAsInt()) {
             broken(new IOException("silent"));
             return;
         }

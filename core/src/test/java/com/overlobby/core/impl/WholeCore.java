@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -105,6 +106,11 @@ abstract class WholeCore {
         return net;
     }
 
+    /** The locations have mods keep two links. */
+    void two() {
+        for (FakePop p : net.pops) p.settings = Map.of(1, 2);
+    }
+
     Overlobby open() throws Exception {
         Overlobby o = net.core();
         o.open(game.getLocalPort());
@@ -112,8 +118,11 @@ abstract class WholeCore {
     }
 
     static boolean shared(State s) {
-        return s.phase() == Phase.OPEN && s.locations().stream().anyMatch(l -> l.use() == Use.IN_USE)
-                && (s.locations().size() < 2 || s.locations().stream().anyMatch(l -> l.use() == Use.BACKUP));
+        return s.phase() == Phase.OPEN && s.locations().stream().anyMatch(l -> l.use() == Use.IN_USE);
+    }
+
+    static boolean withBackup(State s) {
+        return shared(s) && s.locations().stream().anyMatch(l -> l.use() == Use.BACKUP);
     }
 
     FakePop inUse() {

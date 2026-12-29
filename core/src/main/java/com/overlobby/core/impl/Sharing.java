@@ -26,7 +26,6 @@ import java.util.function.Consumer;
 
 /** A game that is shared: the connections {@link Links} asks for, the players, and what runs next to it. */
 final class Sharing implements Links.Out {
-    static final int MAX_PLAYERS = 200;
     /** Connections to what runs next to the game. A location lets through no more than this. */
     static final int MAX_VISITORS = 128;
     private static final long RESOLVE_WITHIN = 6_000;
@@ -34,6 +33,10 @@ final class Sharing implements Links.Out {
     /** A location takes 5 seconds for a connection to say who it is, and some for what is still on its way. */
     private static final long OLD_ONE_MAY_ARRIVE = 10_000;
     static final int UDP = 17;
+    /** Visits at once, and how long one lasts that nobody uses. */
+    static final int MAX_VISITS = 32;
+    static final long VISIT_IDLE = 10 * 60_000;
+    private static final long VISIT_CHECK = 5_000;
     /** TURNED_AWAY in a second. */
     private static final int MAX_AWAY = 10;
 
@@ -53,6 +56,9 @@ final class Sharing implements Links.Out {
          * answered 0 to this term's HOST before, so a 4 says the world left its config.
          */
         default void hosting(int result, long term, boolean taken) {}
+
+        /** A location changed how to connect. */
+        default void tuned(Tuning now) {}
     }
 
     /** No HOSTING within this of HOST counts as 6, and 6 means: HOST again after this. */
@@ -78,6 +84,9 @@ final class Sharing implements Links.Out {
     private final Links links;
     private final UdpRelay relay;
     private final Map<Long, Conn> conns = new HashMap<>();
+    /** Connections to locations that have players for us, by location (PROTOCOL 2.1). */
+    private final Map<Integer, Visit> visits = new HashMap<>();
+    private Tuning tuning;
     private final Set<Player> players = new HashSet<>();
     private final Set<Player> visitors = new HashSet<>();
     private Map<String, Overlobby.Local> beside = Map.of();
@@ -97,7 +106,7 @@ final class Sharing implements Links.Out {
     private int away;
 
     Sharing(Loop loop, Executor work, Executor slow, Settings settings, PopList list, Keys.Pair identity, Link.Self self,
-            Health health, Overlobby.Log log, Faces faces, Listener listener, String site, List<List<Integer>> last) {
+            Health health, Overlobby.Log log, Faces faces, Listener listener, Tuning tuning, String site, List<List<Integer>> last) {
         this.loop = loop;
         this.work = work;
         this.slow = slow;
@@ -110,7 +119,8 @@ final class Sharing implements Links.Out {
         this.faces = faces;
         relay = new UdpRelay(loop, faces, UdpRelay.IDLE);
         SecureRandom random = new SecureRandom();
-        links = new Links(list.pops(), Loop.now(), this, random::nextInt, random::nextLong);
+        this.tuning = tuning;
+        links = new Links(list.pops(), tuning.links(), Loop.now(), this, random::nextInt, random::nextLong);
         pings = new Pings();
         if (!site.isEmpty()) links.choose(site, Loop.now());
         links.recall(last);
@@ -124,6 +134,7 @@ final class Sharing implements Links.Out {
         if (this.open == open) return;
         this.open = open;
         for (Conn c : conns.values()) if (c.link != null) c.link.state(open);
+        for (Visit v : visits.values()) if (v.link != null) v.link.state(open);
     }
 
     /** What runs next to the game, by profile. */
@@ -193,6 +204,9 @@ final class Sharing implements Links.Out {
 
     void list(PopList list) {
         links.setPops(list.pops(), Loop.now());
+        for (Visit v : List.copyOf(visits.values())) {
+            if (links.candidates().stream().noneMatch(c -> c.pop.id() == v.pop.id())) v.leave();
+        }
         tick();
     }
 
@@ -208,6 +222,7 @@ final class Sharing implements Links.Out {
             if (c.link != null) c.link.sayBye();
             c.endUdp();
         }
+        for (Visit v : visits.values()) if (v.link != null) v.link.sayBye();
     }
 
     /** Ends everything but the players who are on: they have connections of their own. */
@@ -217,6 +232,7 @@ final class Sharing implements Links.Out {
         if (tick != null) tick.cancel();
         for (Conn c : conns.values()) c.close();
         conns.clear();
+        for (Visit v : List.copyOf(visits.values())) v.close();
         for (Probe p : List.copyOf(probes)) p.close();
         relay.closeAll();
         pings.close();
@@ -388,13 +404,180 @@ final class Sharing implements Links.Out {
         });
     }
 
-    /** One connection to a location, from the search for its address to its end. */
-    private final class Conn implements Link.Listener, UdpSession.Listener {
+    /** A connection to a location, from the search for its address to its end, and the players who come over it. */
+    private abstract class Way implements Link.Listener {
+        final PopList.Pop pop;
+        final boolean visit;
+        Link link;
+        List<Link.Game> games = List.of();
+        boolean over;
+        private Loop.Timer resolving;
+
+        Way(PopList.Pop pop, boolean visit) {
+            this.pop = pop;
+            this.visit = visit;
+        }
+
+        void dial() {
+            resolving = loop.after(RESOLVE_WITHIN, () -> down(new UnknownHostException("no answer")));
+            resolve(pop, addr -> {
+                if (over) return;
+                resolving.cancel();
+                try {
+                    link = new Link(loop, slow, settings.tls(), pop, addr, identity, self, links.epoch(), visit,
+                            () -> tuning.deadAfterMs(), this);
+                } catch (IOException | RuntimeException e) {
+                    down(e);
+                }
+            }, e -> {
+                if (!over) down(e);
+            });
+        }
+
+        void close() {
+            over = true;
+            resolving.cancel();
+            if (link != null) link.close();
+            games = List.of();
+        }
+
+        boolean stale() {
+            return over || ended;
+        }
+
+        /** Somebody comes over it. */
+        void used(Player p) {}
+
+        @Override
+        public void open(byte[] id, long game, String what, InetSocketAddress from) {
+            boolean play = what.isEmpty();
+            Overlobby.Local local = beside.get(what);
+            InetSocketAddress to = play ? new InetSocketAddress(Player.LOCALHOST, gamePort) : local == null ? null : local.tcp();
+            Set<Player> all = play ? players : visitors;
+            byte[] greeting = link.greeting(id);
+            int no = to == null ? Player.WORLD_CLOSED : refusal(game, play, greeting);
+            if (no == 0) {
+                Link l = link;
+                try {
+                    boolean own = what.equals(Overlobby.BEDROCK);
+                    Player p = new Player(loop, to, play || own ? from : null, faces, own, l::dialData, greeting,
+                            reason -> l.openFailed(id, reason), all::remove);
+                    all.add(p);
+                    used(p);
+                } catch (IOException e) {
+                    no = Player.ERROR;
+                }
+            }
+            if (no != 0) link.openFailed(id, no);
+        }
+
+        @Override
+        public void join(byte[] id, long game, InetSocketAddress from) {
+            byte[] greeting = link.plainGreeting(id);
+            int no = refusal(game, true, greeting);
+            if (no == 0) {
+                try {
+                    Joining j = new Joining(loop, new InetSocketAddress(Player.LOCALHOST, gamePort), from, faces, link, id,
+                            greeting, tuning.loginBytes(), players::remove);
+                    players.add(j);
+                    used(j);
+                    j.start();
+                } catch (IOException e) {
+                    no = Player.ERROR;
+                }
+            }
+            if (no != 0) link.openFailed(id, no);
+        }
+
+        /** Why nobody can come in now; 0 if they can. */
+        private int refusal(long game, boolean play, byte[] greeting) {
+            boolean other = hosted != null && play && game != hosted.game;
+            return !open || other ? Player.WORLD_CLOSED
+                    : play && players.size() >= tuning.maxPlayers() || !play && visitors.size() >= MAX_VISITORS ? Player.BUSY
+                    : greeting == null || games.stream().noneMatch(g -> g.id() == game && g.state() == Link.READY) ? Player.ERROR
+                    : 0;
+        }
+    }
+
+    /**
+     * A connection to a location that has players for us, next to those of {@link Links}: they take the short
+     * way. The location in use asks for it (COME). It is not made again by itself.
+     */
+    private final class Visit extends Way {
+        private long lastUsed = Loop.now();
+        /** Who came over it and is still here. */
+        private final Set<Player> mine = new HashSet<>();
+
+        Visit(PopList.Pop pop) {
+            super(pop, true);
+            loop.after(VISIT_CHECK, this::check);
+        }
+
+        /** Whether it still has a use. */
+        private void check() {
+            if (stale()) return;
+            mine.removeIf(p -> !players.contains(p) && !visitors.contains(p));
+            if (!mine.isEmpty()) lastUsed = Loop.now();
+            boolean linked = links.slots().stream().anyMatch(s -> s.up() && s.at.pop.id() == pop.id());
+            // A link there does the same.
+            if ((link == null || !link.busy()) && (linked || Loop.now() - lastUsed >= VISIT_IDLE)) leave();
+            else loop.after(VISIT_CHECK, this::check);
+        }
+
+        void leave() {
+            if (link != null) link.sayBye();
+            close();
+        }
+
+        @Override
+        void close() {
+            super.close();
+            visits.remove(pop.id(), this);
+        }
+
+        @Override
+        void used(Player p) {
+            lastUsed = Loop.now();
+            mine.add(p);
+        }
+
+        @Override
+        public void up(String newestVersion) {
+            link.state(open);
+        }
+
+        @Override
+        public void refused(int code) {
+            close();
+        }
+
+        @Override
+        public void down(Throwable why) {
+            // Says nothing about the network: the links do.
+            close();
+        }
+
+        @Override
+        public void bye(int reason) {
+            close();
+        }
+
+        @Override
+        public void games(List<Link.Game> games) {
+            this.games = games;
+        }
+
+        @Override
+        public void session(Link.Session s) {}
+
+        @Override
+        public void rtt(long micros) {}
+    }
+
+    /** One of {@link Links}'. */
+    private final class Conn extends Way implements UdpSession.Listener {
         private final long slot;
-        private final PopList.Pop pop;
-        private Link link;
         private UdpSession udp;
-        private List<Link.Game> games = List.of();
         private boolean toldGames;
         private long askedSession = Long.MIN_VALUE / 2;
         /** When HOST went out on this link and no HOSTING came yet; MIN_VALUE: none waiting. */
@@ -406,27 +589,35 @@ final class Sharing implements Links.Out {
         private long unhosting;
         private Loop.Timer unhostTimer;
         private boolean askingSession;
-        private boolean over;
-        private Loop.Timer resolving;
 
         Conn(long slot, PopList.Pop pop) {
+            super(pop, false);
             this.slot = slot;
-            this.pop = pop;
         }
 
-        void dial() {
-            resolving = loop.after(RESOLVE_WITHIN, () -> down(new UnknownHostException("no answer")));
-            resolve(pop, addr -> {
-                if (over) return;
-                resolving.cancel();
-                try {
-                    link = new Link(loop, slow, settings.tls(), pop, addr, identity, self, links.epoch(), this);
-                } catch (IOException | RuntimeException e) {
-                    down(e);
-                }
-            }, e -> {
-                if (!over) down(e);
+        @Override
+        public void come(int id) {
+            if (stale() || !open || visits.containsKey(id) || visits.size() >= MAX_VISITS) return;
+            // A link there does the same, or will in a moment.
+            if (links.slots().stream().anyMatch(s -> s.phase != Links.Phase.WAITING && s.at.pop.id() == id)) return;
+            // Only the signed list says what may be connected to.
+            links.candidates().stream().map(c -> c.pop).filter(p -> p.id() == id).findFirst().ifPresent(p -> {
+                Visit v = new Visit(p);
+                visits.put(id, v);
+                v.dial();
             });
+        }
+
+        @Override
+        public void settings(Map<Integer, Long> values) {
+            if (stale()) return;
+            Tuning now = tuning;
+            for (Map.Entry<Integer, Long> e : values.entrySet()) now = now.with(e.getKey(), e.getValue());
+            if (now.equals(tuning)) return;
+            tuning = now;
+            links.want(now.links(), Loop.now());
+            listener.tuned(now);
+            tick();
         }
 
         /** HOST on this link, if one is up and a world is hosted; again after 5 s until it is answered. */
@@ -509,14 +700,12 @@ final class Sharing implements Links.Out {
             listener.hosting(result, term, taken);
         }
 
+        @Override
         void close() {
-            over = true;
+            super.close();
             if (hostTimer != null) hostTimer.cancel();
             if (unhostTimer != null) unhostTimer.cancel();
-            resolving.cancel();
-            if (link != null) link.close();
             if (udp != null) udp.close(false);
-            games = List.of();
             toldGames = false;
             checkUnhosted();
         }
@@ -529,10 +718,6 @@ final class Sharing implements Links.Out {
 
         void endUdp() {
             if (udp != null) udp.close(true);
-        }
-
-        private boolean stale() {
-            return over || ended;
         }
 
         @Override
@@ -609,52 +794,6 @@ final class Sharing implements Links.Out {
         @Override
         public void rtt(long micros) {
             links.rtt(slot, micros);
-        }
-
-        @Override
-        public void open(byte[] id, long game, String what, InetSocketAddress from) {
-            boolean play = what.isEmpty();
-            Overlobby.Local local = beside.get(what);
-            InetSocketAddress to = play ? new InetSocketAddress(Player.LOCALHOST, gamePort) : local == null ? null : local.tcp();
-            Set<Player> all = play ? players : visitors;
-            byte[] greeting = link.greeting(id);
-            int no = to == null ? Player.WORLD_CLOSED : refusal(game, play, greeting);
-            if (no == 0) {
-                Link l = link;
-                try {
-                    boolean own = what.equals(Overlobby.BEDROCK);
-                    all.add(new Player(loop, to, play || own ? from : null, faces, own, l::dialData, greeting,
-                            reason -> l.openFailed(id, reason), all::remove));
-                } catch (IOException e) {
-                    no = Player.ERROR;
-                }
-            }
-            if (no != 0) link.openFailed(id, no);
-        }
-
-        @Override
-        public void join(byte[] id, long game, InetSocketAddress from) {
-            byte[] greeting = link.plainGreeting(id);
-            int no = refusal(game, true, greeting);
-            if (no == 0) {
-                try {
-                    Joining j = new Joining(loop, new InetSocketAddress(Player.LOCALHOST, gamePort), from, faces, link, id, greeting, players::remove);
-                    players.add(j);
-                    j.start();
-                } catch (IOException e) {
-                    no = Player.ERROR;
-                }
-            }
-            if (no != 0) link.openFailed(id, no);
-        }
-
-        /** Why nobody can come in now; 0 if they can. */
-        private int refusal(long game, boolean play, byte[] greeting) {
-            boolean other = hosted != null && play && game != hosted.game;
-            return !open || other ? Player.WORLD_CLOSED
-                    : play && players.size() >= MAX_PLAYERS || !play && visitors.size() >= MAX_VISITORS ? Player.BUSY
-                    : greeting == null || games.stream().noneMatch(g -> g.id() == game && g.state() == Link.READY) ? Player.ERROR
-                    : 0;
         }
 
         /** The hosted shared world as this location has it, or null. */

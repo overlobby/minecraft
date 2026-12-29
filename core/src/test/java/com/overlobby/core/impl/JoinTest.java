@@ -97,7 +97,7 @@ class JoinTest extends WholeCore {
     @Test
     void theLoginGoesOverTheControlConnectionAndTheRestOverThePlainOne() throws Exception {
         share();
-        assertEquals(2, pop.last().flags, "takes JOIN, and doesn't ask who comes");
+        assertEquals(6, pop.last().flags, "takes JOIN and COME, and doesn't ask who comes");
         FakePop.Login l = pop.last().join(1);
         byte[] hello = random(4_078);
         byte[] more = random(1_000);
@@ -148,7 +148,7 @@ class JoinTest extends WholeCore {
         await(core, 10, "open", s -> s.phase() == Phase.OPEN);
         pop = net.pops.get(0);
         until(5, "told", () -> pop.last().state == 1);
-        assertEquals(3, pop.last().flags);
+        assertEquals(7, pop.last().flags);
         FakePop.Login l = pop.last().join(1);
         InetSocketAddress seen = (InetSocketAddress) server().getRemoteSocketAddress();
         assertEquals("198.51.100.7:5000", core.player(seen).map(a -> a.getAddress().getHostAddress() + ":" + a.getPort()).orElse(""));
@@ -258,7 +258,7 @@ class JoinTest extends WholeCore {
         over(server);
         over(plain);
         assertEquals(0, mute.ends.get(), "the login was over");
-        assertEquals(2, pop.last().flags);
+        assertEquals(6, pop.last().flags);
     }
 
     @Test
@@ -268,17 +268,17 @@ class JoinTest extends WholeCore {
         // Connections there are go on; new ones are refused.
         pop.stopListening();
         for (int i = 1; i <= 3; i++) {
-            assertEquals(2, c.flags, "after " + (i - 1));
+            assertEquals(6, c.flags, "after " + (i - 1));
             FakePop.Login l = c.join(1);
             until(5, "said so", () -> l.ends.get() == 1);
             assertEquals(0, l.failed);
             over(server());
         }
-        until(5, "told", () -> c.flags == 0);
+        until(5, "told", () -> c.flags == 4);
         assertEquals(1, c.state);
         pop.listen();
         pop.dropAll();
-        until(20, "tries again", () -> pop.controls.stream().anyMatch(n -> n != c && n.state == 1 && n.flags == 2));
+        until(20, "tries again", () -> pop.controls.stream().anyMatch(n -> n != c && n.state == 1 && n.flags == 6));
     }
 
     /** Only three in a row say that something lets none through. */
@@ -296,7 +296,7 @@ class JoinTest extends WholeCore {
             pop.listen();
             playing();
         }
-        assertEquals(2, c.flags);
+        assertEquals(6, c.flags);
     }
 
     /** As Forge does before it lets anyone in whom the game doesn't ask to encrypt: whoever has the host's name. */
@@ -423,7 +423,7 @@ class JoinTest extends WholeCore {
         FakePop.Login closed = pop.last().join(1);
         until(5, "closed", () -> closed.failed == 1);
         for (FakePop.Login l : List.of(other, gone, closed)) assertEquals(0, l.ends.get());
-        assertEquals(2, pop.last().flags);
+        assertEquals(6, pop.last().flags);
     }
 
     /** One that knows nothing of JOIN sends OPEN, whatever STATE says. */

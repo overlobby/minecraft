@@ -1,5 +1,6 @@
 package com.overlobby.core.impl;
 
+import com.overlobby.core.Overlobby;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -7,13 +8,18 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /** The calls to the API. They wait, so never on the {@link Loop}. */
 final class Api {
     private static final int MAX_ANSWER = 64 * 1024;
+    static final int MAX_PLAYER_MODS = 200;
+    static final Pattern MOD_ID = Pattern.compile("[a-z0-9][a-z0-9_-]{0,63}");
     private static final byte[] CONTEXT = "overlobby mod api v1".getBytes(StandardCharsets.US_ASCII);
 
     /** The API said no. The code is one of its own, or {@code http_<status>}. */
@@ -42,10 +48,12 @@ final class Api {
      * @param page      the game's web page, empty: none
      * @param pageOf    and its profile
      * @param paused    it has an address, but no location serves it
+     * @param offer     null: it said nothing about it
      */
-    record Me(String status, String address, long guestUntil, String account, Map<String, Integer> ports, String page, String pageOf, boolean paused) {
+    record Me(String status, String address, long guestUntil, String account, Map<String, Integer> ports, String page, String pageOf,
+            boolean paused, Overlobby.Offer offer) {
         Me running() {
-            return new Me(status, address, guestUntil, account, ports, page, pageOf, false);
+            return new Me(status, address, guestUntil, account, ports, page, pageOf, false, offer);
         }
     }
 
@@ -139,7 +147,20 @@ final class Api {
                 Collections.unmodifiableMap(ports),
                 url.startsWith("https://") ? url : "",
                 Text.clean(text(page, "profile", 64), 64),
-                Boolean.TRUE.equals(a.get("paused")));
+                Boolean.TRUE.equals(a.get("paused")),
+                a.get("settings") instanceof Map<?, ?> s ? offer(s) : null);
+    }
+
+    private static Overlobby.Offer offer(Map<?, ?> s) {
+        Set<String> mods = new HashSet<>();
+        if (s.get("player_mods") instanceof List<?> ids) {
+            for (Object id : ids.subList(0, Math.min(ids.size(), MAX_PLAYER_MODS))) {
+                if (id instanceof String m && MOD_ID.matcher(m).matches()) mods.add(m);
+            }
+        }
+        long world = number(s, "ultra_world_bytes");
+        return new Overlobby.Offer(!Boolean.FALSE.equals(s.get("free_up_space")),
+                world > 0 ? world : Overlobby.Offer.BUILT_IN.ultraWorld(), mods);
     }
 
     private static String text(Map<?, ?> a, String name, int max) {

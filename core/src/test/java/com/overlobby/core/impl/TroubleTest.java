@@ -39,11 +39,12 @@ class TroubleTest extends WholeCore {
     @Test
     void whenTheOneInUseFailsTheBackupTakesOver() throws Exception {
         net("fra", "lon", "nyc");
+        two();
         net.pops.get(1).pongDelay = 40;
         net.pops.get(2).pongDelay = 80;
         net.sharedBefore();
         Overlobby o = open();
-        await(o, 10, "open", WholeCore::shared);
+        await(o, 10, "open", WholeCore::withBackup);
         until(5, "chosen", () -> net.pops.get(0).last().role == 1);
         long epoch = net.pops.get(0).last().epoch;
         SSLSocket player = join(net.pops.get(1));
@@ -69,10 +70,11 @@ class TroubleTest extends WholeCore {
     void fiveSilentSecondsAreTheEnd() throws Exception {
         timeRuns(2);
         net("fra", "lon");
+        two();
         net.pops.get(1).pongDelay = 40;
         net.sharedBefore();
         Overlobby o = open();
-        await(o, 10, "open", WholeCore::shared);
+        await(o, 10, "open", WholeCore::withBackup);
         until(5, "chosen", () -> net.pops.get(0).last().role == 1);
         net.pops.get(0).last().mute = true;
         long start = System.nanoTime();
@@ -141,12 +143,13 @@ class TroubleTest extends WholeCore {
     @Test
     void aFullLocationIsLeftForTheNext() throws Exception {
         net("fra", "lon", "nyc");
+        two();
         net.pops.get(1).pongDelay = 40;
         net.pops.get(2).pongDelay = 80;
         net.pops.get(0).refuse = 3;
         net.sharedBefore();
         Overlobby o = open();
-        State s = await(o, 10, "open", WholeCore::shared);
+        State s = await(o, 10, "open", WholeCore::withBackup);
         assertEquals(List.of(Use.NONE, Use.IN_USE, Use.BACKUP), s.locations().stream().map(Overlobby.Location::use).toList());
     }
 
@@ -214,6 +217,7 @@ class TroubleTest extends WholeCore {
     @Test
     void nonsenseFromALocationEndsOnlyThatConnection() throws Exception {
         net("fra", "lon");
+        two();
         net.sharedBefore();
         byte[] big = new byte[100_000];
         Arrays.fill(big, (byte) 0xff);
@@ -241,7 +245,7 @@ class TroubleTest extends WholeCore {
         net.pops.get(0).garbage = null;
         // The same after it was welcome.
         Overlobby o = open();
-        await(o, 10, "open", WholeCore::shared);
+        await(o, 10, "open", WholeCore::withBackup);
         FakePop p = net.pops.get(0);
         for (byte[] b : List.of(new byte[] {0, 2, 0x08, 5}, new byte[] {0, 4, 0x0a, 1, 2, 3}, new byte[] {0, 0})) {
             FakePop.Control before = p.last();

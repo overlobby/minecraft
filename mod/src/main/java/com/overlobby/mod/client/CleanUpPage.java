@@ -82,7 +82,7 @@ final class CleanUpPage extends Page {
 
     /** Whether the owner can do this now, for the link to it. */
     static boolean can(World w) {
-        return w != null && w.role() == Role.OWNER && LandRemoval.can() && !busy && SharedWorld.hosted() != null
+        return w != null && w.role() == Role.OWNER && Local.sharing().offer().freeUpSpace() && LandRemoval.can() && !busy && SharedWorld.hosted() != null
                 && SharedScreens.status().phase() == Phase.HOSTING;
     }
 

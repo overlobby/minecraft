@@ -144,6 +144,12 @@ public final class Sharing {
         return core().worlds();
     }
 
+    /** As the core knows it; what is built in until it is made. */
+    public Overlobby.Offer offer() {
+        Overlobby now = core;
+        return now == null ? Overlobby.Offer.BUILT_IN : now.offer();
+    }
+
     /** Null until the core is made. */
     public Worlds worldsIfMade() {
         Overlobby now = core;

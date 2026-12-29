@@ -50,6 +50,8 @@ public final class FakeApi implements AutoCloseable {
     public final Map<String, Integer> ports = new ConcurrentSkipListMap<>();
     public volatile String page;
     public volatile boolean paused;
+    /** JSON of {@code settings} in {@code /me}; null: it is not there. */
+    public volatile String settings;
     /** In place of every answer but those that prove the key: status and code. */
     public volatile String fail;
     /** In place of making a guest. */
@@ -219,7 +221,7 @@ public final class FakeApi implements AutoCloseable {
         say(x, 200, "{\"status\":\"" + status + "\",\"address\":" + quoted(address) + ",\"guest_until\":" + (guestUntil == 0 ? "null" : guestUntil)
                 + ",\"account\":" + quoted(account) + ",\"extras\":[" + ports.entrySet().stream().map(e -> "{\"profile\":\"" + e.getKey() + "\",\"port\":" + e.getValue() + "}").collect(Collectors.joining(","))
                 + "],\"page\":" + (page == null ? "null" : "{\"profile\":\"bluemap\",\"url\":\"" + page + "\"}")
-                + ",\"paused\":" + paused + "}");
+                + ",\"paused\":" + paused + (settings == null ? "" : ",\"settings\":" + settings) + "}");
     }
 
     private static String quoted(String s) {

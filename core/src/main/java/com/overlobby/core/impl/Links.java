@@ -10,22 +10,23 @@ import java.util.function.IntUnaryOperator;
 import java.util.function.LongSupplier;
 
 /**
- * Which locations to connect to and which of the two is in use. Takes the time and what happened,
+ * Which locations to connect to and which of them is in use. Takes the time and what happened,
  * and says what to do through {@link Out}; it has no clock, socket or thread.
  *
  * <ul>
- *   <li>Two connections, to different sites: machines in one place tend to fail together. Two of one
+ *   <li>One connection, or two ({@link Tuning}). When the one is lost another location is connected to
+ *       at once. A better one gets a second connection until it is in use or turns out not to be better.
+ *   <li>Two go to different sites: machines in one place tend to fail together. Two of one
  *       site only while no other can be reached.
  *   <li>A better one is brought up as backup first. It is used once it was clearly better for a
  *       minute and up for a minute, so the choice does not jump around.
  *   <li>The host may choose the site in use. The rules fill in while it can't be reached: a choice
  *       never takes a game offline.
- *   <li>At the start last time's two are used at once, while all are measured.
+ *   <li>At the start last time's are used at once, while all are measured.
  *   <li>Machines of one site that measure the same share the load: one is drawn per connection.
  * </ul>
  */
 final class Links {
-    static final int WANT = 2;
     static final long HOLD_DOWN = 60_000;
     static final long SUSTAIN = 60_000;
     static final long REPLACE_AFTER = 15_000;
@@ -34,6 +35,12 @@ final class Links {
     static final long STARTUP_GRACE = 3_000;
     static final long REMEASURE = 300_000;
     static final long REMEASURE_UNANSWERED = 30_000;
+    /** One connection was lost: another location within this, not everybody at the same moment. */
+    static final int MOVE_SPREAD = 1_000;
+    /** How long a better location has to prove itself next to the only connection. */
+    static final long TRIAL = 150_000;
+    /** The only connection stays so long after another took over, for who is logging in. */
+    static final long LINGER = 5_000;
     /** Added to the score of a full or draining location, so that it ranks last. */
     static final long LAST = 1_000_000;
     /** Machines of one site this close to the best of them count as equal. */
@@ -100,6 +107,11 @@ final class Links {
         private long downSince;
         private long upSince;
         private long retryAt;
+        private long moveAt;
+        /** Of two while one is wanted: when this one goes, unless it is in use by then. */
+        private long goesAt = Long.MAX_VALUE;
+        /** Only opened to see whether it is better. */
+        private boolean trial;
         private int failures;
         private final long replaceAfter;
 
@@ -148,6 +160,8 @@ final class Links {
     private final IntUnaryOperator random;
     private final LongSupplier nonces;
     private final List<Slot> slots = new ArrayList<>();
+    /** How many connections: 1 or 2. */
+    private int want;
     private List<Candidate> candidates = new ArrayList<>();
     private long now;
     private long nextSlot = 1;
@@ -175,8 +189,12 @@ final class Links {
     private Candidate betterOne;
     private long betterSince;
 
-    /** @param random a number from 0 to below its argument */
-    Links(List<PopList.Pop> pops, long now, Out out, IntUnaryOperator random, LongSupplier nonces) {
+    /**
+     * @param want   how many connections, 1 or 2
+     * @param random a number from 0 to below its argument
+     */
+    Links(List<PopList.Pop> pops, int want, long now, Out out, IntUnaryOperator random, LongSupplier nonces) {
+        this.want = want;
         this.out = out;
         this.random = random;
         this.nonces = nonces;
@@ -197,6 +215,17 @@ final class Links {
 
     Slot active() {
         return active;
+    }
+
+    /** From now on so many connections. */
+    void want(int n, long now) {
+        this.now = now;
+        if (n == want) return;
+        want = n;
+        for (Slot s : slots) {
+            s.trial = false;
+            s.goesAt = want == 1 ? now : Long.MAX_VALUE;
+        }
     }
 
     boolean measuring() {
@@ -307,6 +336,7 @@ final class Links {
             if (slots.stream().noneMatch(o -> o != s && o.up())) lastUp = now;
         }
         s.phase = Phase.WAITING;
+        s.moveAt = now + random.applyAsInt(MOVE_SPREAD);
         s.draining = false;
         s.forgetRtt();
         if (active == s) {
@@ -347,7 +377,7 @@ final class Links {
     }
 
     /**
-     * Connects to last time's two without waiting for the first measurement. Those no longer in the
+     * Connects to last time's without waiting for the first measurement. Those no longer in the
      * list are left out: only the list says what may be dialled.
      *
      * @param last from {@link #linked}: per connection the machines that were as good
@@ -363,7 +393,7 @@ final class Links {
         recalled = new ArrayList<>();
         for (List<Integer> g : groups) {
             List<Candidate> known = candidates.stream().filter(c -> g.contains(c.pop.id())).toList();
-            if (known.isEmpty() || recalled.size() == WANT) continue;
+            if (known.isEmpty() || recalled.size() >= want) continue;
             Candidate c = known.get(random.applyAsInt(known.size()));
             if (recalled.stream().noneMatch(r -> r == c || sameSite(r, c))) recalled.add(c);
         }
@@ -426,7 +456,7 @@ final class Links {
     long nextWakeup() {
         long t = now + 1_000;
         for (Slot s : slots) {
-            if (s.phase == Phase.WAITING) t = Math.min(t, s.retryAt);
+            if (s.phase == Phase.WAITING) t = Math.min(t, want == 1 && s.moveAt > now ? Math.min(s.moveAt, s.retryAt) : s.retryAt);
         }
         if (probes == null) t = Math.min(t, round != null ? round.nextWakeup() : nextRound);
         return Math.max(t, now + 1);
@@ -435,6 +465,7 @@ final class Links {
     void poll(long now, long wallMs) {
         this.now = now;
         measure();
+        if (measuredOnce && want == 1) moveOn();
         for (Slot s : slots) {
             if (s.phase == Phase.WAITING && now >= s.retryAt) {
                 s.phase = Phase.CONNECTING;
@@ -556,10 +587,11 @@ final class Links {
         return free.isEmpty() ? null : draw(free.get(0), free);
     }
 
-    private void open(Candidate c, int failures) {
+    private Slot open(Candidate c, int failures) {
         Slot s = new Slot(nextSlot++, c, now, failures, REPLACE_AFTER + random.applyAsInt(REPLACE_SPREAD));
         slots.add(s);
         out.connect(s.id, c.pop);
+        return s;
     }
 
     private void close(Slot s) {
@@ -577,6 +609,10 @@ final class Links {
             for (Candidate c : recalled) {
                 if (slots.stream().noneMatch(s -> s.at == c)) open(c, 0);
             }
+            return;
+        }
+        if (want == 1) {
+            one();
             return;
         }
         // A key that is unknown, suspended or too old is so everywhere: asking others gives the same
@@ -599,7 +635,7 @@ final class Links {
                 close(s);
             }
         }
-        while (slots.size() < WANT) {
+        while (slots.size() < want) {
             Candidate c = nextCandidate(justLeft);
             // With one to spare the second of two opens at the next poll.
             if (c == null) break;
@@ -614,7 +650,7 @@ final class Links {
      * because nothing else could be reached: then anything that can be reached elsewhere is better.
      */
     private void rebalance() {
-        if (slots.size() < WANT || candidates.size() <= WANT) return;
+        if (slots.size() < want || candidates.size() <= want) return;
         Slot backup = slots.stream().filter(s -> s != active).max(this::byPreference).orElse(null);
         if (backup == null) return;
         List<Candidate> free = free();
@@ -630,6 +666,69 @@ final class Links {
         int failures = backup.failures;
         close(backup);
         open(draw(c, free), failures);
+    }
+
+    // With one connection.
+
+    /**
+     * The only connection was lost, or can't be made: another location at once, if one is known to answer
+     * and has not failed lately. Else at each retry the one that had the most time since it failed.
+     */
+    private void moveOn() {
+        if (slots.size() != 1) return;
+        Slot s = slots.get(0);
+        // A key that is unknown, suspended or too old is so everywhere.
+        if (s.up() || forTheKey(s.refusal)) return;
+        List<Candidate> free = free();
+        if (free.isEmpty()) return;
+        Candidate c = free.get(0);
+        boolean good = !held(c) && c.score != null && !last(c);
+        // Last time's, and it does not answer now.
+        boolean hopeless = s.phase == Phase.CONNECTING && !worthATry(s.at);
+        if (!(good && (hopeless || s.phase == Phase.WAITING && now >= s.moveAt) || s.phase == Phase.WAITING && now >= s.retryAt)) return;
+        if (rank(s.at) == CHOSEN) choiceUntried = false;
+        s.at.heldUntil = now + HOLD_DOWN;
+        close(s);
+        // The waits grow only once all were tried.
+        open(draw(c, free), good ? Math.max(0, s.failures - 1) : s.failures);
+    }
+
+    /** Sees to it that there is one connection, and a second only for a move to a better location. */
+    private void one() {
+        Slot main = active != null && active.up() ? active : slots.stream().filter(Slot::up).findFirst().orElse(null);
+        Candidate better = main == null ? null : better(main);
+        for (Slot s : List.copyOf(slots)) {
+            if (s == main || slots.size() == 1) continue;
+            boolean failed = s.phase == Phase.WAITING;
+            // The host chose a place meanwhile.
+            boolean outdone = better != null && rank(better) < Math.min(rank(s.at), rank(main.at));
+            if (!failed && !outdone && now < s.goesAt) continue;
+            if (failed && rank(s.at) == CHOSEN) choiceUntried = false;
+            if (failed || s.trial && !outdone) s.at.heldUntil = now + (rank(s.at) == CHOSEN ? HOLD_DOWN : REMEASURE);
+            close(s);
+        }
+        if (slots.isEmpty()) {
+            Candidate c = nextCandidate(List.of());
+            if (c != null) open(c, 0);
+        } else if (slots.size() == 1 && main != null) {
+            better = better(main);
+            if (better == null) return;
+            Slot s = open(draw(better, free()), 0);
+            s.trial = true;
+            s.goesAt = now + TRIAL;
+        }
+    }
+
+    /** Clearly better than this connection as far as measured, or any that works while this one drains. */
+    private Candidate better(Slot than) {
+        List<Candidate> free = free();
+        free.removeIf(this::held);
+        if (free.isEmpty()) return null;
+        Candidate c = free.get(0);
+        if (!worthATry(c)) return null;
+        if (than.draining) return last(c) ? null : c;
+        int byRank = Integer.compare(rank(c), rank(than.at));
+        return byRank < 0 || byRank == 0 && value(c) * 5 / 4 + 5 < value(than.at) ? c : null;
     }
 
     /** Best first. */
@@ -692,6 +791,15 @@ final class Links {
         active = s;
         everActive = true;
         betterOne = null;
+        s.trial = false;
+        s.goesAt = Long.MAX_VALUE;
+        if (want == 1) {
+            for (Slot o : slots) {
+                if (o == s) continue;
+                o.trial = false;
+                o.goesAt = now + LINGER;
+            }
+        }
         if (rank(s.at) == CHOSEN) choicePending = choiceUntried = false;
         // The new one first, so the locations never see a moment without one in use.
         out.role(s.id, true, epoch);

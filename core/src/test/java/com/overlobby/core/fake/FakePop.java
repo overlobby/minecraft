@@ -65,6 +65,8 @@ public final class FakePop implements AutoCloseable {
     public volatile int refuse;
     public volatile byte[] games = games(1, "cozy-otter-4821.example.net", 1, 0);
     public volatile String newest = "";
+    /** What SETTINGS says, by number; empty: it is not sent, as by an older location. */
+    public volatile Map<Integer, Integer> settings = Map.of();
     public volatile boolean udpSession;
     public volatile boolean silentUdp;
     public volatile boolean silentAcks;
@@ -79,7 +81,10 @@ public final class FakePop implements AutoCloseable {
     // What happened.
     public final BlockingQueue<Auth> auths = new LinkedBlockingQueue<>();
     public final BlockingQueue<Frame> frames = new LinkedBlockingQueue<>();
+    /** The links. */
     public final List<Control> controls = new CopyOnWriteArrayList<>();
+    /** Connections that came because of players here. */
+    public final List<Control> visits = new CopyOnWriteArrayList<>();
     public final AtomicInteger badProofs = new AtomicInteger();
     public final AtomicInteger connections = new AtomicInteger();
     public final AtomicInteger listRequests = new AtomicInteger();
@@ -198,7 +203,14 @@ public final class FakePop implements AutoCloseable {
                             offered.contains("ovmod/1") ? "ovmod/1" : offered.contains("ovmod-data/1") ? "ovmod-data/1" : "");
                     s.startHandshake();
                     switch (s.getApplicationProtocol()) {
-                        case "ovmod/1" -> new Control(s).serve();
+                        case "ovmod/1" -> {
+                            Control c = new Control(s);
+                            try {
+                                c.serve();
+                            } finally {
+                                c.ended = true;
+                            }
+                        }
                         case "ovmod-data/1" -> data(s);
                         default -> http(s);
                     }
@@ -232,6 +244,14 @@ public final class FakePop implements AutoCloseable {
         }
         sockets.clear();
         controls.clear();
+        visits.clear();
+    }
+
+    /** Tells every link and visit. */
+    public void settings(Map<Integer, Integer> now) throws IOException {
+        settings = now;
+        for (Control c : controls) c.settings();
+        for (Control c : visits) c.settings();
     }
 
     private void http(SSLSocket s) throws Exception {
@@ -415,6 +435,7 @@ public final class FakePop implements AutoCloseable {
         /** The flags of the last STATE. */
         public volatile int flags;
         public volatile Udp session;
+        public volatile boolean ended;
         /** Answers nothing and says nothing, like a cut cable. */
         public volatile boolean mute;
 
@@ -434,6 +455,19 @@ public final class FakePop implements AutoCloseable {
         public synchronized void raw(byte[] b) throws IOException {
             out.write(b);
             out.flush();
+        }
+
+        /** This location's number {@code pop} has players for the mod. */
+        public void come(int pop) throws IOException {
+            send(0x16, new byte[] {(byte) (pop >> 8), (byte) pop});
+        }
+
+        private void settings() throws IOException {
+            Map<Integer, Integer> now = settings;
+            if (now.isEmpty()) return;
+            ByteBuffer b = ByteBuffer.allocate(1 + 5 * now.size()).put((byte) now.size());
+            now.forEach((key, value) -> b.put((byte) (int) key).putInt(value));
+            send(0x17, b.array());
         }
 
         void serve() throws Exception {
@@ -486,10 +520,12 @@ public final class FakePop implements AutoCloseable {
             FakePop.str8(w, newest);
             w.writeBytes(newSession());
             send(0x03, w.toByteArray());
+            settings();
             send(0x08, games);
             this.key = a.key;
-            controls.add(this);
-            for (Control c : controls) if (c != this && c.key.equals(a.key)) c.replaced();
+            List<Control> kind = role == 3 ? visits : controls;
+            kind.add(this);
+            for (Control c : kind) if (c != this && c.key.equals(a.key)) c.replaced();
             while (true) {
                 f = read(in);
                 switch (f.type) {

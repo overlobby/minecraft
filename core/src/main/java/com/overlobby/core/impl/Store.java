@@ -14,6 +14,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
@@ -38,9 +39,31 @@ final class Store {
     /**
      * @param address of the game, so that a start does not need the API
      * @param last    the locations used last, see {@link Links#linked}
+     * @param tuning  as a location said last
+     * @param offer   as the API said last
      */
-    record Remembered(String site, String address, List<List<Integer>> last) {
-        static final Remembered NOTHING = new Remembered("", "", List.of());
+    record Remembered(String site, String address, List<List<Integer>> last, Tuning tuning, Overlobby.Offer offer) {
+        static final Remembered NOTHING = new Remembered("", "", List.of(), Tuning.BUILT_IN, Overlobby.Offer.BUILT_IN);
+
+        Remembered site(String s) {
+            return new Remembered(s, address, last, tuning, offer);
+        }
+
+        Remembered address(String a) {
+            return new Remembered(site, a, last, tuning, offer);
+        }
+
+        Remembered last(List<List<Integer>> l) {
+            return new Remembered(site, address, l, tuning, offer);
+        }
+
+        Remembered tuning(Tuning t) {
+            return new Remembered(site, address, last, t, offer);
+        }
+
+        Remembered offer(Overlobby.Offer o) {
+            return new Remembered(site, address, last, tuning, o);
+        }
     }
 
     private final PrivateFiles files;
@@ -177,7 +200,15 @@ final class Store {
                 for (String id : group.split(",")) ids.add(Integer.parseInt(id.strip()));
                 last.add(ids);
             }
-            return new Remembered(Text.clean(p.getProperty("site", ""), 64), Text.address(p.getProperty("address", "")), last);
+            Tuning t = Tuning.BUILT_IN;
+            String[] values = p.getProperty("tuning", "").split(",");
+            for (int i = 0; i < values.length; i++) if (!values[i].isBlank()) t = t.with(i + 1, Long.parseLong(values[i].strip()));
+            Overlobby.Offer o = Overlobby.Offer.BUILT_IN;
+            Set<String> mods = Arrays.stream(p.getProperty("player_mods", "").split(","))
+                    .filter(m -> Api.MOD_ID.matcher(m).matches()).limit(Api.MAX_PLAYER_MODS).collect(Collectors.toSet());
+            o = new Overlobby.Offer(!p.getProperty("free_up_space", "").equals("false"),
+                    Long.parseLong(p.getProperty("ultra_world", "" + o.ultraWorld())), mods);
+            return new Remembered(Text.clean(p.getProperty("site", ""), 64), Text.address(p.getProperty("address", "")), last, t, o);
         } catch (IOException | IllegalArgumentException e) {
             return Remembered.NOTHING;
         }
@@ -190,6 +221,12 @@ final class Store {
         p.setProperty("last", r.last.stream()
                 .map(g -> g.stream().map(String::valueOf).collect(Collectors.joining(",")))
                 .collect(Collectors.joining(";")));
+        // By their numbers in SETTINGS.
+        Tuning t = r.tuning;
+        p.setProperty("tuning", t.links() + "," + t.deadAfterMs() + "," + t.maxPlayers() + "," + t.loginBytes());
+        p.setProperty("free_up_space", "" + r.offer.freeUpSpace());
+        p.setProperty("ultra_world", "" + r.offer.ultraWorld());
+        p.setProperty("player_mods", String.join(",", r.offer.playerMods()));
         StringWriter w = new StringWriter();
         p.store(w, null);
         files.prepare();

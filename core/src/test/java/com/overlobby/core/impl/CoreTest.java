@@ -38,6 +38,7 @@ class CoreTest extends WholeCore {
     @Test
     void theFirstPressMakesAnAddressAndFriendsCanJoin() throws Exception {
         net("fra", "lon", "nyc");
+        two();
         net.pops.get(1).pongDelay = 40;
         net.pops.get(2).pongDelay = 80;
         net.pops.get(0).newest = "1.3.0";
@@ -62,7 +63,7 @@ class CoreTest extends WholeCore {
             }
         });
         o.open(game.getLocalPort());
-        State s = await(o, 20, "open", CoreTest::shared);
+        State s = await(o, 20, "open", CoreTest::withBackup);
 
         assertEquals(ADDRESS, s.address());
         assertTrue(s.guestUntil() > System.currentTimeMillis() / 1000);
@@ -129,12 +130,14 @@ class CoreTest extends WholeCore {
     @Test
     void aRestartNeedsNoApi() throws Exception {
         net("fra", "lon");
+        net.pops.get(1).pongDelay = 40;
         net.sharedBefore();
         Overlobby o = open();
         await(o, 10, "open", CoreTest::shared);
-        String key = net.pops.get(0).auths.take().key();
+        until(5, "in use", () -> inUse() != null);
+        String key = inUse().auths.take().key();
         Path saved = folder.resolve("home/state.properties");
-        until(5, "saved", () -> Files.exists(saved) && Files.readString(saved).matches("(?s).*last=(1;2|2;1).*"));
+        until(5, "saved", () -> Files.exists(saved) && Files.readString(saved).matches("(?s).*last=1\\R.*"));
         o.close();
         until(2, "ended all threads", () -> threads().isEmpty());
 
@@ -311,9 +314,10 @@ class CoreTest extends WholeCore {
     @Test
     void closingWhilePlayersAreOn() throws Exception {
         net("fra", "lon");
+        two();
         net.sharedBefore();
         Overlobby o = open();
-        await(o, 10, "open", CoreTest::shared);
+        await(o, 10, "open", CoreTest::withBackup);
         List<SSLSocket> players = new ArrayList<>();
         for (int i = 0; i < 20; i++) players.add(join(net.pops.get(i % 2)));
         List<Socket> servers = new ArrayList<>();
@@ -338,9 +342,10 @@ class CoreTest extends WholeCore {
     @Test
     void twoHundredPlayers() throws Exception {
         net("fra", "lon");
+        two();
         net.sharedBefore();
         Overlobby o = open();
-        await(o, 10, "open", CoreTest::shared);
+        await(o, 10, "open", CoreTest::withBackup);
         List<SSLSocket> warm = List.of(join(net.pops.get(0)), join(net.pops.get(1)));
         for (SSLSocket s : warm) s.close();
         for (int i = 0; i < 2; i++) joined.take().close();

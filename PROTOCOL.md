@@ -25,7 +25,8 @@ of the mod's key and a one-use key of the other side. An all-zero `S` is refused
 ## 2. Control connection
 
 TLS 1.2 or 1.3 to the location's `https_host` from the signed list (`host` or
-`host:port`, 443 if none), ordinary certificate check, ALPN `ovmod/1`. The mod holds one to each of its two locations.
+`host:port`, 443 if none), ordinary certificate check, ALPN `ovmod/1`. The mod holds one to the location
+it has in use, the link, and to others while they have players for it (2.1).
 
 A frame is `u16 length` (of what follows, 1 to 4096), `u8 type`, body. Unknown types
 are ignored. The first frame comes from the PoP.
@@ -40,7 +41,7 @@ are ignored. The first frame comes from the PoP.
 | 0x06 | PONG | both | u64 nonce |
 | 0x07 | ROLE | mod | u8 role, u64 epoch |
 | 0x08 | GAMES | PoP | u8 count, then games; sent after WELCOME and whenever it changes |
-| 0x09 | STATE | mod | u8 open (0 or 1), u8 flags: bit 0 = say in OPEN and JOIN where players come from, which only a server asks; bit 1 = takes JOIN |
+| 0x09 | STATE | mod | u8 open (0 or 1), u8 flags: bit 0 = say in OPEN and JOIN where players come from, which only a server asks; bit 1 = takes JOIN; bit 2 = takes COME |
 | 0x0A | OPEN | PoP | 16 id, u64 game, str8 what: "" for the game, else the profile of what runs next to it; if asked: u8 family (4 or 6), address, u16 port of the player |
 | 0x0B | OPEN_FAILED | mod | 16 id of an OPEN or JOIN, u8 reason (1 world closed, 2 busy, 3 error) |
 | 0x0D | SESSION | PoP | u64 session id, 16 session key, u16 inner MTU, 4 IPv4 address, u16 port: for UDP |
@@ -53,8 +54,10 @@ are ignored. The first frame comes from the PoP.
 | 0x13 | LOGIN | both | 16 id, u8 flags: bit 0 = last, only from the PoP, the others 0 and ignored; then bytes of the login, to the end of the frame |
 | 0x14 | LOGIN_END | both | 16 id: this login is over; from the mod also u8 why (3.1) |
 | 0x15 | TURNED_AWAY | mod | u8 why: the mod did not let somebody in, see below |
+| 0x16 | COME | PoP | u16 id of another PoP, which has players for this mod (2.1) |
+| 0x17 | SETTINGS | PoP | u8 count, then each: u8 number, u32 value (2.2); sent after WELCOME and whenever one changes |
 
-AUTH: 32 public key, u8 role (1 in use, 2 backup), u64 epoch, u8 kind (1 world, 2
+AUTH: 32 public key, u8 role (1 in use, 2 backup, 3 visit), u64 epoch, u8 kind (1 world, 2
 server), str8 mod version, str8 game (its profile, `minecraft-java`), str8 version of the
 game, str8 loader, 32 proof. Proof
 context: `"overlobby mod auth v1"`, u16 pop id, the one-use key, the nonce, then
@@ -76,12 +79,44 @@ waits already, 5 Minecraft didn't confirm the account, 6 it is the account the h
 world is no longer shared, 8 the world takes no players yet. A server's own reasons are not said.
 
 - A side that has sent nothing for 1 second sends PING, and the mod at least every 2
-  seconds. 5 seconds without any frame: the connection is dead. PING to PONG is the
+  seconds. 5 seconds (2.2) without any frame: the connection is dead. PING to PONG is the
   round trip.
 - A new epoch is the larger of the old one plus 1 and Unix milliseconds. A second
-  connection with the same key replaces the first at that PoP.
+  connection with the same key replaces the first at that PoP; a visit replaces only a visit.
 - Before the first STATE the world counts as closed. Closed or no mod: players read that the server isn't running.
 - AUTH within 5 seconds of HELLO, or the PoP closes.
+
+### 2.1 Visits
+
+Players come in at the PoP nearest to them, which may not be the one the mod has in use. So that they
+don't go through both, the mod connects there too.
+
+- The PoP where somebody logs in has the one in use send COME. The mod then makes a control connection
+  to that PoP with role 3: a visit. Its host and port come from the signed list; an id that is not in it
+  is ignored, and so is one the mod is connected or connecting to.
+- WELCOME has a session id of 0: voice chat and Bedrock (4) use the link in use. SETTINGS and
+  GAMES follow. The mod sends STATE at once, and only from then on the PoP uses the visit. OPEN, JOIN and
+  all that follows from them are as on a link. A mod sends no ROLE and no HOST on it; while it hosts a
+  shared world on its link, the world's game is in the visit's GAMES.
+- A login waits up to 2.5 seconds for the mod to come. If it doesn't, or if the way over the visit is
+  clearly longer than the one through the PoP in use, the player goes through both.
+- The mod ends a visit after 10 minutes without a player, or when it has a link to that PoP. It
+  makes at most 32, and none again by itself: the next COME does. A visit goes on while the PoP in use
+  is lost.
+- While the world is closed the mod ignores COME. An older mod doesn't say bit 2 of STATE and gets no COME.
+
+### 2.2 Settings
+
+What we can change about how mods connect, without a new version of the mod. A value out of bounds counts
+as the nearest one within, an unknown number is ignored, and the mod keeps the last ones in a file. Until
+it was told any, it goes by the built-in ones.
+
+| Number | Built in | Bounds | |
+|---|---|---|---|
+| 1 | 1 | 1 to 2 | links: with 2, one is a backup |
+| 2 | 5,000 | 3,000 to 15,000 | ms without any frame until a control connection is dead |
+| 3 | 200 | 8 to 500 | players at once |
+| 4 | 1,048,576 | 262,144 to 2,097,152 | login bytes from the game (3.1) |
 
 ## 3. Data connection
 
@@ -95,7 +130,7 @@ player's bytes unchanged, from the first byte of their handshake, both ways; a h
 An id works once, for 5 seconds, at the PoP that gave it, and dies with its control
 connection. A mod in a
 world never learns a player's address. A server does, as any server: it needs it for bans. The PoP
-tells only a mod whose AUTH said that it is in a server, and never about a shared world. At most 200 players at once, and 8 with a guest
+tells only a mod whose AUTH said that it is in a server, and never about a shared world. At most 200 players (2.2) at once, and 8 with a guest
 address; the PoP enforces both and tells the rest that the server is full. Connections
 to what runs next to the game take none of these places: 64 at once to the map, 16 from one
 address, and 32 at once to all else, 8 from one address. The mod itself opens at most 128 of both.
@@ -143,7 +178,7 @@ connection without TLS.
 - An id from JOIN works only on a plain connection, and one from OPEN only on TLS. Otherwise the
   rules for ids, places and the player's address are those above.
 - Limits: the plain connection and the one to the game within 5 seconds of JOIN, `last` within 30,
-  and for each id 32 KiB of login bytes from the player and 1 MiB from the game. A frame has room for
+  and for each id 32 KiB of login bytes from the player and 1 MiB (2.2) from the game. A frame has room for
   4,078 of them; more are split. A game says that much only if it does not ask for encryption: it asks
   nobody who has the name of a world's own host, and Forge before Minecraft 1.20.2 sends its list of
   mods and its registries before anyone is let in. Mods up to 1.1.1 end a login after 32 KiB from the
@@ -206,23 +241,27 @@ The mod sends only to an address that the signed list has for that location.
 
 ## 5. Choosing locations
 
-The same rules and numbers as `linkmgr.rs` and `measure.rs` of the agent:
+The same rules and numbers as `linkmgr.rs` and `measure.rs` of the agent, except that the mod keeps
+one link unless it is told to keep two (2.2):
 
 - `Ping`/`Pong` over UDP 7844, ten per location, 100 ms apart, 1 s wait; score is
   the middle round trip plus the square of the percentage lost / 20, in ms: 5 for one lost,
   125 for half of them. None answers: TCP connect time.
-- Two connections, in different sites. Measured again every 5 minutes; every 30
+- Measured again every 5 minutes; every 30
   seconds, doubling, while one didn't answer.
 - Move only to one clearly better for 60 seconds, and up for 60: the average of its
   connection's last 30 pings, plus a quarter of their quickest and 5 ms, is below the average of
   the one in use. A ping counts for at most 500 ms over the quickest.
-- At the first start the closest is waited for until 3 seconds after another is up.
-- Replace a lost one after 15 to 20 seconds.
+- One link: when it is lost, refused as full, or drains, another location at once (within a second); those
+  that failed wait a minute, and once all did, the waits grow to 30 seconds. A better location gets a
+  second connection, for at most 2.5 minutes, until it is in use; then the old one ends after 5 seconds.
+- Two links, in different sites: replace a lost one after 15 to 20 seconds. At the first start the
+  closest is waited for until 3 seconds after another is up.
+- A refusal for the key (1, 2, 5) is not taken to another location.
 - Locations of one site within 5 ms of each other: one at random, once per new
   connection. Full and draining rank last.
-- The host may force one. The other stays automatic and takes over while the forced
-  one can't be reached.
-- Last time's two are used at once at the next start.
+- The host may force one. Others take over while the forced one can't be reached.
+- Last time's are used at once at the next start.
 - Data connections stay on the old location until they end.
 
 The list is the signed PoP list (`poplist.rs`): one in the jar, newer ones from
@@ -250,7 +289,7 @@ Besides these, only when a person presses the button to match a world's mods (13
 |---|---|---|
 | `POST /challenge` | `{public_key}` | `{challenge_id, server_key, nonce, expires_in}` |
 | `POST /session` | `{challenge_id, proof, kind, device_name, os, mod_version, game, game_version, loader}` | `{token, expires_in}` |
-| `GET /me` | | `{status, address, guest_until, account, extras, page, paused}` |
+| `GET /me` | | `{status, address, guest_until, account, extras, page, paused, settings}` |
 | `POST /guest` | `{}` | as `/me`; `sign_in_required` at a limit or when switched off |
 | `POST /extras` | `{profiles}` | as `/me`; gives the game a port for each that has none |
 | `POST /link` | `{}` | `{url, expires_in}`: the mod opens it in the browser |
@@ -270,6 +309,10 @@ Besides these, only when a person presses the button to match a world's mods (13
   `account` and no address, there is no game for this computer: it was deleted, or it became a
   shared world's (`POST /worlds`). `/guest` makes a new one; the mod asks for it only when it goes
   online with a world that is not shared.
+- `settings`, where it is there: `{player_mods, free_up_space, ultra_world_bytes}`. `player_mods`: ids, at
+  most 200, of mods that only their player notices, besides those the mod knows (13.7). `free_up_space`:
+  whether the owner of a shared world is offered to take unused land out of it. `ultra_world_bytes`: how large a
+  world may be with our paid plan, or null. The mod keeps the last answer in a file. This never comes from a location.
 - After `/link`, `/me` every 3 seconds until `status` is `account` or the link ends.
   The mod opens the URL only if it is `https` at `overlobby.com` or a name below it.
   The URL is in no log. Only a server shows it, in its console and in a file only its user can read,
@@ -809,7 +852,7 @@ shared world until all of them can host one.
   sent UNHOST, keeps its control connection and the player connections it has, and gets
   no new ones; it gets HOSTING 1 or 5.
 - While a link hosts a world, STATE is about that world only, and the link's other games
-  count as closed. The world's game is in GAMES only for a link that hosts it. The mod
+  count as closed. The world's game is in GAMES only for a link that hosts it, and for its visits (2.1). The mod
   answers OPEN for any game it doesn't have open with OPEN_FAILED 1.
 - Players go to the host from every location, whichever one the host is linked to.
 - A world whose mod list (13.7) has the mod `voicechat` has one extra port, UDP with the
