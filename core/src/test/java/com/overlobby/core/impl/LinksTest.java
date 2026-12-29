@@ -12,9 +12,12 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.IntPredicate;
 import java.util.function.IntUnaryOperator;
+import java.util.function.LongSupplier;
 import org.junit.jupiter.api.Test;
 
 /** The cases of the host app's own tests of the same rules, on a clock that is only a number. */
@@ -31,6 +34,9 @@ class LinksTest {
         final long[] rtt;
         /** {@code in use, epoch} as each location heard it last. */
         final Map<Integer, long[]> role = new HashMap<>();
+        /** What an unsteady line adds to a ping on a connection. */
+        LongSupplier slow = () -> 0;
+        IntPredicate slowAt = p -> true;
         Links links;
         long now;
         int opened;
@@ -40,6 +46,7 @@ class LinksTest {
         final List<Integer> told = new ArrayList<>();
         private final Map<Long, Integer> at = new HashMap<>();
         private final Map<Long, Long> since = new HashMap<>();
+        private final Map<Long, Long> pinged = new HashMap<>();
         private final Set<Long> seen = new HashSet<>();
         private final Set<Long> up = new HashSet<>();
         private final List<Runnable> later = new ArrayList<>();
@@ -95,13 +102,18 @@ class LinksTest {
             pong[28] = 0x0b;
             System.arraycopy(packet, 29, pong, 29, 8);
             ByteBuffer.wrap(pong).putShort(37, (short) pop.id()).put(39, (byte) (draining[p] ? 1 : 0));
-            later.add(() -> links.measured(now + rtt[p], pong, pong.length));
+            long took = rtt[p] + extra(pop.id());
+            later.add(() -> links.measured(now + took, pong, pong.length));
         }
 
         @Override
         public void probe(PopList.Pop pop) {
             int p = pop.id() - 1;
             if (!silent[p]) later.add(() -> links.probed(pop.id(), (int) rtt[p]));
+        }
+
+        private long extra(int id) {
+            return slowAt.test(id) ? slow.getAsLong() : 0;
         }
 
         void step(long dt) {
@@ -121,7 +133,11 @@ class LinksTest {
                     }
                     if (up.contains(s)) {
                         since.put(s, now);
-                        links.rtt(s, rtt[p] * 1000);
+                        // One a second, as a connection does.
+                        if (now - pinged.getOrDefault(s, -1_000L) >= 1_000) {
+                            pinged.put(s, now);
+                            links.rtt(s, (rtt[p] + extra(id)) * 1000);
+                        }
                         if (draining[p]) links.draining(s, now);
                     } else if (since.get(s) != null) {
                         if (refuse[p] != 0) {
@@ -206,8 +222,6 @@ class LinksTest {
             w.step(1000);
         }
         assertEquals(moves, w.moves, "better only half of the time");
-        assertTrue(Links.clearlyBetter(10_000, 30_000));
-        assertFalse(Links.clearlyBetter(20_000, 25_000));
     }
 
     @Test
@@ -657,7 +671,7 @@ class LinksTest {
             sent += now;
             assertTrue(t < 5_000);
         }
-        assertEquals(6, sent);
+        assertEquals(2 * Round.PINGS, sent);
         r = new Round(0, new int[] {1, 2});
         boolean answered = false;
         for (long t = 0; t < 2000; t += 5) {
@@ -675,8 +689,102 @@ class LinksTest {
         }
         Round.Score[] s = r.scores();
         assertEquals(new Round.Score(20, 0, false), s[0]);
-        assertEquals(new Round.Score(5, 66, false), s[1]);
+        assertEquals(new Round.Score(5, 90, false), s[1]);
         assertTrue(s[0].value() < s[1].value(), "loss outweighs a small gain");
+    }
+
+    /** One lost ping made New York, 60 ms away, look farther than Los Angeles, at 110. */
+    @Test
+    void aLostPingOrASlowOneDoesNotMakeAFartherLocationWin() {
+        long[] n = {0};
+        Round r = new Round(0, new int[] {1, 2});
+        int[] count = {0, 0};
+        for (long t = 0; t < 3000; t += 5) {
+            for (Round.Ping p : r.poll(t, () -> ++n[0])) {
+                int c = p.candidate();
+                int i = count[c]++;
+                if (c == 0 && i == 0) continue;
+                int slow = c == 0 && i % 4 == 0 ? 150 : 0;
+                assertTrue(r.received(t + (c == 0 ? 60 : 110) + slow, pong(p.packet(), c + 1), 40));
+            }
+        }
+        Round.Score[] s = r.scores();
+        assertEquals(new Round.Score(60, 10, false), s[0]);
+        assertTrue(s[0].value() < s[1].value());
+        assertTrue(new Round.Score(60, 50, false).value() > s[1].value(), "half of them lost is worse than far away");
+    }
+
+    @Test
+    void anUnsteadyLineStillMovesToTheCloserLocation() {
+        World w = measured(null, 150, 110);
+        assertEquals(2, w.inUse());
+        Random line = new Random(1);
+        w.slow = () -> line.nextInt(3) == 0 ? 0 : line.nextInt(200);
+        w.rtt[0] = 60;
+        int moves = w.moves;
+        w.run(150);
+        assertEquals(1, w.inUse());
+        w.run(3600);
+        assertEquals(moves + 1, w.moves, "once, and it stays");
+    }
+
+    /** Some pings still get through at once, so a round sees nothing of it. */
+    @Test
+    void aCongestedLocationIsLeftAlthoughItIsTheClosest() {
+        World w = measured(null, 60, 110);
+        assertEquals(1, w.inUse());
+        w.slowAt = p -> p == 1;
+        Random line = new Random(1);
+        w.slow = () -> line.nextInt(5) == 0 ? 0 : 150;
+        int moves = w.moves;
+        w.run(150);
+        assertEquals(2, w.inUse());
+        w.run(1800);
+        assertEquals(moves + 1, w.moves);
+        w.slow = () -> 0;
+        w.run(150);
+        assertEquals(1, w.inUse(), "back when it is over");
+    }
+
+    /** The two closest are congested: a third, farther one is clean. */
+    @Test
+    void aThirdOneIsTriedWhenBothAreCongested() {
+        World w = measured(null, 60, 70, 110);
+        Random line = new Random(1);
+        w.slow = () -> line.nextInt(5) == 0 ? 0 : 150;
+        w.slowAt = p -> p != 3;
+        w.run(Links.REMEASURE / 1000 * 2 + 150);
+        assertEquals(3, w.inUse());
+    }
+
+    @Test
+    void oneVerySlowPingMovesNothing() {
+        World w = measured(null, 40, 50);
+        w.run(100);
+        int moves = w.moves;
+        long[] left = {1};
+        w.slowAt = p -> p == 1;
+        w.slow = () -> left[0]-- > 0 ? 5_000 : 0;
+        w.run(300);
+        assertEquals(moves, w.moves);
+    }
+
+    /** The key is known everywhere only seconds after the first start. */
+    @Test
+    void theClosestIsWaitedForHoweverLateTheFirstOneIsUp() {
+        World w = new World(null, 60, 110);
+        w.refuse[0] = w.refuse[1] = Links.UNKNOWN_KEY;
+        w.run(30);
+        assertEquals(0, w.inUse());
+        Links.Slot near = w.links.slots().stream().filter(s -> s.at.pop.id() == 1).findFirst().orElseThrow();
+        Links.Slot far = w.links.slots().stream().filter(s -> s != near).findFirst().orElseThrow();
+        assertEquals(Links.Phase.WAITING, near.phase, "refused, and about to ask again");
+        w.links.up(far.id, w.now);
+        w.links.poll(w.now, w.now);
+        assertEquals(0, w.inUse());
+        w.links.up(near.id, w.now + 500);
+        w.links.poll(w.now + 500, w.now);
+        assertEquals(1, w.inUse());
     }
 
     private static byte[] pong(byte[] ping, int pop) {

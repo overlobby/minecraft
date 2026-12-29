@@ -1,6 +1,7 @@
 package com.overlobby.core.impl;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -37,6 +38,9 @@ final class Links {
     static final long LAST = 1_000_000;
     /** Machines of one site this close to the best of them count as equal. */
     static final long SAME_MS = 5;
+    /** Pings on a connection that count for the choice, about a minute of them: fewer jump around too much. */
+    static final int RTTS = 30;
+    private static final long SLOWEST_US = 500_000;
 
     private static final long PROBE_WAIT = 2_000;
     private static final long UNKNOWN_RETRY = 2_000;
@@ -88,7 +92,11 @@ final class Links {
         /** The last answer was this refusal; 0: none. A new try does not change it. */
         int refusal;
         boolean draining;
+        /** The average, to show. */
         long rttUs = -1;
+        /** The newest, to choose by. */
+        private final long[] rtts = new long[RTTS];
+        private int rttCount;
         private long downSince;
         private long upSince;
         private long retryAt;
@@ -106,12 +114,39 @@ final class Links {
         boolean up() {
             return phase == Phase.UP;
         }
+
+        private void rtt(long micros) {
+            rttUs = rttUs < 0 ? micros : (rttUs * 7 + micros) / 8;
+            rtts[rttCount++ % RTTS] = micros;
+        }
+
+        private void forgetRtt() {
+            rttUs = -1;
+            rttCount = 0;
+        }
+
+        private long quickest() {
+            return Arrays.stream(rtts, 0, Math.min(rttCount, RTTS)).min().orElse(0);
+        }
+
+        /** One very slow ping counts for no more than {@link #SLOWEST_US} over the quickest. */
+        private double average() {
+            long most = quickest() + SLOWEST_US;
+            return Arrays.stream(rtts, 0, Math.min(rttCount, RTTS)).map(us -> Math.min(us, most)).average().orElse(0);
+        }
+
+        /**
+         * Clearly quicker on average, which congestion and loss at a location show in. How much is
+         * clear goes by the quickest ping, the distance: an unsteady line makes both averages high.
+         */
+        private boolean clearlyBetterThan(Slot other) {
+            return rttCount > 0 && other.rttCount > 0 && average() + quickest() / 4 + 5_000 < other.average();
+        }
     }
 
     private final Out out;
     private final IntUnaryOperator random;
     private final LongSupplier nonces;
-    private final long started;
     private final List<Slot> slots = new ArrayList<>();
     private List<Candidate> candidates = new ArrayList<>();
     private long now;
@@ -146,7 +181,6 @@ final class Links {
         this.random = random;
         this.nonces = nonces;
         this.now = now;
-        started = now;
         lastUp = now;
         nextRound = now;
         hurryUntil = now + UNKNOWN_HURRY;
@@ -180,10 +214,6 @@ final class Links {
         return null;
     }
 
-    static boolean clearlyBetter(long candidateUs, long currentUs) {
-        return candidateUs * 5 / 4 + 5_000 < currentUs;
-    }
-
     // What happened.
 
     void up(long id, long now) {
@@ -199,7 +229,7 @@ final class Links {
         s.phase = Phase.UP;
         s.refusal = 0;
         s.draining = false;
-        s.rttUs = -1;
+        s.forgetRtt();
         s.upSince = now;
         lastUp = now;
     }
@@ -246,7 +276,7 @@ final class Links {
 
     void rtt(long id, long micros) {
         Slot s = slot(id);
-        if (s != null) s.rttUs = s.rttUs < 0 ? micros : (s.rttUs * 7 + micros) / 8;
+        if (s != null) s.rtt(micros);
     }
 
     /** The key was just made known to the locations: a refusal is about to be out of date. */
@@ -278,7 +308,7 @@ final class Links {
         }
         s.phase = Phase.WAITING;
         s.draining = false;
-        s.rttUs = -1;
+        s.forgetRtt();
         if (active == s) {
             s.at.heldUntil = now + HOLD_DOWN;
             active = null;
@@ -623,30 +653,28 @@ final class Links {
 
     private void chooseActive(long wallMs) {
         Slot cur = active != null && usable(active) ? active : null;
+        // One that works is only left for what the connections themselves measure: they ping all the time.
         Slot best = slots.stream()
-                .filter(Links::usable)
+                .filter(s -> usable(s) && (cur == null || s != cur && !held(s.at) && rank(s.at) <= rank(cur.at) && (!last(s.at) || last(cur.at))))
                 .min(Comparator.<Slot, Boolean>comparing(s -> held(s.at)).thenComparing(this::byPreference))
                 .orElse(cur == null ? lastResort() : null);
-        if (best == null || best == cur || cur == null && best == active) {
-            // Nothing, the same, or draining and still all there is.
+        if (best == null || best == active) {
+            // Nothing, no other, or draining and still all there is.
             betterOne = null;
             return;
         }
         if (cur == null) {
-            if (!everActive && now - started < STARTUP_GRACE) {
-                // The most wanted one may still be connecting.
+            if (!everActive && now - best.upSince < STARTUP_GRACE) {
+                // The most wanted one may still be connecting, or about to ask again whether the key is known.
                 Slot wanted = slots.stream().min(this::byPreference).orElse(best);
-                if (wanted != best && wanted.phase == Phase.CONNECTING) return;
+                if (wanted != best && (wanted.phase == Phase.CONNECTING || wanted.refusal == UNKNOWN_KEY)) return;
             }
             activate(best, wallMs);
             return;
         }
         int byRank = Integer.compare(rank(best.at), rank(cur.at));
-        boolean better = byRank < 0
-                || byRank == 0 && best.rttUs >= 0 && cur.rttUs >= 0 && clearlyBetter(best.rttUs, cur.rttUs);
-        boolean free = !held(best.at);
-        boolean sure = sustained(better && free ? best.at : null);
-        if (sure && now - best.upSince >= HOLD_DOWN || choicePending && byRank < 0 && free) activate(best, wallMs);
+        boolean sure = sustained(byRank < 0 || best.clearlyBetterThan(cur) ? best.at : null);
+        if (sure && now - best.upSince >= HOLD_DOWN || choicePending && byRank < 0) activate(best, wallMs);
     }
 
     /** Whether this one has been better without a break for long enough. */

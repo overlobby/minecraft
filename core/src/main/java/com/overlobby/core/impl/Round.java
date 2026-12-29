@@ -9,19 +9,19 @@ import java.util.Map;
 import java.util.function.LongSupplier;
 
 /**
- * One measurement of all locations: three pings each, spread over the round. Takes the time in and
+ * One measurement of all locations: ten pings each, spread over the round. Takes the time in and
  * gives packets out; it has no socket. A Pong is not authenticated, so it only influences the order.
  */
 final class Round {
-    static final int PINGS = 3;
-    private static final long SPACING = 300;
+    static final int PINGS = 10;
+    private static final long SPACING = 100;
     private static final long WAIT = 1000;
-    private static final int LOSS_PENALTY = 10;
 
     /** Lower is better. */
     record Score(int rttMs, int lossPercent, boolean draining) {
+        /** One lost ping of ten is chance and adds 5 ms; losing half of them adds 125. */
         long value() {
-            return rttMs + (long) lossPercent * LOSS_PENALTY + (draining ? Links.LAST : 0);
+            return rttMs + (long) lossPercent * lossPercent / 20 + (draining ? Links.LAST : 0);
         }
     }
 

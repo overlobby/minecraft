@@ -206,14 +206,19 @@ The mod sends only to an address that the signed list has for that location.
 
 ## 5. Choosing locations
 
-The same rules and numbers as `linkmgr.rs` and `measure.rs` of the agent:
+The rules of `linkmgr.rs` and `measure.rs` of the agent, with numbers of its own for how it
+measures and compares:
 
-- `Ping`/`Pong` over UDP 7844, three per location, 300 ms apart, 1 s wait; score is
-  the round trip plus 10 ms per percent lost. None answers: TCP connect time.
+- `Ping`/`Pong` over UDP 7844, ten per location, 100 ms apart, 1 s wait; score is
+  the middle round trip plus the square of the percentage lost / 20, in ms: 5 for one lost,
+  125 for half of them. None answers: TCP connect time.
 - Two connections, in different sites. Measured again every 5 minutes; every 30
   seconds, doubling, while one didn't answer.
-- Move only to one clearly better (candidate × 1.25 + 5 ms < current) for 60
-  seconds, and up for 60. Replace a lost one after 15 to 20 seconds.
+- Move only to one clearly better for 60 seconds, and up for 60: the average of its
+  connection's last 30 pings, plus a quarter of their quickest and 5 ms, is below the average of
+  the one in use. A ping counts for at most 500 ms over the quickest.
+- At the first start the closest is waited for until 3 seconds after another is up.
+- Replace a lost one after 15 to 20 seconds.
 - Locations of one site within 5 ms of each other: one at random, once per new
   connection. Full and draining rank last.
 - The host may force one. The other stays automatic and takes over while the forced
