@@ -490,8 +490,32 @@ final class FakeWorlds implements Worlds {
         listener.accept(status);
     }
 
+    /** The first is there; the others are not. */
     @Override
     public void matchMods(ModList world, ModList ours, Path modsFolder, Consumer<Answer<Matched>> then) {
-        later(then, new Matched(List.of(), List.of()));
+        List<Mod> missing = ModCheck.of(world, ours).missing();
+        int n = Math.min(1, missing.size());
+        later(then, new Matched(missing.subList(0, n), missing.subList(n, missing.size())));
+    }
+
+    /** Takes what is dropped for the first one wanted, if its name starts so. */
+    @Override
+    public void takeMods(List<Mod> wanted, List<Path> files, ModList ours, Path modsFolder, Consumer<Answer<Matched>> then) {
+        int n = files.stream().anyMatch(f -> f.getFileName().toString().startsWith(wanted.get(0).id())) ? 1 : 0;
+        later(then, new Matched(wanted.subList(0, n), wanted.subList(n, wanted.size())));
+    }
+
+    /** One of plain colour for the first. */
+    @Override
+    public void pictures(List<Mod> mods, Consumer<Answer<java.util.Map<String, byte[]>>> then) {
+        var image = new java.awt.image.BufferedImage(PICTURE, PICTURE, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        for (int x = 0; x < PICTURE; x++) for (int y = 0; y < PICTURE; y++) image.setRGB(x, y, 0xFF3366CC + x * 2);
+        var png = new java.io.ByteArrayOutputStream();
+        try {
+            javax.imageio.ImageIO.write(image, "png", png);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+        later(then, java.util.Map.of(mods.get(0).sha512(), png.toByteArray()));
     }
 }

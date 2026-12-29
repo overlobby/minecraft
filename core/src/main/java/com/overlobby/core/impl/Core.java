@@ -178,6 +178,11 @@ public final class Core implements Overlobby {
         return Mods.read(json);
     }
 
+    /** For {@link JsonReader#text}. */
+    public static String modListText(Worlds.ModList list) {
+        return Json.encode(Mods.json(list));
+    }
+
     /** What a hosted world needs of the links, done on the network thread. */
     private final class WorldLinks implements SharedWorlds.Links {
         @Override

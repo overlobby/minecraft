@@ -198,4 +198,14 @@ class SharedWorldPartsTest {
         assertFalse(WorldPlaceholder.remove(f));
         assertTrue(Files.isDirectory(f.resolve("region")));
     }
+
+    @Test
+    void aHostsModsAreReadAsTheyWereSent() {
+        var list = new com.overlobby.core.Worlds.ModList("26.4", "fabric", "0.20.1",
+                List.of(new com.overlobby.core.Worlds.Mod("good", "Good", "1", "d".repeat(128))));
+        byte[] sent = WorldChannel.hostMods("Our base", com.overlobby.core.JsonReader.text(list));
+        assertEquals(new WorldChannel.HostMods("Our base", list), WorldChannel.readHostMods(sent));
+        for (int n = 0; n < sent.length; n++) assertNull(WorldChannel.readHostMods(java.util.Arrays.copyOf(sent, n)), "cut at " + n);
+        assertNull(WorldChannel.hostMods("Our base", "x".repeat(WorldChannel.MAX_MODS + 1)));
+    }
 }

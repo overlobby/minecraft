@@ -6,6 +6,8 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.resources.DefaultPlayerSkin;
+//? if >=1.21
+import net.minecraft.client.gui.screens.FaviconTexture;
 //? if >=26.4 {
 import net.minecraft.client.gui.GuiPipeline;
 //?} elif >=1.21.11 {
@@ -57,6 +59,16 @@ record Draw(GuiGraphicsExtractor to, Font font) {
     /*// The game has no key yet: this looks most like one.
     static final String KEY = "textures/block/tripwire_hook.png";
     *///?}
+
+    /** For a mod whose picture we don't have. */
+    static final String BLOCK = "textures/block/crafting_table_front.png";
+
+    //? if >=1.21 {
+    /** A picture of {@link com.overlobby.core.Worlds#PICTURE} that this game was given. */
+    void picture(FaviconTexture picture, int x, int y, int size) {
+        part(picture.textureLocation(), x, y, size, 0, 0, com.overlobby.core.Worlds.PICTURE, com.overlobby.core.Worlds.PICTURE);
+    }
+    //?}
 
     /** One of the game's pictures of 16 by 16. */
     void picture(String path, int x, int y, int size) {
@@ -133,6 +145,17 @@ record Draw(GuiGraphicsExtractor to, Font font) {
         box(x, y + height - 1, width, 1, color);
         box(x, y + 1, 1, height - 2, color);
         box(x + width - 1, y + 1, 1, height - 2, color);
+    }
+
+    /** A dashed edge: something goes in here. */
+    void dashes(int x, int y, int side, int color) {
+        for (int i = 0; i < side; i += 7) {
+            int n = Math.min(4, side - i);
+            box(x + i, y, n, 1, color);
+            box(x + i, y + side - 1, n, 1, color);
+            box(x, y + i, 1, n, color);
+            box(x + side - 1, y + i, 1, n, color);
+        }
     }
 
     /** The game's own loading bar: a white frame, filled as far as {@code done} of {@code total}. */

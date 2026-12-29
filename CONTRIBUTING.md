@@ -57,7 +57,8 @@ own, and a core that has no network, so it needs no Minecraft account and reache
   the JDK can hold addresses: log the class of an exception, not its message.
 - **Only the signed list says what is dialled**: its hosts and addresses (the gate and storage of
   shared worlds too), the API, the one URL for a newer list (`Settings`), and this computer. Modrinth
-  is asked only when the person presses the button to fetch a world's mods. A player's game asks
+  is asked only while the page of missing mods shows, for their pictures, and for the mods themselves only when
+  the person presses the button. A player's game asks
   the server it was just playing on whether a moved world is open there again, as its server list
   would.
 - **Every change to the game's classes is optional** (`require = 0`), so the game starts whatever

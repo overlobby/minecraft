@@ -17,6 +17,7 @@ import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.PageButton;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
@@ -237,6 +238,11 @@ final class Ui {
 
     static Screen title() {
         return new TitleScreen();
+    }
+
+    /** The game's list of servers, where an address is joined from. */
+    static Screen serverList() {
+        return new JoinMultiplayerScreen(title());
     }
 
     /** The game's list of worlds, where shared worlds are too. */

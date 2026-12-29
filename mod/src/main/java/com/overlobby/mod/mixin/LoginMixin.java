@@ -9,6 +9,10 @@ import com.overlobby.shared.Door.Answer;
 import com.overlobby.shared.Tries.Why;
 //? if >=26.4
 import com.overlobby.mod.WorldSide;
+//? if >=1.21 {
+import com.overlobby.mod.HostMods;
+import net.minecraft.network.protocol.login.ServerboundCustomQueryAnswerPacket;
+//?}
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -89,6 +93,25 @@ abstract class LoginMixin implements Confirms {
         if (answer == Answer.WAIT) tick = 0;
         else disconnect(Game.text(answer.text()));
     }
+
+    //? if >=1.21 {
+    /** They were asked about our question ({@link HostMods}). */
+    @Unique private boolean overlobby$told;
+
+    /** Past every check of the login: just before the game says so. */
+    @Inject(method = "finishLoginAndWaitForClient", at = @At("HEAD"), require = 0)
+    private void overlobby$tellMods(CallbackInfo info) {
+        overlobby$told = HostMods.tell(server, connection);
+    }
+
+    /** The game ends the connection for any answer, as it asks nothing itself. */
+    @Inject(method = "handleCustomQueryPacket", at = @At("HEAD"), cancellable = true, require = 0)
+    private void overlobby$answeredMods(ServerboundCustomQueryAnswerPacket packet, CallbackInfo info) {
+        if (!overlobby$told || packet.transactionId() != HostMods.QUESTION) return;
+        overlobby$told = false;
+        info.cancel();
+    }
+    //?}
 
     /** A friend's own Minecraft leaves here without a word when it can't confirm its account. */
     @Inject(method = "onDisconnect", at = @At("HEAD"), require = 0)

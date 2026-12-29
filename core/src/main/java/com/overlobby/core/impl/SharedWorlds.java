@@ -231,6 +231,14 @@ final class SharedWorlds implements Worlds {
         worlds.matchMods(world, ours, modsFolder, then);
     }
 
+    @Override public void takeMods(List<Mod> wanted, List<Path> files, ModList ours, Path modsFolder, Consumer<Answer<Matched>> then) {
+        worlds.takeMods(wanted, files, ours, modsFolder, then);
+    }
+
+    @Override public void pictures(List<Mod> mods, Consumer<Answer<Map<String, byte[]>>> then) {
+        worlds.pictures(mods, then);
+    }
+
     /** See {@link WorldList#turningOn}. */
     boolean turningOn() {
         return worlds.turningOn();

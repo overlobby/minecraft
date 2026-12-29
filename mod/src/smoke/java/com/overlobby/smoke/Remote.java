@@ -129,13 +129,15 @@ final class Remote {
                     var ours = com.overlobby.mod.Local.mods();
                     if (world == null || ours == null) return "no mods yet";
                     var check = com.overlobby.core.Worlds.ModCheck.of(world, ours);
-                    var make = Class.forName("com.overlobby.mod.client.MissingModsPage").getDeclaredConstructors()[0];
+                    var make = Class.forName("com.overlobby.mod.client.MissingModsPage")
+                            .getDeclaredConstructor(com.overlobby.core.Worlds.ModCheck.class, String.class, boolean.class);
                     make.setAccessible(true);
                     show((Screen) make.newInstance(check, value, false));
                 } catch (ReflectiveOperationException e) {
                     return "error " + e;
                 }
             }
+            case "drop" -> screen().onFilesDrop(List.of(java.nio.file.Path.of(value)));
             case "connect" -> {
                 // Joins from the title screen: a game that joins as it starts may draw before it has loaded.
                 try {
@@ -193,10 +195,10 @@ final class Remote {
                 /*return String.valueOf(game.getOverlay() != null);
                 *///?}
             }
-            // What the page of missing mods names.
+            // The page of missing mods: the world, what is missing, and what is here.
             case "lines" -> {
                 try {
-                    return String.valueOf(field(screen(), "lines"));
+                    return screen().getTitle().getString() + " | " + field(screen(), "mods") + " | ready " + field(screen(), "ready") + " | " + field(screen(), "problem");
                 } catch (ReflectiveOperationException e) {
                     return "error " + e;
                 }
@@ -207,7 +209,7 @@ final class Remote {
             case "hooks" -> {
                 StringBuilder placed = new StringBuilder();
                 for (String hook : List.of("door", "commands", "status", "stop", "loaded", "published", "tick",
-                        "clientTick", "keys", "pause", "lan", "openShared", "askOwner", "owner", "ownFile", "came", "went", "stayAway", "place", "answered", "stayWithPack", "worldInfo", "worldList", "signIn", "staySignedOut", "chunkFiles", "effects", "fabricEntries", "neoForgeEntries")) {
+                        "clientTick", "keys", "pause", "lan", "openShared", "askOwner", "owner", "ownFile", "came", "went", "stayAway", "place", "answered", "stayWithPack", "worldInfo", "worldList", "signIn", "staySignedOut", "chunkFiles", "effects", "fabricEntries", "neoForgeEntries", "tellMods", "answeredMods", "readMods", "hostMods", "refused")) {
                     placed.append(hook).append('=').append(Hooks.has(hook)).append(' ');
                 }
                 return placed.toString();

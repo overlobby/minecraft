@@ -1,5 +1,6 @@
 package com.overlobby.core.impl;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -221,13 +222,65 @@ class WorldPartsTest {
             Files.write(m4.resolve("good-0.jar"), old);
             Worlds.Matched stuck = Mods.match(http, URI.create(base), base + "/files/", missing.subList(0, 1),
                     List.of(new Worlds.Mod("good", "Good", "0", sha512(old))), m4);
-            assertEquals(List.of("good"), stuck.notFound().stream().map(Worlds.Mod::id).toList());
+            assertEquals(List.of("good"), stuck.stuck().stream().map(Worlds.Mod::id).toList());
+            assertTrue(stuck.notFound().isEmpty());
             assertTrue(stuck.disabled().isEmpty());
             assertTrue(Files.exists(m4.resolve("good-0.jar")));
             assertFalse(Files.exists(m4.resolve("good.jar")));
         } finally {
             s.stop(0);
         }
+    }
+
+    @Test
+    void aDroppedFileIsTakenOnlyWithItsHash() throws Exception {
+        Path from = Files.createDirectories(dir.resolve("downloads"));
+        Path to = dir.resolve("mods-dropped");
+        byte[] jar = "a jar".getBytes(StandardCharsets.UTF_8);
+        Path right = Files.write(from.resolve("good (1).jar"), jar);
+        Path wrong = Files.write(from.resolve("other.jar"), "another".getBytes(StandardCharsets.UTF_8));
+        Path text = Files.write(from.resolve("good.txt"), jar);
+        Worlds.Mod good = new Worlds.Mod("good", "Good", "1", sha512(jar));
+        Worlds.Mod none = new Worlds.Mod("none", "None", "1", "d".repeat(128));
+        Worlds.Matched no = Mods.take(List.of(good, none), List.of(wrong, text, from), List.of(), to);
+        assertTrue(no.fetched().isEmpty());
+        try (var l = Files.list(to)) {
+            assertEquals(List.of(), l.toList(), "nothing is left in the folder");
+        }
+        Files.write(to.resolve("good (1).jar"), "somebody else's".getBytes(StandardCharsets.UTF_8));
+        Worlds.Matched yes = Mods.take(List.of(good, none), List.of(wrong, right), List.of(), to);
+        assertEquals(List.of(good), yes.fetched());
+        assertEquals(List.of(none), yes.notFound());
+        assertTrue(Files.exists(right), "the person's own file stays");
+        assertArrayEquals(jar, Files.readAllBytes(to.resolve(good.sha512().substring(0, 16) + ".jar")), "a file of that name is never replaced");
+        // One that is in the folder already is no second jar.
+        Path there = Files.write(to.resolve("there.jar"), jar);
+        assertEquals(List.of(good), Mods.take(List.of(good), List.of(there), List.of(), to).fetched());
+        assertTrue(Files.exists(there));
+    }
+
+    @Test
+    void picturesAreMadeSmall() throws Exception {
+        var wide = new java.awt.image.BufferedImage(200, 100, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        for (int x = 0; x < 200; x++) for (int y = 0; y < 100; y++) wide.setRGB(x, y, 0xFF336699);
+        var bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(wide, "png", bytes);
+        var small = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(Pictures.small(bytes.toByteArray(), 64)));
+        assertEquals(64, small.getWidth());
+        assertEquals(64, small.getHeight());
+        assertEquals(0xFF336699, small.getRGB(32, 32));
+        assertEquals(0, small.getRGB(32, 2) >>> 24, "nothing above a wide one");
+        assertNull(Pictures.small("no picture".getBytes(StandardCharsets.UTF_8), 64));
+        var large = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(4000, 1, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", large);
+        assertNull(Pictures.small(large.toByteArray(), 64));
+    }
+
+    @Test
+    void theModListReadsBack() throws Exception {
+        Worlds.ModList list = new Worlds.ModList("26.4", "fabric", "0.20.1",
+                List.of(new Worlds.Mod("good", "Good \"one\" ä", "1+2", "d".repeat(128))));
+        assertEquals(list, com.overlobby.core.JsonReader.modList(com.overlobby.core.JsonReader.text(list)));
     }
 
     @Test

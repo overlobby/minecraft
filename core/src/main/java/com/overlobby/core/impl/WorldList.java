@@ -12,6 +12,7 @@ import com.overlobby.core.Worlds.Mark;
 import com.overlobby.core.Worlds.Matched;
 import com.overlobby.core.Worlds.Member;
 import com.overlobby.core.Worlds.ModCheck;
+import com.overlobby.core.Worlds.Mod;
 import com.overlobby.core.Worlds.ModList;
 import com.overlobby.core.Worlds.People;
 import com.overlobby.core.Worlds.Role;
@@ -679,6 +680,14 @@ final class WorldList {
 
     void matchMods(ModList world, ModList ours, Path modsFolder, Consumer<Answer<Matched>> then) {
         call(() -> Mods.match(c.http, c.settings.modrinthApi(), c.settings.modrinthFiles(), ModCheck.of(world, ours).missing(), ours.mods(), modsFolder), then, false);
+    }
+
+    void takeMods(List<Mod> wanted, List<Path> files, ModList ours, Path modsFolder, Consumer<Answer<Matched>> then) {
+        call(() -> Mods.take(wanted, files, ours.mods(), modsFolder), then, false);
+    }
+
+    void pictures(List<Mod> mods, Consumer<Answer<Map<String, byte[]>>> then) {
+        call(() -> Mods.pictures(c.http, c.settings.modrinthApi(), c.settings.modrinthFiles(), mods), then, false);
     }
 
     World find(String id) {

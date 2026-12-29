@@ -58,6 +58,7 @@ public final class Joined {
 
     /** The server let this game in: called from the game's own login. */
     public static void joined() {
+        Refused.joined();
         if (Ui.game().isLocalServer()) {
             server = null;
             return;

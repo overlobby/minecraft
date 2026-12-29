@@ -501,10 +501,11 @@ public interface Worlds {
     /**
      * @param fetched  put in the mods folder; restart the game. {@code notFound}: name them, with their versions.
      * @param disabled jars of other versions of those mods, renamed to {@code <name>.jar.disabled}
+     * @param stuck    found, but this game's other version of it could not be renamed: on Windows the game holds it
      */
-    record Matched(List<Mod> fetched, List<Mod> notFound, List<String> disabled) {
+    record Matched(List<Mod> fetched, List<Mod> notFound, List<String> disabled, List<Mod> stuck) {
         public Matched(List<Mod> fetched, List<Mod> notFound) {
-            this(fetched, notFound, List.of());
+            this(fetched, notFound, List.of(), List.of());
         }
     }
 
@@ -514,6 +515,20 @@ public interface Worlds {
      * list. Nothing is run.
      */
     void matchMods(ModList world, ModList ours, Path modsFolder, Consumer<Answer<Matched>> then);
+
+    /**
+     * Files the person dropped on the game: each that is one of {@code wanted}, by its SHA-512, is copied into
+     * {@code modsFolder}; {@code notFound} are those that none of them is.
+     */
+    void takeMods(List<Mod> wanted, List<Path> files, ModList ours, Path modsFolder, Consumer<Answer<Matched>> then);
+
+    /**
+     * The pictures Modrinth has of these mods, by the SHA-512 of the mod: PNG, {@link #PICTURE} wide and high.
+     * One that it doesn't know, or whose picture can't be read, is left out.
+     */
+    void pictures(List<Mod> mods, Consumer<Answer<Map<String, byte[]>>> then);
+
+    int PICTURE = 64;
 
     /** For a game without shared worlds. */
     Worlds NONE = new Off();
@@ -571,5 +586,7 @@ public interface Worlds {
         @Override public Status status() { return Status.IDLE; }
         @Override public void onStatus(Consumer<Status> listener) { listener.accept(Status.IDLE); }
         @Override public void matchMods(ModList world, ModList ours, Path modsFolder, Consumer<Answer<Matched>> then) { no(then); }
+        @Override public void takeMods(List<Mod> wanted, List<Path> files, ModList ours, Path modsFolder, Consumer<Answer<Matched>> then) { no(then); }
+        @Override public void pictures(List<Mod> mods, Consumer<Answer<Map<String, byte[]>>> then) { no(then); }
     }
 }

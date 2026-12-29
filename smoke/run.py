@@ -636,7 +636,7 @@ class Test:
         time.sleep(5)
         ben.on_screen("MissingModsPage", 20)
         lines = ben.ask("lines")
-        if lines.count(",") or "FerriteCore" not in lines.replace(" ", ""):
+        if lines.count("Mod[id=") != 1 or "FerriteCore" not in lines.replace(" ", ""):
             raise Failed("the page names: " + lines)
         ben.shot("minimap-other-mod")
         ok("another mod is, and only that: " + lines)
@@ -722,12 +722,40 @@ class Test:
             cleo = self.member("Cleo", 93, {})
             self.jars = every
             self.tries(cleo, port)
-            wait("who lacks a mod with things of its own is refused", lambda: re.search("Disconnect|Connection Lost", cleo.ask("screen")), 60)
+            cleo.on_screen("MissingModsPage", 60)
             if "Cleo" in host.ask("players"):
                 raise Failed("Cleo came in")
-            ok("who lacks Farmer's Delight is refused: " + cleo.ask("screen"))
+            named = cleo.ask("lines")
+            if "id=farmersdelight" not in named or "id=xaerominimap" in named:
+                raise Failed("the page names: " + named)
+            ok("who lacks Farmer's Delight is refused, and shown it: " + named)
+            self.gets(cleo)
             cleo.end()
         host.end()
+
+    def gets(self, player):
+        """The page of missing mods, to its end: the fake finds the first on Modrinth, and any others are dropped on the game."""
+        time.sleep(2)
+        player.shot("missing-1-named")
+        player.click("Get mods")
+        time.sleep(1)
+        player.shot("missing-2-looked")
+        for _ in range(10):
+            left = [m for m in re.findall(r"Mod\[id=(\S+), name=.*?sha512=(\w+)\]", player.ask("lines").split(" | ready ")[0])
+                    if m[1] not in player.ask("lines").split(" | ready ")[1]]
+            if not left:
+                break
+            player.ask("drop /nowhere/wrong.jar")
+            time.sleep(1)
+            if "That isn" not in player.ask("lines"):
+                raise Failed("a wrong file was taken: " + player.ask("lines"))
+            player.shot("missing-3-wrong-file")
+            player.ask(f"drop /nowhere/{left[0][0]}.jar")
+            time.sleep(1)
+        else:
+            raise Failed("still missing: " + player.ask("lines"))
+        player.shot("missing-4-ready")
+        ok("the mods are got one by one")
 
     def tries(self, player, port):
         """Joins from the title screen, if the host's game lets them."""
@@ -1530,7 +1558,7 @@ class Test:
         host.ask("worlds idle")
         time.sleep(0.5)
         host.ask("worlds modsdiffer trusted")
-        host.on_screen("Get them")
+        host.on_screen("Get mods")
         time.sleep(1)
         host.shot("33-missing-mods")
         host.click("Cancel")

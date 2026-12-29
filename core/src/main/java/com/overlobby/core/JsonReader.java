@@ -26,4 +26,9 @@ public final class JsonReader {
     public static Worlds.ModList modList(String text) throws Malformed {
         return Core.readModList(read(text));
     }
+
+    /** The list as {@link #modList} reads it. */
+    public static String text(Worlds.ModList list) {
+        return Core.modListText(list);
+    }
 }

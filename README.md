@@ -117,7 +117,9 @@ which, and can fetch them from Modrinth. To host, Minecraft, the loader and ever
 world's. Only Fabric's own version may differ, and well-known mods that only change what you see, such as
 Sodium or JourneyMap. Friends without the host's Xaero's Minimap or World Map get in on
 Minecraft 1.21 and newer, unless another of the host's mods adds effects after them. Players who
-can't host join as they would without our mod, whatever mods they have.
+can't host join as they would without our mod, whatever mods they have. If the loader refuses one who has our mod,
+it shows which mods they lack, from Minecraft 1.21 on. A mod that isn't on Modrinth is downloaded from
+CurseForge by hand, and dropped on the game.
 
 ## On a server
 
@@ -154,8 +156,9 @@ Nothing until you go online or sign in. A world goes online when you press **Go 
 Who you let in or blocked stays on your computer. In a shared world it is also kept with the
 world, by account id.
 
-When a world needs mods you lack and you press **Get them**, the hashes of those mods go to
-[Modrinth](https://modrinth.com), and the files come from there. Nothing goes to Modrinth otherwise.
+When a world needs mods you lack, the hashes of those mods go to [Modrinth](https://modrinth.com), which has their
+pictures. If you press **Get mods**, the files come from there too. **Open CurseForge** opens your browser. Nothing
+goes to either otherwise.
 
 [Privacy](https://overlobby.com/privacy) and [terms](https://overlobby.com/terms).
 
@@ -180,7 +183,7 @@ Shared worlds add these:
 | Your shared worlds, and whether you're signed in | `worlds/worlds.json` and `worlds/account` in the folder above |
 | What a world hasn't sent yet, which can be several GB, what it is downloading, who may join, and where it stands | `worlds/<id>/` there: `outbox`, `download`, `access.json`, `world.properties` and the rest |
 | The worlds | Minecraft's `saves` folder, as other worlds. One you can host but never opened has a small folder there that names it. `.overlobby-shared-worlds.properties` says which folder is which world |
-| Mods you fetched for a world with **Get them** | Minecraft's `mods` folder. Another version of the same mod is renamed to end in `.jar.disabled` |
+| Mods you fetched for a world with **Get mods** | Minecraft's `mods` folder. Another version of the same mod is renamed to end in `.jar.disabled` |
 
 Nothing is left running.
 

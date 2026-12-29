@@ -1064,8 +1064,12 @@ Written by the API. The gate reads it with every request.
   "sha512"}`; for each answer, the file whose `hashes.sha512` is the one asked, from its
   `url` only if that is `https://cdn.modrinth.com/...`. A file is put in the mods folder
   only if its SHA-512 is the one in the list, it is at most 256 MiB and no file has its name;
-  this game's other version of that mod is renamed to `.jar.disabled` first. The rest are named, with
-  their versions. Nothing of ours gives out mod files.
+  this game's other version of that mod is renamed to `.jar.disabled` first. For the rest a button opens
+  CurseForge's search for the mod's name in the browser, and a file that the person drops on the game goes into the
+  mods folder under the same rules. Nothing of ours gives out mod files.
+- **Pictures.** While the mods that are missing are shown, the mod asks Modrinth for the pictures of the first 8:
+  `POST /v2/version_files` as above, then `GET /v3/projects?ids=[...]`, and each `raw_icon_url` only from
+  `https://cdn.modrinth.com/...`, at most 4 MiB and 2,048 pixels a side.
 
 ### 13.8 Requests from the website
 
@@ -1172,6 +1176,25 @@ else sent its way.
 | 3 | YOURS | u64 term the old host gave up: handed to you (10.5) | from the same servers as HEAD; at most once per 10 s, counted apart from HEAD, which comes a moment before it at every hand-over |
 | 4 | MODS | u32 length (at most 262,144), the mod list of 13.7 as JSON, without `hash` and `proposals`: sent when a player with the mod joins. A list longer than that is not sent | from the same servers as HEAD; only to name the mods this member lacks, with their versions, and offer to match them. A member who joins from the list of worlds is checked against the gate's list before that, as a loader may refuse them first |
 | 5 | INVITE | str8 the owner's name, str8 the world's name, str8 the code of an invite (6.1): the owner would let this player host the world | from any server, at most one question per 10 s. The person is asked, with both names; only if they accept does the mod take the code with `POST /worlds/accept`, after signing in if they must. "Not now", or closing the question, takes nothing, and the mod ignores INVITE from that server until it joins one again; the host's mod sends an invite that is still open once more each time the player comes back; an accepted invite that waits for a sign-in is dropped when the player leaves the server |
+
+### 15.1 The host's mods, at the login
+
+The loaders compare mods before a player is in the world, and refuse who lacks one. So from Minecraft 1.21 on the
+host's mod tells its mods earlier, to a player it lets in and whom the game accepts: a question of the game's login
+(`ClientboundCustomQuery`), transaction 0x4F564C42, on `overlobby:mods`, just before the login ends:
+
+- str8 the world's name;
+- u32 length (at most 262,144), then the host's mod list as in MODS.
+
+A longer list, or one not counted yet, is not sent. Every game answers such a question, without our mod by saying it
+doesn't know it; ours says the same. The host's mod takes that one answer and does nothing with it.
+
+The player's mod keeps the list until it is in the world, and then drops it: a player the loaders let in plays,
+whatever they lack. If the connection ends before, for another reason than the game's own (full, banned, lost), it
+shows the mods of the list that this game lacks, and offers to match them (13.7). This list is only the host's word,
+from any server: the page says so, and nothing is fetched before the person presses the button.
+
+### 15.2 Who must have the mods
 
 MODS is checked only for members: the owner and the friends who may host the world, who may
 take it over. A member is a game that is signed in and has the world at the address it joined

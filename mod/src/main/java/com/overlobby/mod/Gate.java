@@ -32,6 +32,8 @@ public final class Gate {
      */
     public static Answer mayEnter(MinecraftServer server, Connection connection, GameProfile profile) {
         Answer answer = answer(server, connection, profile);
+        // Counted by the time they are let in: HostMods tells them.
+        if (!connection.isMemoryConnection() && isOnline(server)) Local.mods();
         if (answer == Answer.NOT_CONFIRMED) failed(server, connection, Game.name(profile), Why.ACCOUNT);
         return answer == Answer.ENTER || answer == Answer.WAIT ? answer : away(server, connection, answer);
     }
@@ -118,6 +120,12 @@ public final class Gate {
     /** Whether a server list answer goes to a stranger: our side always connects from this computer. */
     public static boolean hidesDetails(Connection connection) {
         return WorldSide.isShared() && isLocal(connection);
+    }
+
+    /** Whether this is the world opened here, and friends can join it through us. */
+    static boolean isOnline(MinecraftServer server) {
+        WorldSide world = WorldSide.of(server);
+        return world != null && world.sharing().isShared();
     }
 
     private static boolean isLocal(Connection connection) {

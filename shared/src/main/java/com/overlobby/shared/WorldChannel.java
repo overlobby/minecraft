@@ -74,6 +74,42 @@ public final class WorldChannel {
         return utf8(s);
     }
 
+    /** What a host tells a game that logs in (PROTOCOL 15.1): the world's name, and its mods. */
+    public record HostMods(String world, ModList mods) {}
+
+    /** The largest such message. */
+    public static final int MAX_HOST_MODS = 256 + 4 + MAX_MODS;
+
+    /** @param mods the list as JSON; null when it is over its cap */
+    public static byte[] hostMods(String world, String mods) {
+        byte[] name = str8(world);
+        byte[] json = mods.getBytes(StandardCharsets.UTF_8);
+        if (json.length > MAX_MODS) return null;
+        return ByteBuffer.allocate(name.length + 4 + json.length).put(name).putInt(json.length).put(json).array();
+    }
+
+    /** Null if it breaks PROTOCOL 15.1. */
+    public static HostMods readHostMods(byte[] m) {
+        if (m == null || m.length > MAX_HOST_MODS) return null;
+        ByteBuffer b = ByteBuffer.wrap(m);
+        try {
+            String world = readStr8(b);
+            ModList list = world == null ? null : readMods(b);
+            return list == null ? null : new HostMods(Words.clean(world, 64), list);
+        } catch (CharacterCodingException | JsonReader.Malformed e) {
+            return null;
+        }
+    }
+
+    private static ModList readMods(ByteBuffer b) throws CharacterCodingException, JsonReader.Malformed {
+        if (b.remaining() < 4) return null;
+        long n = b.getInt() & 0xFFFFFFFFL;
+        if (n > MAX_MODS || b.remaining() < n) return null;
+        byte[] json = new byte[(int) n];
+        b.get(json);
+        return JsonReader.modList(utf8(json));
+    }
+
     /** Null if it is not MOVING, MODS or INVITE, or breaks PROTOCOL 15. */
     public static Message read(byte[] m) {
         if (m == null || m.length == 0 || m.length > MAX) return null;
@@ -96,12 +132,7 @@ public final class WorldChannel {
                 return new Message(INVITE, Words.clean(owner, 64), null, Words.clean(world, 64), code);
             }
             if (type == MODS) {
-                if (b.remaining() < 4) return null;
-                long n = b.getInt() & 0xFFFFFFFFL;
-                if (n > MAX_MODS || b.remaining() < n) return null;
-                byte[] json = new byte[(int) n];
-                b.get(json);
-                ModList list = JsonReader.modList(utf8(json));
+                ModList list = readMods(b);
                 return list == null ? null : new Message(MODS, "", list);
             }
         } catch (CharacterCodingException | JsonReader.Malformed e) {
