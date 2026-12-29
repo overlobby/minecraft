@@ -150,7 +150,7 @@ public final class WorldList {
         World w = inFolder(folder);
         if (w == null) return false;
         if (!w.hostedBy().isEmpty()) {
-            Ui.connect(list, Ui.server(Words.clean(w.name(), 64), w.address()));
+            JoiningPage.open(w, list);
             return true;
         }
         Worlds worlds = Local.worlds();

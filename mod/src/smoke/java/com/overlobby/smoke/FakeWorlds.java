@@ -57,6 +57,8 @@ final class FakeWorlds implements Worlds {
         return core != null && !core.account().isEmpty();
     }
 
+    private volatile boolean sameMods;
+
     /** What the service lists for this account. */
     private List<World> listed() {
         if (!signedInNow()) return List.of();
@@ -233,6 +235,8 @@ final class FakeWorlds implements Worlds {
                 setStatus(new Status(Phase.ENDED, arg.equals("owner") ? OURS : BENS, "", Ended.MODS_DIFFER, Save.NONE, null,
                         Progress.NONE, List.of(), "", check, ANNA, List.of(), null, false));
             }
+            // Whether the world runs this game's own mods, so that nothing is missing here.
+            case "samemods" -> sameMods = arg.equals("true");
             // Ben accepted the invite: the service now knows their game account.
             case "accepted" -> accepted.add(UUID.fromString(arg));
             case "unavailable" -> forced = new Availability(Unavailable.valueOf(arg),
@@ -344,7 +348,7 @@ final class FakeWorlds implements Worlds {
         List<Member> members = new ArrayList<>(List.of(new Member(ANNA, "Anna", Role.OWNER, 0), new Member(KAI, "Kai", Role.TRUSTED, 2)));
         // Only once he took the invite.
         if (!accepted.isEmpty()) members.add(new Member(BEN, "Ben", Role.TRUSTED, 1, List.copyOf(accepted)));
-        later(then, new People(members, List.of(new Invite("i-1")), ANNA, Access.NONE));
+        later(then, new People(members, List.of(new Invite("i-1"), new Invite("i-2")), ANNA, Access.NONE));
     }
 
     @Override
@@ -387,7 +391,7 @@ final class FakeWorlds implements Worlds {
 
     @Override
     public void mods(String world, Consumer<Answer<ModList>> then) {
-        ModList m = worldMods();
+        ModList m = sameMods ? Local.mods() : worldMods();
         CompletableFuture.runAsync(() -> then.accept(new Answer<>(m, m == null ? "offline" : "")));
     }
 

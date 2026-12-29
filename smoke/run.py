@@ -536,6 +536,32 @@ class Test:
         time.sleep(2)
         ben.click("Singleplayer")
         wait("the world in the list", lambda: ben.try_ask("select") == "ok", 60)
+        # Hosted with a mod that he lacks: he is told before his game connects.
+        came = lambda: host.log.read_text(errors="replace").count("Ben[")
+        before = came()
+        ben.ask("worlds hostedby BramblePie")
+        time.sleep(1)
+        ben.ask("select")
+        ben.click("Join Selected World")
+        ben.on_screen("MissingModsPage", 20)
+        if "Create" not in ben.ask("lines"):
+            raise Failed("the page names: " + ben.ask("lines"))
+        ben.shot("again-missing-mods")
+        if came() != before:
+            raise Failed("he joined before he was told")
+        ok("a missing mod is named before joining")
+        ben.click("Cancel")
+        # With the same mods he is in at once.
+        ben.ask("worlds samemods true")
+        wait("the world in the list again", lambda: ben.try_ask("select") == "ok", 30)
+        ben.click("Join Selected World")
+        self.enters(host, "joins from the list with the same mods", name="Ben")
+        time.sleep(8)
+        self.leaves(ben)
+        ben.ask("worlds hostedby ")
+        time.sleep(1)
+        ben.click("Singleplayer")
+        wait("the world in the list, nobody on", lambda: ben.try_ask("select") == "ok", 60)
         ben.click("Play Selected")
         # Only then can anyone have been faster.
         wait("the world asked for", lambda: "[fake worlds] host " in ben.log.read_text(errors="replace"), 30)
@@ -1295,6 +1321,20 @@ class Test:
         if ben.log.read_text(errors="replace").count("accept the code") != 1:
             raise Failed("an invite was taken without a yes")
         ok("Not now takes nothing, and asks no more")
+        # Gone and back, he is asked once more: the invite is still open.
+        self.leaves(ben)
+        wait("Ben left", lambda: "Ben" not in host.ask("players"), 30)
+        ben.ask(f"connect 127.0.0.1:{port}")
+        wait("Ben is back", lambda: "Ben" in host.ask("players"), 120)
+        ben.on_screen("InviteAskPage", 60)
+        time.sleep(1)
+        ben.shot("21b-ben-asked-again")
+        ben.click("Not now")
+        time.sleep(15)
+        if "InviteAskPage" in ben.ask("screen"):
+            raise Failed("asked twice after coming back")
+        ok("back in the world, Ben is asked once more")
+        host.click("Ben")
         host.click("Share with Ben: Asked")
         # A player without the mod who came over the local network is moved on with the game's transfer
         # (1.20.5 and newer), or told to join again.

@@ -14,6 +14,7 @@ import com.overlobby.shared.Friends;
 import com.overlobby.shared.Person;
 import com.overlobby.shared.WorldChannel;
 import com.overlobby.shared.Words;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -38,6 +39,13 @@ final class Hosts {
     private static long peopleAt;
     /** Players the owner asked to host, by the invite sent to them, until they are among who can host. */
     private static final Map<UUID, String> asked = new ConcurrentHashMap<>();
+    /** The invites in {@link #asked} that were sent, to send again to who comes back without having taken one. */
+    private static final Map<UUID, Sent> sent = new HashMap<>();
+    /**
+     * How long somebody is back before they are asked again: their game has shown the world by then, and its
+     * mod takes a second question 10 seconds after the first (PROTOCOL 15).
+     */
+    private static final long BACK_MS = 12_000;
     /** An invite the person accepted while not signed in: taken once they are, unless they leave first. */
     private static WorldChannel.Message accepted;
     /** The sign-in for an accepted invite was asked for: once. */
@@ -51,7 +59,56 @@ final class Hosts {
     /** The page with the sign-in link to copy, while it may show. */
     private static AskPage signInPage;
 
+    /** An invite as it was sent. */
+    private static final class Sent {
+        final String world;
+        final String invite;
+        final byte[] message;
+        /** They left since it was sent. */
+        boolean left;
+        /** When they were first seen back; 0: not yet. */
+        long backAt;
+
+        Sent(String world, String invite, byte[] message) {
+            this.world = world;
+            this.invite = invite;
+            this.message = message;
+        }
+    }
+
     private Hosts() {}
+
+    /**
+     * On every tick of the game: a player who left without taking their invite, by closing the question or
+     * missing it, is asked once more each time they come back, while the invite is still open.
+     */
+    static void askAgain() {
+        if (sent.isEmpty()) return;
+        sent.entrySet().removeIf(e -> !e.getValue().invite.equals(asked.get(e.getKey())));
+        World w = SharedScreens.hosted();
+        long now = System.currentTimeMillis();
+        sent.forEach((player, s) -> {
+            if (w == null || !w.id().equals(s.world) || !WorldPlayers.hasMod(player)) {
+                s.left = true;
+                s.backAt = 0;
+            } else if (s.left && s.backAt == 0) {
+                s.backAt = now;
+            } else if (s.left && now - s.backAt >= BACK_MS) {
+                s.left = false;
+                s.backAt = 0;
+                sendAgain(player, s);
+            }
+        });
+    }
+
+    /** They may have taken it since, on the website too: the API says whether it is still open. */
+    private static void sendAgain(UUID player, Sent s) {
+        Local.worlds().people(s.world, a -> Ui.game().execute(() -> {
+            if (!s.invite.equals(asked.get(player)) || !a.ok() || a.value() == null) return;
+            if (a.value().invites().stream().anyMatch(i -> i.id().equals(s.invite))) WorldPlayers.send(player, s.message);
+            else asked.remove(player, s.invite);
+        }));
+    }
 
     /** The people of the hosted world, read again now and then while a page asks; null until read once. */
     static People people() {
@@ -174,7 +231,9 @@ final class Hosts {
             String link = a.value().url().toString();
             String code = link.substring(link.lastIndexOf('#') + 1);
             asked.put(player, a.value().id());
-            WorldPlayers.send(player, WorldChannel.invite(owner, w.name(), code));
+            byte[] message = WorldChannel.invite(owner, w.name(), code);
+            sent.put(player, new Sent(w.id(), a.value().id(), message));
+            WorldPlayers.send(player, message);
             problem.accept("");
         }));
     }
