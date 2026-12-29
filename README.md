@@ -99,6 +99,8 @@ that nobody plays depend on your [plan](https://overlobby.com/pricing).
 - **Save and quit** saves the world first. If a friend who can host is still in it, it moves to
   their game. Players with our mod, or on Minecraft 1.20.5 and newer, go with it; the others are
   asked to join again. If nobody there can host, the mod says so and the world closes.
+- Your waypoints in Xaero's Minimap come along, whoever hosts. The parts of its world map you have
+  seen don't: that map is one for when you host and one for when you join.
 - **Rewind** takes the world, or one player, back to an earlier save. "Before a rewind" undoes one.
 - **Stop sharing**, in Settings: nobody else can open it, and we delete our copy after 30 days. Your
   world stays open, and on your computer. The address is your game's again, unless your game has another one
@@ -107,7 +109,7 @@ that nobody plays depend on your [plan](https://overlobby.com/pricing).
 Everyone who can host needs the world's mods, even to join it. When they lack some, the mod says
 which, and can fetch them from Modrinth. To host, Minecraft, the loader and every mod must be the same as the
 world's. Only Fabric's own version may differ, and well-known mods that only change what you see, such as
-Sodium or JourneyMap. The loader may still ask for one to join: NeoForge does for Xaero's Minimap, when
+Sodium or JourneyMap. The loader may still ask for one to join: Fabric and NeoForge do for Xaero's Minimap, when
 the host has it. Players who can't host join as they would without our mod,
 whatever mods they have.
 

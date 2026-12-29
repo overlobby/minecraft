@@ -50,6 +50,12 @@ public final class Joined {
 
     private Joined() {}
 
+    /** The address of the server this game plays on, as it joined it; empty: none. */
+    static String address() {
+        ServerData now = server;
+        return now == null ? "" : now.ip;
+    }
+
     /** The server let this game in: called from the game's own login. */
     public static void joined() {
         if (Ui.game().isLocalServer()) {

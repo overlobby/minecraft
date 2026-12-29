@@ -10,6 +10,7 @@
     smoke/run.sh again 26.4 fabric 0.20.1
     smoke/run.sh minimap 26.4 neoforge 26.4.0.34-beta --mod JOURNEYMAP.jar --mod FERRITECORE.jar
     smoke/run.sh lacks 26.4 neoforge 26.4.0.34-beta --mod XAEROMINIMAP.jar
+    smoke/run.sh waypoints 26.4 fabric 0.20.1 --mod XAEROMINIMAP.jar --mod FABRIC_API.jar [--shots FOLDER]
 
 client: one player opens a world; a second one, without any mod, joins, waits, is let in, removed and
 blocked. own: the host goes on playing from another computer, and back;
@@ -18,7 +19,9 @@ command. worlds: every screen of Share, against sample worlds, with a second pla
 mod and a third who is new to it (fresh: only that one). again: a world a friend joined goes online by itself, also after
 the game was closed, until the host goes offline; and from 26.2 on, who hosts is said as the game starts, and a world
 somebody else just opened is joined. minimap: a player-side mod only the host has is not asked for, and another mod is. lacks: a world played with a
-player-side mod is opened without it, and a friend who has it joins. Needs Docker, the JDKs in ~/.jdks, and the jars of :mod:<target>:build and :mod:<target>:smokeJars.
+player-side mod is opened without it, and a friend who has it joins. waypoints: a friend's
+waypoints in Xaero's Minimap follow a shared world that they join, host and join again, and no other world's change; two
+others have no minimap. Needs Docker, the JDKs in ~/.jdks, and the jars of :mod:<target>:build and :mod:<target>:smokeJars.
 """
 
 import argparse
@@ -637,6 +640,295 @@ class Test:
         ok("who has it joins, and stays")
         ben.end()
         host.end()
+
+    def waypoints(self):
+        """
+        Ben has all of --mod, Anna all but the first, which is the minimap. The world goes from Anna to Ben, back, and to Ben again, as a copy
+        of its folder, and what Ben's minimap has and what its files hold are read each time. Before 1.21 no world can be
+        shared: there, only that other worlds are left alone.
+        """
+        every, self.jars = self.jars, [p for p in self.jars if p != self.extra[0]]
+        anna = self.host({"overlobby.smoke.account": "acct"})
+        anna.hosted_on = self.online(anna)
+        shares = self.at_least(1, 21)
+        if shares:
+            anna.ask("pause")
+            anna.click("Friends")
+            anna.click("Copy share link")
+            self.turn_on(anna)
+            self.opens(anna)
+        self.jars = every
+        ben = self.member("Ben", 92, {})
+        ben.on_screen("Singleplayer", 240)
+        time.sleep(15)
+        saves, maps = ben.folder / "saves", ben.folder / "xaero/minimap"
+        record = saves / f".overlobby-waypoints-{OURS_ID}.txt"
+
+        if not shares:
+            self.other_server(ben, anna, record)
+            self.own_world(ben, record)
+            self.no_warning(anna, ben)
+            ben.end()
+            anna.end()
+            return
+
+        # 1. Joined: two pins, and gone at once.
+        joined = self.comes(ben, anna)
+        self.pins_are(ben, "joined, new", "")
+        ben.ask("pins add House 0 12")
+        ben.ask("pins add Cave 9 9")
+        self.pins_are(ben, "joined, two added", "House Cave")
+        self.look_at(ben, "House", "waypoints-1-joined")
+        self.leaves(ben)
+        self.closes(anna)
+
+        # 2. The same world, opened by Ben.
+        ours = self.folder_of_ours(ben)
+        shutil.copytree(anna.folder / "saves" / self.folder_of_ours(anna), saves / ours, dirs_exist_ok=True)
+        hosted = self.hosts_ours(ben)
+        self.pins_are(ben, "hosted, both came along", "House Cave")
+        self.look_at(ben, "House", "waypoints-2-hosted")
+        ben.ask("pins delete Cave")
+        ben.ask("pins add Farm -9 9")
+        self.closes(ben)
+        ok("left right after one was deleted and one added")
+
+        # 3. Joined again: exactly that.
+        self.hosts_ours(anna, pins=False)
+        self.comes(ben, anna)
+        self.pins_are(ben, "joined again", "House Farm")
+        time.sleep(5)
+        self.pins_are(ben, "still, 5 s later", "House Farm")
+        self.look_at(ben, "Farm", "waypoints-3-joined-again")
+        # Leaves before the mod looks again: read after the world is gone.
+        ben.ask("pins delete House")
+        ben.ask("pins add Dock 9 -9")
+        self.leaves(ben)
+
+        # 5. Any other server: nothing of ours is read or written, and it has its own pins only.
+        time.sleep(3)
+        before = record.read_bytes()
+        if b"Dock" not in before or b"House" in before.split(b"seen", 1)[0]:
+            raise Failed("the record is not what Ben left: " + before.decode())
+        self.other_server(ben, anna, record)
+
+        # 4. Pins from before the mod kept a record: joined first, then hosted first.
+        def as_before(there, here):
+            record.unlink()
+            for file, names in ((joined, there), (hosted, here)):
+                lines = [f"waypoint:{n}:{n[0]}:{x}:80:20:3:false:0:gui.xaero_default:false:0:0:false" for n, x in names]
+                file.write_text("\n".join(["#", *lines]) + "\n")
+
+        as_before([("House", 5), ("Tower", 25)], [("House", 5), ("Mine", 45)])
+        self.comes(ben, anna)
+        self.pins_are(ben, "no record, joined first", "House Tower Mine")
+        self.leaves(ben)
+        self.closes(anna)
+        time.sleep(3)
+        as_before([("House", 5), ("Lake", 65)], [("House", 5), ("Mill", 85)])
+        self.hosts_ours(ben)
+        self.pins_are(ben, "no record, hosted first", "House Lake Mill")
+        self.closes(ben)
+
+        # The save is deleted, and the minimap's folder with it; then the world is downloaded again.
+        aside = self.work / "aside"
+        shutil.copytree(saves / ours, aside)
+        shutil.rmtree(saves / ours)
+        shutil.rmtree(hosted.parent.parent)
+        shutil.copytree(aside, saves / ours)
+        self.hosts_ours(ben)
+        self.pins_are(ben, "the save was deleted and is back", "House Lake Mill")
+        self.closes(ben)
+        self.hosts_ours(anna, pins=False)
+        self.comes(ben, anna)
+        self.pins_are(ben, "and joined after that", "House Lake Mill")
+        self.leaves(ben)
+
+        # Another shared world has the address for a while.
+        self.comes(ben, anna, world="second")
+        self.pins_are(ben, "a second world at that address", "")
+        ben.ask("pins add Second 0 12")
+        self.pins_are(ben, "a second world, one added", "Second")
+        self.leaves(ben)
+        self.comes(ben, anna)
+        self.pins_are(ben, "the first world there again", "House Lake Mill")
+        self.leaves(ben)
+        self.comes(ben, anna, world="second")
+        self.pins_are(ben, "the second world there again", "Second")
+        self.leaves(ben)
+
+        # Ours again, but sharing it is off: as any server. On again while Ben plays there: brought then,
+        # and a temporary waypoint, which is in no file, stays.
+        time.sleep(3)
+        before = record.read_bytes()
+        ben.ask("worlds address " + f"127.0.0.1:{anna.hosted_on}")
+        ben.ask("worlds shared false")
+        time.sleep(1)
+        ben.ask(f"connect 127.0.0.1:{anna.hosted_on}")
+        wait("joined", lambda: "world true" in ben.try_ask("screen"), 120)
+        self.map_file(ben)
+        ben.ask("pins add Loose 0 15 temporary")
+        time.sleep(5)
+        self.pins_are(ben, "sharing is off", "Second", temporary="Loose")
+        if record.read_bytes() != before:
+            raise Failed("a world that is not shared was recorded")
+        ben.ask("worlds shared true")
+        self.pins_are(ben, "sharing is on again", "House Lake Mill", temporary="Loose")
+        self.leaves(ben)
+
+        # 5. A world of Ben's own.
+        self.own_world(ben, record)
+        ben.end()
+
+        # Cleo has no minimap either, and joins Anna: the loaders keep them out of Ben's, as his adds effects to the game.
+        every, self.jars = self.jars, [p for p in self.jars if p != self.extra[0]]
+        cleo = self.member("Cleo", 93, {})
+        self.jars = every
+        cleo.on_screen("Singleplayer", 240)
+        time.sleep(15)
+        self.comes(cleo, anna, pins=False)
+        time.sleep(5)
+        if cleo.ask("pins") != "no minimap" or "Cleo" not in anna.ask("players"):
+            raise Failed("Cleo is not in without a minimap: " + cleo.ask("pins"))
+        self.leaves(cleo)
+        time.sleep(3)
+        self.no_warning(anna, ben, cleo)
+        for player in (anna, cleo):
+            if (player.folder / "xaero").exists() or list((player.folder / "saves").glob(".overlobby-waypoints-*")):
+                raise Failed("something was written for who has no minimap")
+        ok("nothing written without the minimap")
+        print("  maps: " + " ; ".join(str(p.relative_to(maps)) for p in sorted(maps.rglob("*.txt"))), flush=True)
+        cleo.end()
+        anna.end()
+
+    def other_server(self, ben, host, record):
+        """Ben joins this host's world at an address that is none of his shared worlds."""
+        before = record.exists() and record.read_bytes()
+        other = self.comes(ben, host, "localhost", shared=False)
+        ben.ask("pins add Alone 0 12")
+        time.sleep(3)
+        self.pins_are(ben, "a server that is not shared", "Alone")
+        self.leaves(ben)
+        self.untouched(record, before, other)
+
+    def own_world(self, ben, record):
+        """Ben plays a new world that is not shared."""
+        time.sleep(3)
+        before = record.exists() and record.read_bytes()
+        ben.ask("worlds idle")
+        ben.click("Singleplayer")
+        self.create_world(ben)
+        ben.click("Create New World", 240)
+        wait("Ben's own world", lambda: "world true" in ben.try_ask("screen"), 240)
+        other = self.map_file(ben)
+        ben.ask("pins add Alone 0 12")
+        time.sleep(3)
+        self.pins_are(ben, "a world that is not shared", "Alone")
+        ben.ask("pause")
+        self.save_and_quit(ben)
+        self.untouched(record, before, other)
+
+    def no_warning(self, *players):
+        for player in players:
+            if "minimap's waypoints" in player.log.read_text(errors="replace"):
+                raise Failed(f"a warning of ours in {player.log}")
+        ok("nothing logged")
+
+    def opens(self, host):
+        """The core lets this game host the shared world."""
+        opened = lambda: re.findall(r"\[fake worlds\] opened on ([1-9]\d*)", host.log.read_text(errors="replace"))
+        before = len(opened())
+        print("  open: " + host.ask("worlds open"), flush=True)
+        wait("hosted", lambda: len(opened()) > before and "HOSTING" in host.ask("worlds status"), 120)
+        host.hosted_on = opened()[-1]
+
+    def hosts_ours(self, player, pins=True):
+        """Opens the shared world from the list, as nobody has it open."""
+        player.ask("worlds idle")
+        time.sleep(1)
+        player.click("Singleplayer")
+        wait("a world in the list", lambda: player.try_ask("select") == "ok", 60)
+        # The list may have more: only this one is left in it.
+        player.ask("type " + self.folder_of_ours(player))
+        time.sleep(1)
+        wait("our world in the list", lambda: player.try_ask("select") == "ok", 60)
+        player.click("Play Selected World", 30)
+        player.on_screen("HostingPage")
+        self.opens(player)
+        wait("in the world", lambda: "world true" in player.try_ask("screen"), 60)
+        return self.map_file(player) if pins else None
+
+    def folder_of_ours(self, player):
+        """Which of this player's saves is the shared world."""
+        known = (player.folder / "saves/.overlobby-shared-worlds.properties").read_text()
+        return re.search(rf"^{OURS_ID}=(.+)$", known, re.M).group(1)
+
+    def closes(self, host):
+        """Save and quit; the world goes to somebody else."""
+        host.ask("back")
+        host.ask("pause")
+        host.click("Save and quit")
+        host.on_screen("LeavingPage")
+        host.ask("worlds moved")
+        host.on_screen("MovingPage", 120)
+        host.click("Cancel")
+        host.on_screen("Singleplayer", 60)
+
+    def comes(self, player, host, at="127.0.0.1", shared=True, pins=True, world="address"):
+        """Joins the world that this host has open; its list has it at that address, if it is shared."""
+        address = f"{at}:{host.hosted_on}"
+        player.ask(f"worlds {world} " + (address if shared else "cozy-otter-4821.play.example.com"))
+        time.sleep(1)
+        player.ask("connect " + address)
+        wait("joined", lambda: "world true" in player.try_ask("screen"), 120)
+        return self.map_file(player) if pins else None
+
+    def leaves(self, player):
+        player.ask("back")
+        player.ask("pause")
+        player.click("Disconnect")
+        wait("left", lambda: "world false" in player.try_ask("screen"), 30)
+        if "Singleplayer" not in player.ask("screen"):
+            # Left at once, this screen interrupts its search of the local network as that loads its classes, and
+            # Forge 1.18.2 can read nothing more from that jar.
+            time.sleep(2)
+            player.click("Back" if "Back" in player.ask("screen") else "Cancel")
+        player.on_screen("Singleplayer", 30)
+
+    def map_file(self, player):
+        """The minimap's file for the world on screen."""
+        return pathlib.Path(wait(f"the minimap knows the world: {player.ask('pins')}",
+                                 lambda: (a := player.ask("pins file")).startswith("/") and a, 60))
+
+    def pins_are(self, player, when, names, temporary=""):
+        """In the minimap's memory and in its file; within 10 s, as the mod looks once a second."""
+        want = sorted(names.split())
+        file = self.map_file(player)
+        shown = lambda: [p.split("@")[0] for p in player.ask("pins").split()[1:]]
+        lines = lambda: [l for l in file.read_text().splitlines() if l.startswith("waypoint:")] if file.exists() else []
+        try:
+            wait(when, lambda: sorted(shown()) == sorted(want + temporary.split()) and want == sorted(l.split(":")[1] for l in lines()), 10)
+        except Failed:
+            raise Failed(f"{when}: wanted {want}; {player.ask('pins')}; {file}: {lines()}") from None
+        ok(f"{when}: {player.ask('pins')}; {file.relative_to(player.folder)}:")
+        for line in lines():
+            print("          " + line, flush=True)
+
+    def look_at(self, player, pin, shot):
+        player.ask("back")
+        player.ask("pins face " + pin)
+        time.sleep(2)
+        player.shot(shot)
+
+    def untouched(self, record, before, other):
+        time.sleep(3)
+        if (record.exists() and record.read_bytes()) != before:
+            raise Failed("the record changed: " + record.read_text())
+        extra = [p.name for p in other.parent.iterdir() if "overlobby" in p.name]
+        lines = [l.split(":")[1] for l in other.read_text().splitlines() if l.startswith("waypoint:")]
+        if lines != ["Alone"] or extra:
+            raise Failed(f"{other} was touched: {lines} {extra}")
+        ok(f"left alone: {other.parent.parent.name}")
 
     def own(self):
         """The host plays their world from another computer, with the same account, and comes back."""
@@ -1382,7 +1674,7 @@ class Test:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("side", choices=["client", "own", "ownlost", "ownrace", "voice", "server", "worlds", "fresh", "again", "minimap", "lacks"])
+    parser.add_argument("side", choices=["client", "own", "ownlost", "ownrace", "voice", "server", "worlds", "fresh", "again", "minimap", "lacks", "waypoints"])
     parser.add_argument("mc")
     parser.add_argument("loader", choices=["fabric", "neoforge", "forge", "paper"])
     parser.add_argument("loader_version", help="for paper: latest")

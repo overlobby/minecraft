@@ -110,6 +110,9 @@ final class Remote {
             case "worlds" -> {
                 return FakeWorlds.INSTANCE.command(value);
             }
+            case "pins" -> {
+                return Pins.command(value);
+            }
             case "type" -> {
                 for (AbstractWidget widget : widgets()) {
                     if (widget instanceof net.minecraft.client.gui.components.EditBox box) {

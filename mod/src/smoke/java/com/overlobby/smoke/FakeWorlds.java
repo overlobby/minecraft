@@ -22,6 +22,8 @@ final class FakeWorlds implements Worlds {
 
     private static final String OURS = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
     private static final String BENS = "1a1b2c3d4e5f60718293a4b5c6d7e8f9";
+    /** Another world, that has our address by turns ({@code worlds second}). */
+    private static final String SECOND = "2a1b2c3d4e5f60718293a4b5c6d7e8f9";
     private static final String ANNA = "m-anna";
     private static final String BEN = "m-ben";
     private static final String KAI = "m-kai";
@@ -173,8 +175,29 @@ final class FakeWorlds implements Worlds {
             case "address" -> {
                 List<World> next = new ArrayList<>();
                 for (World w : list) {
+                    if (w.id().equals(SECOND)) continue;
                     next.add(!w.id().equals(OURS) ? w : new World(w.id(), w.game(), arg, w.name(), w.role(), w.owner(),
                             w.order(), w.forcedSaveS(), w.modsHash(), w.sizeLimit(), w.deleteAt(), w.hostedBy(), true, w.savedAt(), true, false));
+                }
+                setList(next);
+            }
+            // The world at this address is another one now, and ours is nowhere, until "worlds address".
+            case "second" -> {
+                List<World> next = new ArrayList<>();
+                for (World w : list) if (!w.id().equals(OURS)) next.add(w);
+                next.add(world(OURS, "Our base", Role.TRUSTED, "Anna", 1, "", true, now() - 3_600));
+                World w = world(SECOND, "Second base", Role.TRUSTED, "Anna", 2, "", true, now() - 3_600);
+                next.add(new World(w.id(), w.game(), arg, w.name(), w.role(), w.owner(), w.order(), w.forcedSaveS(), w.modsHash(),
+                        w.sizeLimit(), w.deleteAt(), "", true, w.savedAt(), true, false));
+                setList(next);
+            }
+            // Whether ours is shared at all: its owner may have turned that off.
+            case "shared" -> {
+                List<World> next = new ArrayList<>();
+                for (World w : list) {
+                    next.add(!w.id().equals(OURS) ? w : new World(w.id(), w.game(), w.address(), w.name(), w.role(), w.owner(),
+                            w.order(), w.forcedSaveS(), w.modsHash(), w.sizeLimit(), w.deleteAt(), w.hostedBy(), true, w.savedAt(),
+                            arg.equals("true"), false));
                 }
                 setList(next);
             }
@@ -271,7 +294,7 @@ final class FakeWorlds implements Worlds {
 
     @Override
     public World worldAt(String address) {
-        for (World w : list) if (w.id().equals(OURS) && w.address().equals(address)) return w;
+        for (World w : list) if (!w.id().equals(BENS) && w.address().equals(address)) return w;
         return null;
     }
 

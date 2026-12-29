@@ -82,6 +82,7 @@ public final class SharedScreens {
         wasSignedIn = signed;
         Hosting.tick();
         Joined.tick();
+        Minimap.tick();
         Hosts.takeAccepted();
         ShareSwitch.tick();
         if (!lookedWhoHosts) sayWhoHosts();
