@@ -88,22 +88,6 @@ final class Ui {
         *///?}
     }
 
-    static boolean isVisible(AbstractWidget widget) {
-        //? if >=26.4 {
-        return widget.isVisible();
-        //?} else {
-        /*return widget.visible;
-        *///?}
-    }
-
-    static void visible(AbstractWidget widget, boolean on) {
-        //? if >=26.4 {
-        widget.setVisible(on);
-        //?} else {
-        /*widget.visible = on;
-        *///?}
-    }
-
     /** For a friend whose Minecraft account we don't know: always the same head. */
     static UUID unknown(String name) {
         return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));

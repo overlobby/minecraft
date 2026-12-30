@@ -15,11 +15,6 @@ final class Spot extends PlainTextButton {
         setMessage(Game.text(name));
     }
 
-    void size(int width, int height) {
-        this.width = width;
-        this.height = height;
-    }
-
     /** Shows its name when the mouse is on it. */
     void hint() {
         //? if >=1.19.4

@@ -46,7 +46,7 @@ final class FriendsPage extends Page {
     private static final int JOIN_FRAME = 0xFF808080;
     private static final int POINTED = 0x40FFFFFF;
     private static final int DIM = 0xFF6E6E78;
-    private static final int SHARE_BUTTON = 50;
+    private static final int HEAD_SPOT = 50;
     private static final int TRACK = 0xFF33333D;
     /** Lines of a box that the world's size takes. */
     private static final int SIZE_LINES = 3;
@@ -532,16 +532,6 @@ final class FriendsPage extends Page {
         return friend.here() ? Words.get("share.playing") : "";
     }
 
-    /** Whether "Co-host" is offered at this player: once asked, their page has the way back. */
-    private boolean offers(Friend friend, boolean join) {
-        return join && mayShare() && Hosts.canHost(friend.id()) == Hosts.CanHost.OFF;
-    }
-
-    private void give(Friend friend) {
-        problem = "";
-        ShareSwitch.press(world, new Person(friend.id(), friend.name()), this);
-    }
-
     private void head(Box cell, Friend friend, boolean join) {
         int size = FriendsLayout.HEAD;
         int middle = cell.x() + cell.width() / 2;
@@ -549,23 +539,11 @@ final class FriendsPage extends Page {
         int y = cell.y() + 1;
         String name = fit(friend.name(), cell.width() - 2);
         String now = now(friend, join);
-        Spot spot = PlayerPage.has(friend) ? addRenderableWidget(new Spot(middle - SHARE_BUTTON / 2, y, SHARE_BUTTON, cell.height() - 2, friend.name(), font,
+        Spot spot = PlayerPage.has(friend) ? addRenderableWidget(new Spot(middle - HEAD_SPOT / 2, y, HEAD_SPOT, cell.height() - 2, friend.name(), font,
                 () -> Ui.show(new PlayerPage(world, friend, this)))) : null;
-        // After the head, for the Tab key; it stands where the name was, so the head gives way.
-        Button share = spot == null || !offers(friend, join) ? null
-                : button(middle - SHARE_BUTTON / 2, y + size - 1, SHARE_BUTTON, Words.get("share.button"), () -> give(friend));
-        if (share != null) Ui.visible(share, false);
-        behind(draw -> {
-            if (share == null) return;
-            boolean on = spot.pointed() || Ui.pointed(share);
-            Ui.visible(share, on);
-            spot.size(SHARE_BUTTON, on ? size - 1 : cell.height() - 2);
-        });
         draw(draw -> {
-            boolean pointed = spot != null && spot.pointed() || share != null && Ui.pointed(share);
             draw.head(id(friend), x, y, size);
-            if (pointed) draw.frame(x - 1, y - 1, size + 2, size + 2, Ui.WHITE);
-            if (share != null && Ui.isVisible(share)) return;
+            if (spot != null && spot.pointed()) draw.frame(x - 1, y - 1, size + 2, size + 2, Ui.WHITE);
             draw.centered(name, middle, y + size + 2, Ui.WHITE);
             if (!now.isEmpty()) draw.centered(now, middle, y + size + 11, Ui.GREY);
         });
@@ -574,30 +552,16 @@ final class FriendsPage extends Page {
     private void line(Box cell, Friend friend, boolean join) {
         int size = FriendsLayout.SMALL_HEAD;
         String now = now(friend, join);
-        boolean offers = offers(friend, join);
         String name = fit(friend.name(), cell.width() - size - 6);
-        String shorter = fit(friend.name(), cell.width() - size - 6 - 18);
         Spot spot = PlayerPage.has(friend) ? addRenderableWidget(new Spot(cell.x(), cell.y(), cell.width(), cell.height(), friend.name(), font,
                 () -> Ui.show(new PlayerPage(world, friend, this)))) : null;
-        Spot key = spot == null || !offers ? null : addRenderableWidget(new Spot(cell.right() - 20, cell.y(), 20, cell.height(),
-                Words.get("share.button"), font, () -> give(friend)));
-        if (key != null) Ui.visible(key, false);
         behind(draw -> {
-            boolean on = spot != null && spot.pointed() || key != null && key.pointed();
-            if (key != null) {
-                Ui.visible(key, on);
-                spot.size(cell.width() - (on ? 20 : 0), cell.height());
-            }
-            if (on) draw.box(cell.x(), cell.y(), cell.width(), cell.height(), POINTED);
+            if (spot != null && spot.pointed()) draw.box(cell.x(), cell.y(), cell.width(), cell.height(), POINTED);
         });
         draw(draw -> {
             draw.head(id(friend), cell.x() + 1, cell.y() + 1, size);
-            boolean on = key != null && Ui.isVisible(key);
-            draw.text(on ? shorter : name, cell.x() + size + 5, cell.y() + (now.isEmpty() ? 7 : 2), Ui.WHITE);
+            draw.text(name, cell.x() + size + 5, cell.y() + (now.isEmpty() ? 7 : 2), Ui.WHITE);
             if (!now.isEmpty()) draw.text(now, cell.x() + size + 5, cell.y() + 12, Ui.GREY);
-            if (!on) return;
-            if (key.pointed()) draw.frame(cell.right() - 20, cell.y() + 1, 19, 20, Ui.WHITE);
-            draw.picture(Draw.KEY, cell.right() - 18, cell.y() + 3, 16);
         });
     }
 
