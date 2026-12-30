@@ -87,8 +87,8 @@ Co-hosts are free. How large the world may be, how many worlds can have them and
 that nobody plays depend on your [plan](https://overlobby.com/pricing).
 
 - **Add a co-host**, in Settings, copies a link to send to one friend. It works once, for 7 days.
-- When a friend has played for a while, the mod asks if they should be a co-host. You can also click their
-  head and turn **Co-host** on: their game asks them. Without the mod, you get a link to send them.
+- Is a friend playing? Click their head and turn **Co-host** on: their game asks them. Without the mod,
+  you get a link to send them.
 - To take it back, turn **Co-host** off there. **Make owner** is there too.
 - The world stays in **Singleplayer**. It says who is hosting now: choosing it joins them, or opens
   it on your computer when nobody is on.
@@ -173,8 +173,8 @@ goes to either otherwise.
 | The mod on a server | `overlobby` and `config/overlobby.properties` in the server's folder |
 
 In there: the key (`identity`), your address and the locations used last, the list of our
-locations, who you let in and blocked (`players.txt`), and your settings, with the suggestions you
-had and which worlds go online by themselves. Whoever has `identity` has your address, so keep it to yourself.
+locations, who you let in and blocked (`players.txt`), your settings, and which worlds go online
+by themselves. Whoever has `identity` has your address, so keep it to yourself.
 
 Worlds with co-hosts add these:
 

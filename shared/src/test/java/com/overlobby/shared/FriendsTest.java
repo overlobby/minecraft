@@ -75,7 +75,7 @@ class FriendsTest {
         for (int width = 320; width <= 960; width += 7) {
             for (int height = 240; height <= 540; height += 7) {
                 for (boolean row : new boolean[] {false, true}) {
-                    FriendsLayout l = FriendsLayout.of(width, height, row, true, false);
+                    FriendsLayout l = FriendsLayout.of(width, height, row, true);
                     assertTrue(l.join().x() >= 6 && l.share().right() <= width - 6);
                     assertTrue(l.join().right() < l.share().x());
                     assertTrue(l.join().y() >= 32);
@@ -105,25 +105,16 @@ class FriendsTest {
         for (int width = 320; width <= 960; width += 7) {
             for (int height = 240; height <= 540; height += 7) {
                 for (boolean row : new boolean[] {false, true}) {
-                    for (boolean asks : new boolean[] {false, true}) {
-                        FriendsLayout l = FriendsLayout.of(width, height, row, false, asks);
-                        assertNull(l.share());
-                        assertTrue(l.join().x() >= 6 && l.join().right() <= width - 6 && l.join().y() >= 32);
-                        assertTrue(l.join().bottom() < (l.offer() != null ? l.offer().y() : l.row()));
-                        // The game's own window has room, but not with a guest's row too.
-                        assertEquals(asks && (!row || height >= 264), l.offer() != null);
-                        if (l.offer() != null) {
-                            assertTrue(l.offer().bottom() < l.row());
-                            // Under the question, and under the line after it.
-                            assertTrue(l.offer().button() >= l.offer().y() + (l.roomyOffer() ? 30 : 18));
-                        }
-                        assertTrue(l.row() <= l.bottom() && l.bottom() + 20 <= height);
-                        // Whoever plays still shows.
-                        Box people = l.join().people(1);
-                        for (int n = 1; n <= 8; n++) {
-                            assertTrue(Crowd.of(people, n).pages() > 0);
-                            fits(people, Crowd.of(people, n), n);
-                        }
+                    FriendsLayout l = FriendsLayout.of(width, height, row, false);
+                    assertNull(l.share());
+                    assertTrue(l.join().x() >= 6 && l.join().right() <= width - 6 && l.join().y() >= 32);
+                    assertTrue(l.join().bottom() < l.row());
+                    assertTrue(l.row() <= l.bottom() && l.bottom() + 20 <= height);
+                    // Whoever plays still shows.
+                    Box people = l.join().people(1);
+                    for (int n = 1; n <= 8; n++) {
+                        assertTrue(Crowd.of(people, n).pages() > 0);
+                        fits(people, Crowd.of(people, n), n);
                     }
                 }
             }
@@ -147,54 +138,27 @@ class FriendsTest {
 
     @Test
     void headsUpToSixThenPagesOfEight() {
-        Box wide = FriendsLayout.of(480, 270, true, true, false).join().people(1);
+        Box wide = FriendsLayout.of(480, 270, true, true).join().people(1);
         assertTrue(Crowd.of(wide, 6).heads());
         assertEquals(3, Crowd.of(wide, 6).columns());
         // Without a guest's row there is room for more.
-        Box more = FriendsLayout.of(480, 270, false, true, false).join().people(1);
+        Box more = FriendsLayout.of(480, 270, false, true).join().people(1);
         Crowd many = Crowd.of(more, 20);
         assertFalse(many.heads());
         assertEquals(8, many.perPage());
         assertEquals(3, many.pages());
         assertEquals(1, Crowd.of(more, 7).pages());
 
-        Box small = FriendsLayout.of(320, 240, true, true, false).join().people(2);
+        Box small = FriendsLayout.of(320, 240, true, true).join().people(2);
         assertTrue(Crowd.of(small, 2).heads());
         assertEquals(1, Crowd.of(small, 7).columns());
         assertTrue(Crowd.of(small, 7).perPage() >= 2);
     }
 
     @Test
-    void longPlayIsOneSitting() {
-        LongPlay play = new LongPlay();
-        long minute = 60_000;
-        assertNull(play.look(List.of(BEN), 0));
-        assertNull(play.look(List.of(BEN, CARA), 10 * minute));
-        assertEquals(BEN, play.look(List.of(CARA, BEN), 30 * minute));
-        // Left and came back: from the start.
-        assertEquals(CARA, play.look(List.of(CARA), 31 * minute));
-        assertNull(play.look(List.of(BEN), 32 * minute));
-    }
-
-    @Test
-    void aSuggestionIsRememberedWithTheRest(@TempDir Path folder) throws Exception {
-        Path file = folder.resolve("settings.properties");
-        Settings settings = new Settings(file, Runnable::run, false);
-        settings.ask(true);
-        assertFalse(settings.suggested("play /saves/Our base"));
-        settings.suggest("play /saves/Our base");
-        assertFalse(Files.readString(file).contains("Our base"));
-        Settings again = new Settings(file, Runnable::run, false);
-        assertTrue(again.suggested("play /saves/Our base"));
-        assertFalse(again.suggested("leave /saves/Our base"));
-        assertTrue(again.ask());
-    }
-
-    @Test
     void aWorldGoesOnlineAgainUntilTheHostGoesOffline(@TempDir Path folder) throws Exception {
         Path file = folder.resolve("settings.properties");
         Settings settings = new Settings(file, Runnable::run, false);
-        settings.suggest("play /saves/Our base");
         assertFalse(settings.online("/saves/Our base 1"));
         settings.online("/saves/Our base 1", true);
         assertFalse(Files.readString(file).contains("Our base"));
@@ -204,6 +168,5 @@ class FriendsTest {
         again.online("/saves/Our base 1", false);
         Settings last = new Settings(file, Runnable::run, false);
         assertFalse(last.online("/saves/Our base 1"));
-        assertTrue(last.suggested("play /saves/Our base"));
     }
 }

@@ -23,8 +23,6 @@ public final class Settings {
     private volatile boolean ask;
     private volatile boolean enabled = true;
     private volatile String location = "";
-    /** What was suggested once and is not again, the oldest first. */
-    private final Set<String> suggested = new LinkedHashSet<>();
     /** Worlds that go online as they are opened, the oldest first. */
     private final Set<String> online = new LinkedHashSet<>();
 
@@ -43,7 +41,6 @@ public final class Settings {
         ask = Boolean.parseBoolean(saved.getProperty("ask", "false").trim());
         enabled = Boolean.parseBoolean(saved.getProperty("enabled", "true").trim());
         location = saved.getProperty("location", "").trim();
-        for (String one : saved.getProperty("suggested", "").trim().split(" ")) if (!one.isEmpty()) remember(suggested, one);
         for (String one : saved.getProperty("online", "").trim().split(" ")) if (!one.isEmpty()) remember(online, one);
         if (server && Files.notExists(file)) save();
     }
@@ -69,16 +66,6 @@ public final class Settings {
     public void location(String site) {
         location = site;
         save();
-    }
-
-    /** Whether this was suggested before. */
-    public synchronized boolean suggested(String what) {
-        return suggested.contains(key(what));
-    }
-
-    /** Never suggests this again. */
-    public synchronized void suggest(String what) {
-        if (remember(suggested, key(what))) save();
     }
 
     /** Whether this world goes online as it is opened. */
@@ -108,7 +95,7 @@ public final class Settings {
                         "enabled=" + enabled,
                         "# Empty: the best one. Or one that \"/overlobby location\" shows.",
                         "location=" + location)
-                : List.of("ask=" + ask, "suggested=" + String.join(" ", suggested), "online=" + String.join(" ", online));
+                : List.of("ask=" + ask, "online=" + String.join(" ", online));
         disk.execute(() -> {
             try {
                 Path next = file.resolveSibling(file.getFileName() + ".new");

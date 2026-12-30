@@ -268,15 +268,6 @@ public final class Sharing {
         settings.ask(on);
     }
 
-    /** Whether this was suggested on this computer before: each suggestion comes once. */
-    public boolean suggested(String what) {
-        return settings.suggested(what);
-    }
-
-    public void suggest(String what) {
-        settings.suggest(what);
-    }
-
     /** Whether this world goes online as it is opened: a friend joined it, and the host didn't go offline since. */
     public boolean goesOnline(String world) {
         return settings.online(world);

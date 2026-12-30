@@ -36,8 +36,8 @@ import net.minecraft.client.gui.screens.Screen;
 
 /**
  * Pause menu, Friends: who joins, and the address to send them. Once the world has co-hosts, they are on the
- * right, with the link that makes one. Until then a friend who has played for long is offered as one: a new
- * host has one thing to send, not two. Above it all whether friends can join, and what is wrong.
+ * right, with the link that makes one. Until then nothing here speaks of them: a new host has one thing to
+ * send, not two. Above it all whether friends can join, and what is wrong.
  */
 final class FriendsPage extends Page {
     private static final URI WEBSITE = URI.create("https://overlobby.com/?utm_source=minecraft-mod");
@@ -102,18 +102,13 @@ final class FriendsPage extends Page {
         return ShareSwitch.on(world) || ShareSwitch.waitsForEmail();
     }
 
-    /** Who is offered as the first co-host; null: nobody. */
-    private Person offer() {
-        return coHosts() || !waiting().isEmpty() ? null : ShareToast.offer(world);
-    }
-
     private boolean mayShare() {
         return !loading() && ShareSwitch.mayShare(world);
     }
 
     @Override
     Object contents() {
-        return Arrays.asList(friends(), waiting(), loading(), mayShare(), coHosts(), offer(), onlyOwner(),
+        return Arrays.asList(friends(), waiting(), loading(), mayShare(), coHosts(), onlyOwner(),
                 world.sharing().isShared(), open(), address(), guestRow(), guestLine(), copiedTicks > 0, asked(), world.tries().last(),
                 missed(), comesBack, ShareSwitch.waitsForEmail(), sizeShown(), SaveLines.nearlyFull(save()), CleanUpPage.can(SharedScreens.hosted()));
     }
@@ -223,8 +218,7 @@ final class FriendsPage extends Page {
 
     @Override
     void build(int left) {
-        Person offered = offer();
-        FriendsLayout at = FriendsLayout.of(width, height, guestRow(), coHosts(), offered != null);
+        FriendsLayout at = FriendsLayout.of(width, height, guestRow(), coHosts());
         titleY = at.join().y() - 24;
         int stateY = titleY + 12;
         // Drawn anew each time: "Saved 20 seconds ago" goes on without new buttons.
@@ -239,7 +233,6 @@ final class FriendsPage extends Page {
         List<Person> waiting = waiting();
         join(at.join(), friends.join(), waiting, missed());
         if (at.share() != null) share(at.share(), friends.share().stream().filter(f -> !f.me()).toList());
-        if (at.offer() != null) offer(at, offered);
         if (guestRow()) guest(at.row());
         corner(width / 2 - 101);
         int half = 98;
@@ -359,34 +352,6 @@ final class FriendsPage extends Page {
         int dot = address.indexOf('.');
         if (dot <= 0 || font.width(address) <= room) return List.of(fit(address, room));
         return List.of(fit(address.substring(0, dot), room), fit(address.substring(dot), room));
-    }
-
-    /** "Let Ben open it when you're away?", until it is answered. */
-    private void offer(FriendsLayout at, Person friend) {
-        Box box = at.offer();
-        int x = box.x() + 26;
-        int room = box.right() - 6 - x;
-        String name = friend.name();
-        String whole = Words.get("offer.title", name);
-        String ask = font.width(whole) <= room ? whole : fit(Words.get("suggest.share", name), room);
-        behind(draw -> {
-            draw.box(box.x(), box.y(), box.width(), box.height(), INSIDE);
-            draw.frame(box.x(), box.y(), box.width(), box.height(), Ui.LIME);
-        });
-        draw(draw -> {
-            draw.picture(Draw.KEY, box.x() + 6, box.y() + (at.roomyOffer() ? 8 : 3), 16);
-            draw.text(ask, x, box.y() + 7, Ui.LIME);
-            if (at.roomyOffer()) draw.text(fit(Words.get("offer.line"), room), x, box.y() + 19, Ui.GREY);
-        });
-        int half = (box.width() - 24) / 2;
-        button(box.x() + 10, box.button(), half, Words.get("share.make"), () -> {
-            problem = "";
-            ShareSwitch.press(world, friend, this);
-        });
-        button(box.right() - 10 - half, box.button(), half, Words.get("not_now"), () -> {
-            ShareToast.notNow(world);
-            rebuild();
-        });
     }
 
     private void share(Box box, List<Friend> can) {

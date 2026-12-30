@@ -37,12 +37,11 @@ final class LeavingPage extends Page {
         return "";
     }
 
-    /** Only said: the save goes on meanwhile. How to have it otherwise next time is said once for a world. */
+    /** Only said: the save goes on meanwhile. */
     private static String alone() {
         WorldSide world = WorldSide.current();
         if (world == null || world.guests().isEmpty() || !SharedScreens.status().inWorld().isEmpty()) return "";
-        String line = Words.get("leave.nobody");
-        return ShareToast.mayAskAtLeaving(world) ? line + " " + Words.get("leave.share_next") : line;
+        return Words.get("leave.nobody");
     }
 
     @Override

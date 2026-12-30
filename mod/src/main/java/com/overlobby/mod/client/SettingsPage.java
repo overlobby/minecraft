@@ -59,7 +59,7 @@ final class SettingsPage extends Page {
             People p = Hosts.people();
             all.add(new Entry(Words.get("shared.leave"), p != null && !p.me().isEmpty(), () -> leave(w)));
         } else if (!on) {
-            // The Friends screen offers it only once a friend has played for long.
+            // The only place that names it to a host without one: nothing asks for it.
             String why = ShareSwitch.whyNot(world);
             all.add(new Entry(Words.get("share.add"), !why.isEmpty() || ShareSwitch.mayShare(world), () -> {
                 if (why.isEmpty()) ShareSwitch.press(world, null, back());

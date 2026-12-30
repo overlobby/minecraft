@@ -35,7 +35,6 @@ public final class Screens {
             WorldSide.watch(changed -> Ui.game().execute(() -> say(changed)));
         }
         AskToast.look(world);
-        ShareToast.look(world);
         OnlineAgain.look(world);
         Away.tick(world);
         Tries.Try failed = world == null ? null : world.tries().news();
@@ -116,6 +115,6 @@ public final class Screens {
 
     /** True when the key was for us. */
     public static boolean key(int key) {
-        return AskToast.pressed(key) || ShareToast.pressed(key);
+        return AskToast.pressed(key);
     }
 }

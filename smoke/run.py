@@ -1281,11 +1281,6 @@ class Test:
         if "co-host link" in host.ask("screen"):
             raise Failed("a host with no co-hosts is shown two links")
         host.shot("01-friends")
-        # A friend who has played for long is offered, until it is answered.
-        host.ask("long")
-        host.on_screen("Make co-host", 30)
-        host.on_screen("Not now")
-        host.shot("01b-offer")
         # A new account's email is not confirmed yet: it waits, and goes on by itself.
         host.ask("worlds unconfirmed")
         host.click("Settings")
