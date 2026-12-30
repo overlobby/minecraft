@@ -148,6 +148,8 @@ Nothing until you go online or sign in. A world goes online when you press **Go 
   doesn't. With Simple Voice Chat they also reach your computer,
   with the sound. This mod never shows or logs them.
 - Which of the things above run next to your game, so that we give them a port.
+- When a player drops out before they have played for 30 seconds: how far they got, and why, as the
+  name of the game's own text.
 - Signed in: the id of the Minecraft account your game uses, each time it asks for your shared
   worlds, so that the worlds you can host know you when you're in them.
 - When a world has co-hosts: its name and size, its files as the game saves them (the players'
