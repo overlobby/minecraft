@@ -34,7 +34,7 @@ class StoppedTest extends WholeCore {
     /** The key was copied to another computer, and both are online. */
     @Test
     void aCopyOfTheKeyDoesNotStartAFight() throws Exception {
-        net("fra", "lon");
+        net("fra");
         net.sharedBefore();
         Overlobby here = open();
         await(here, 10, "open", WholeCore::shared);
