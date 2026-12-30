@@ -58,8 +58,16 @@ final class SettingsPage extends Page {
             // Leaving needs this account's place in the world, known once the people are read.
             People p = Hosts.people();
             all.add(new Entry(Words.get("shared.leave"), p != null && !p.me().isEmpty(), () -> leave(w)));
-        } else if (world.sharing().gameOnline() && !on) {
-            // Shared, the game is the world's: "Stop sharing" is the way back.
+        } else if (!on) {
+            // The Friends screen offers it only once a friend has played for long.
+            String why = ShareSwitch.whyNot(world);
+            all.add(new Entry(Words.get("share.add"), !why.isEmpty() || ShareSwitch.mayShare(world), () -> {
+                if (why.isEmpty()) ShareSwitch.press(world, null, back());
+                else Ui.show(new NoticePage(why, this));
+            }));
+        }
+        if (w == null && world.sharing().gameOnline() && !on) {
+            // With co-hosts, the game is the world's: "Remove co-hosts" is the way back.
             all.add(new Entry(Words.get("friends.stop"), true, () -> Hosting.goOffline(world)));
         }
         all.add(new Entry(Words.get("friends.terms"), true, () -> Ui.browse(TERMS)));

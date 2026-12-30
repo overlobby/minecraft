@@ -17,7 +17,7 @@
 client: one player opens a world; a second one, without any mod, joins, waits, is let in, removed and
 blocked. own: the host goes on playing from another computer, and back;
 ownlost: that one vanishes; ownrace: both want the world at once. voice: the same with the voice chat mod. server: a dedicated server starts and answers its
-command. worlds: every screen of Share, against sample worlds, with a second player who has the
+command. worlds: every screen of co-hosting, against sample worlds, with a second player who has the
 mod and a third who is new to it (fresh: only that one). again: a world a friend joined goes online by itself, also after
 the game was closed, until the host goes offline; and from 26.2 on, who hosts is said as the game starts, and a world
 somebody else just opened is joined. minimap: a player-side mod only the host has is not asked for, and another mod is. lacks: a world played with a
@@ -608,7 +608,8 @@ class Test:
         port = self.online(host)
         host.ask("pause")
         host.click("Friends")
-        host.click("Copy share link")
+        host.click("Settings")
+        host.click("Add a co-host")
         self.turn_on(host)
         print("  open: " + host.ask("worlds open"), flush=True)
         wait("hosted", lambda: "HOSTING" in host.ask("worlds status"), 60)
@@ -783,7 +784,8 @@ class Test:
         if shares:
             anna.ask("pause")
             anna.click("Friends")
-            anna.click("Copy share link")
+            anna.click("Settings")
+            anna.click("Add a co-host")
             self.turn_on(anna)
             self.opens(anna)
         self.jars = every
@@ -1236,8 +1238,8 @@ class Test:
 
     def worlds(self):
         """
-        Walks every screen of Share against sample worlds (FakeWorlds), and shoots each: Anna turns
-        it on for her open world, Ben, who has the mod too, joins, is asked to host it and is moved on, Anna turns it off
+        Walks every screen of co-hosting against sample worlds (FakeWorlds), and shoots each: Anna adds
+        a co-host to her open world, Ben, who has the mod too, joins, is asked to host it and is moved on, Anna turns it off
         (a player joins it as any world) and on again, and Cleo, new to the mod, signs in from the world list and finds it there.
         A player without the mod, over the local network, is moved on with the game's transfer; and a world opened from the
         list, put online with the game's own Open to LAN screen, is turned on and off.
@@ -1275,14 +1277,22 @@ class Test:
 
         host.ask("pause")
         host.click("Friends")
-        host.on_screen("Copy share link")
+        host.on_screen("Copy address")
+        if "co-host link" in host.ask("screen"):
+            raise Failed("a host with no co-hosts is shown two links")
         host.shot("01-friends")
+        # A friend who has played for long is offered, until it is answered.
+        host.ask("long")
+        host.on_screen("Make co-host", 30)
+        host.on_screen("Not now")
+        host.shot("01b-offer")
         # A new account's email is not confirmed yet: it waits, and goes on by itself.
         host.ask("worlds unconfirmed")
-        host.click("Copy share link")
+        host.click("Settings")
+        host.click("Add a co-host")
         host.on_screen("AskPage")
         host.shot("02-turn-on")
-        host.click("Share")
+        host.click("Add a co-host")
         host.on_screen("FriendsPage")
         host.on_screen("Cancel")
         time.sleep(12)
@@ -1296,7 +1306,7 @@ class Test:
         if shares() != asked + 1:
             raise Failed("a second world was shared before the lost one was off")
         ok("a lost answer leaves no second world")
-        host.on_screen("Copy share link (off)", 30)
+        host.on_screen("Copy co-host link (off)", 30)
         time.sleep(1)
         host.shot("03-getting-ready")
         print("  open: " + host.ask("worlds open"), flush=True)
@@ -1317,24 +1327,24 @@ class Test:
 
         # Kai can open the world, and is not in it.
         host.click("Kai")
-        host.on_screen("Share with Kai: ON")
+        host.on_screen("Co-host: ON")
         host.shot("08-member")
         host.click("Make owner")
         host.on_screen("AskPage")
         host.shot("09-make-owner")
         host.click("Cancel")
-        host.click("Share with Kai: ON")
+        host.click("Co-host: ON")
         host.on_screen("AskPage")
         host.shot("09b-stop-sharing-with")
         host.click("Cancel")
         host.click("Done")
-        host.click("Copy share link")
+        host.click("Copy co-host link")
         host.on_screen("Copy link")
         time.sleep(1)
         host.shot("10-invite")
         host.click("Done")
         host.click("Settings")
-        host.on_screen("Stop sharing")
+        host.on_screen("Remove co-hosts")
         host.shot("07-settings")
         host.click("Rewind")
         host.on_screen("10 minutes ago")
@@ -1361,7 +1371,7 @@ class Test:
         host.click("Cancel")
         host.click("Cancel")
         host.click("Cancel")
-        host.click("Stop sharing")
+        host.click("Remove co-hosts")
         host.on_screen("AskPage")
         host.shot("14-turn-off")
         host.click("Cancel")
@@ -1371,10 +1381,10 @@ class Test:
         ben.ask("worlds unavailable NOT_SIGNED_IN")
         host.on_screen("FriendsPage")
         host.click("Ben")
-        host.on_screen("Share with Ben: OFF")
+        host.on_screen("Co-host: OFF")
         host.shot("15-player-menu")
-        host.click("Share with Ben: OFF")
-        host.on_screen("Share with Ben: Asked")
+        host.click("Co-host: OFF")
+        host.on_screen("Co-host: Asked")
         host.shot("16-asked")
         ben.on_screen("InviteAskPage", 30)
         time.sleep(1)
@@ -1394,27 +1404,27 @@ class Test:
         host.ask("worlds accepted " + str(account_id("Ben")))
         host.click("Done")
         host.click("Ben")
-        host.on_screen("Share with Ben: ON", 30)
+        host.on_screen("Co-host: ON", 30)
         host.shot("20-can-host")
 
         # Off again, then asked again: "Not now" takes nothing, and that server asks no more.
-        host.click("Share with Ben: ON")
+        host.click("Co-host: ON")
         host.on_screen("AskPage")
-        host.click("Stop sharing")
-        host.on_screen("Share with Ben: OFF", 30)
+        host.click("Remove co-host")
+        host.on_screen("Co-host: OFF", 30)
         time.sleep(11)
-        host.click("Share with Ben: OFF")
-        host.on_screen("Share with Ben: Asked")
+        host.click("Co-host: OFF")
+        host.on_screen("Co-host: Asked")
         ben.on_screen("InviteAskPage", 30)
         time.sleep(1)
         ben.shot("21-ben-asked")
         ben.click("Not now")
-        host.click("Share with Ben: Asked")
-        host.on_screen("Share with Ben: OFF")
+        host.click("Co-host: Asked")
+        host.on_screen("Co-host: OFF")
         wait("the invite is cancelled", lambda: "cancelInvite" in host.log.read_text(errors="replace"), 10)
         time.sleep(11)
-        host.click("Share with Ben: OFF")
-        host.on_screen("Share with Ben: Asked")
+        host.click("Co-host: OFF")
+        host.on_screen("Co-host: Asked")
         time.sleep(6)
         if "InviteAskPage" in ben.ask("screen"):
             raise Failed("asked again after Not now")
@@ -1435,7 +1445,7 @@ class Test:
             raise Failed("asked twice after coming back")
         ok("back in the world, Ben is asked once more")
         host.click("Ben")
-        host.click("Share with Ben: Asked")
+        host.click("Co-host: Asked")
         # A player without the mod who came over the local network is moved on with the game's transfer
         # (1.20.5 and newer), or told to join again.
         lan = socket.gethostbyname(socket.gethostname())
@@ -1460,29 +1470,30 @@ class Test:
         ben.end()
         wait("Ben left", lambda: "Ben" not in host.ask("players"), 30)
 
-        # Stop sharing: the world stays open here, at the same address.
+        # Remove co-hosts: the world stays open here, at the same address.
         host.ask("back")
         host.ask("pause")
         host.click("Friends")
         host.on_screen("FriendsPage")
         host.click("Settings")
-        host.click("Stop sharing")
+        host.click("Remove co-hosts")
         host.on_screen("AskPage")
-        host.click("Stop sharing")
+        host.click("Remove co-hosts")
         host.on_screen("Go offline", 30)
         time.sleep(2)
         if "world true" not in host.ask("screen"):
-            raise Failed("the world closed on Stop sharing")
+            raise Failed("the world closed on Remove co-hosts")
         host.shot("22-turned-off")
         ok("turned off, the world stays open")
         # Online as any world at the same address: someone without the mod joins.
         friend = Player(self, "mossy_kay", "vanilla", 97, self.join(port))
-        self.enters(host, "a player joins after Stop sharing")
+        self.enters(host, "a player joins after Remove co-hosts")
         friend.end()
         wait("mossy_kay left", lambda: "mossy_kay" not in host.ask("players"), 30)
-        ok("joinable after Stop sharing")
+        ok("joinable after Remove co-hosts")
         host.click("Done") if "SettingsPage" in host.ask("screen") else None
-        host.click("Copy share link")
+        host.click("Settings")
+        host.click("Add a co-host")
         self.turn_on(host)
         print("  open: " + host.ask("worlds open"), flush=True)
         wait("hosted again", lambda: "HOSTING" in host.ask("worlds status"), 60)
@@ -1563,7 +1574,7 @@ class Test:
         time.sleep(1)
         host.shot("33-missing-mods")
         host.click("Cancel")
-        # Last: Stop sharing takes our world off the fake list.
+        # Last: Remove co-hosts takes our world off the fake list.
         self.from_the_list(host)
         host.end()
         self.fresh()
@@ -1613,10 +1624,11 @@ class Test:
         host.click("Friends")
         host.click("Go online")
         self.port(host)
-        host.click("Copy share link")
+        host.click("Settings")
+        host.click("Add a co-host")
         host.on_screen("AskPage")
-        host.click("Share")
-        host.on_screen("Copy share link (off)", 30)
+        host.click("Add a co-host")
+        host.on_screen("Copy co-host link (off)", 30)
         # Only then: being asked to host it says "preparing" again.
         asked = lambda: host.log.read_text(errors="replace").count("[fake worlds] host ")
         wait("asked to host", asked, 30)
@@ -1822,7 +1834,8 @@ class Test:
         host.ask("pause")
         host.click("Friends")
         host.click("Done") if "SettingsPage" in host.ask("screen") else None
-        host.click("Copy share link")
+        host.click("Settings")
+        host.click("Add a co-host")
         self.turn_on(host)
         print("  open: " + host.ask("worlds open"), flush=True)
         wait("hosted", lambda: "HOSTING" in host.ask("worlds status"), 60)
@@ -1832,13 +1845,13 @@ class Test:
         host.on_screen("Copy link", 30)
         host.click("Done")
         host.click("Settings")
-        host.click("Stop sharing")
+        host.click("Remove co-hosts")
         host.on_screen("AskPage")
-        host.click("Stop sharing")
+        host.click("Remove co-hosts")
         host.on_screen("Go offline", 30)
         time.sleep(2)
         if "world true" not in host.ask("screen"):
-            raise Failed("the world from the list closed on Stop sharing")
+            raise Failed("the world from the list closed on Remove co-hosts")
         host.shot("22b-list-world-turned-off")
         ok("and turned off, it stays open")
         # The host opened it to the local network, where it stays open.
@@ -1874,8 +1887,8 @@ class Test:
     def turn_on(self, host):
         host.on_screen("AskPage")
         # Ours come last, so this is the page's own button.
-        host.click("Share")
-        host.on_screen("Copy share link (off)")
+        host.click("Add a co-host")
+        host.on_screen("Copy co-host link (off)")
         time.sleep(1)
 
     def voice(self):

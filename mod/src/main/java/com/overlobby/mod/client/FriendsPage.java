@@ -35,8 +35,9 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 
 /**
- * Pause menu, Friends: on the left who only joins, on the right who can host the world too, and how
- * to get somebody onto each side. Above them whether friends can join, and what is wrong.
+ * Pause menu, Friends: who joins, and the address to send them. Once the world has co-hosts, they are on the
+ * right, with the link that makes one. Until then a friend who has played for long is offered as one: a new
+ * host has one thing to send, not two. Above it all whether friends can join, and what is wrong.
  */
 final class FriendsPage extends Page {
     private static final URI WEBSITE = URI.create("https://overlobby.com/?utm_source=minecraft-mod");
@@ -96,13 +97,23 @@ final class FriendsPage extends Page {
         return SharedScreens.hosted() != null && ShareSwitch.on(world) && Hosts.people() == null;
     }
 
+    /** The world has co-hosts, or is about to: they get their own box. */
+    private boolean coHosts() {
+        return ShareSwitch.on(world) || ShareSwitch.waitsForEmail();
+    }
+
+    /** Who is offered as the first co-host; null: nobody. */
+    private Person offer() {
+        return coHosts() || !waiting().isEmpty() ? null : ShareToast.offer(world);
+    }
+
     private boolean mayShare() {
         return !loading() && ShareSwitch.mayShare(world);
     }
 
     @Override
     Object contents() {
-        return Arrays.asList(friends(), waiting(), loading(), mayShare(), ShareSwitch.whyNot(world), onlyOwner(),
+        return Arrays.asList(friends(), waiting(), loading(), mayShare(), coHosts(), offer(), onlyOwner(),
                 world.sharing().isShared(), open(), address(), guestRow(), guestLine(), copiedTicks > 0, asked(), world.tries().last(),
                 missed(), comesBack, ShareSwitch.waitsForEmail(), sizeShown(), SaveLines.nearlyFull(save()), CleanUpPage.can(SharedScreens.hosted()));
     }
@@ -212,7 +223,8 @@ final class FriendsPage extends Page {
 
     @Override
     void build(int left) {
-        FriendsLayout at = FriendsLayout.of(width, height, guestRow());
+        Person offered = offer();
+        FriendsLayout at = FriendsLayout.of(width, height, guestRow(), coHosts(), offered != null);
         titleY = at.join().y() - 24;
         int stateY = titleY + 12;
         // Drawn anew each time: "Saved 20 seconds ago" goes on without new buttons.
@@ -226,7 +238,8 @@ final class FriendsPage extends Page {
         Friends friends = friends();
         List<Person> waiting = waiting();
         join(at.join(), friends.join(), waiting, missed());
-        share(at.share(), friends.share());
+        if (at.share() != null) share(at.share(), friends.share().stream().filter(f -> !f.me()).toList());
+        if (at.offer() != null) offer(at, offered);
         if (guestRow()) guest(at.row());
         corner(width / 2 - 101);
         int half = 98;
@@ -348,25 +361,44 @@ final class FriendsPage extends Page {
         return List.of(fit(address.substring(0, dot), room), fit(address.substring(dot), room));
     }
 
+    /** "Let Ben open it when you're away?", until it is answered. */
+    private void offer(FriendsLayout at, Person friend) {
+        Box box = at.offer();
+        int x = box.x() + 26;
+        int room = box.right() - 6 - x;
+        String name = friend.name();
+        String whole = Words.get("offer.title", name);
+        String ask = font.width(whole) <= room ? whole : fit(Words.get("suggest.share", name), room);
+        behind(draw -> {
+            draw.box(box.x(), box.y(), box.width(), box.height(), INSIDE);
+            draw.frame(box.x(), box.y(), box.width(), box.height(), Ui.LIME);
+        });
+        draw(draw -> {
+            draw.picture(Draw.KEY, box.x() + 6, box.y() + (at.roomyOffer() ? 8 : 3), 16);
+            draw.text(ask, x, box.y() + 7, Ui.LIME);
+            if (at.roomyOffer()) draw.text(fit(Words.get("offer.line"), room), x, box.y() + 19, Ui.GREY);
+        });
+        int half = (box.width() - 24) / 2;
+        button(box.x() + 10, box.button(), half, Words.get("share.make"), () -> {
+            problem = "";
+            ShareSwitch.press(world, friend, this);
+        });
+        button(box.right() - 10 - half, box.button(), half, Words.get("not_now"), () -> {
+            ShareToast.notNow(world);
+            rebuild();
+        });
+    }
+
     private void share(Box box, List<Friend> can) {
-        String why = ShareSwitch.whyNot(world);
-        header(box, Draw.KEY, "share.title", why.isEmpty() ? can.size() : 0, "share.line", Ui.LIME, Ui.LIME);
+        header(box, Draw.KEY, "share.title", can.size(), "share.line", Ui.LIME, Ui.LIME);
         Box people = box.people(sizeShown() ? SIZE_LINES : 0);
         int middle = box.x() + box.width() / 2;
-        if (!why.isEmpty()) {
-            int y = people.y() + 6;
-            for (String line : Ui.wrap(font, why, people.width())) {
-                int at = y;
-                draw(draw -> draw.centered(line, middle, at, Ui.GREY));
-                y += LINE;
-            }
-            return;
-        }
         if (ShareSwitch.waitsForEmail()) {
             email(box, people);
             return;
         }
         if (loading()) draw(draw -> draw.centered(Words.get("shared.loading"), middle, people.y() + people.height() / 2 - 4, Ui.GREY));
+        else if (can.isEmpty()) middle(box, people, Ui.wrap(font, Words.get("share.nobody"), people.width()), Ui.GREY);
         else crowd(people, can, false);
         if (sizeShown()) size(box);
         String only = onlyOwner();
@@ -532,10 +564,10 @@ final class FriendsPage extends Page {
     /** What they do now, in a word; empty when there is nothing to say. */
     private static String now(Friend friend, boolean join) {
         if (join) return Hosts.canHost(friend.id()) == Hosts.CanHost.ASKED ? Words.get("player.asked") : "";
-        return friend.hosting() ? Words.get("share.hosting") : friend.here() ? Words.get("share.playing") : "";
+        return friend.here() ? Words.get("share.playing") : "";
     }
 
-    /** Whether "Share" is offered at this player: once asked, their page has the way back. */
+    /** Whether "Co-host" is offered at this player: once asked, their page has the way back. */
     private boolean offers(Friend friend, boolean join) {
         return join && mayShare() && Hosts.canHost(friend.id()) == Hosts.CanHost.OFF;
     }
@@ -556,7 +588,7 @@ final class FriendsPage extends Page {
                 () -> Ui.show(new PlayerPage(world, friend, this)))) : null;
         // After the head, for the Tab key; it stands where the name was, so the head gives way.
         Button share = spot == null || !offers(friend, join) ? null
-                : button(middle - SHARE_BUTTON / 2, y + size - 1, SHARE_BUTTON, Words.get("share.title"), () -> give(friend));
+                : button(middle - SHARE_BUTTON / 2, y + size - 1, SHARE_BUTTON, Words.get("share.button"), () -> give(friend));
         if (share != null) Ui.visible(share, false);
         behind(draw -> {
             if (share == null) return;
@@ -583,7 +615,7 @@ final class FriendsPage extends Page {
         Spot spot = PlayerPage.has(friend) ? addRenderableWidget(new Spot(cell.x(), cell.y(), cell.width(), cell.height(), friend.name(), font,
                 () -> Ui.show(new PlayerPage(world, friend, this)))) : null;
         Spot key = spot == null || !offers ? null : addRenderableWidget(new Spot(cell.right() - 20, cell.y(), 20, cell.height(),
-                Words.get("share.title"), font, () -> give(friend)));
+                Words.get("share.button"), font, () -> give(friend)));
         if (key != null) Ui.visible(key, false);
         behind(draw -> {
             boolean on = spot != null && spot.pointed() || key != null && key.pointed();

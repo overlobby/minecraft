@@ -24,7 +24,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
 
 /**
- * "Share" of the Friends screen: turning sharing on as somebody is first given the world, and off again, and
+ * Co-hosts of the Friends screen: turning sharing on as somebody is first given the world, and off again, and
  * a friend who hosts it leaving it. Keeps how that goes until the core takes over. On the game's thread.
  */
 final class ShareSwitch {
@@ -113,7 +113,7 @@ final class ShareSwitch {
     }
 
     /**
-     * "Share" at a friend, or "Copy share link" ({@code friend} null). While the world is not shared, asks
+     * "Co-host" at a friend, or "Copy co-host link" ({@code friend} null). While the world is not shared, asks
      * first, signs in if needed, turns sharing on, and then goes on with what was pressed.
      */
     static void press(WorldSide here, Person friend, Screen back) {
@@ -131,7 +131,7 @@ final class ShareSwitch {
         }
         String text = friend == null ? Words.get("turn_on.line") : Words.get("turn_on.line.friend", friend.name());
         if (signIn) text += " " + Words.get("unavailable.not_signed_in");
-        Ui.show(new AskPage(Words.get("turn_on.title"), text, Words.get(signIn ? "sign_in" : "share.title"), () -> {
+        Ui.show(new AskPage(Words.get("turn_on.title"), text, Words.get(signIn ? "sign_in" : friend == null ? "share.add" : "share.make"), () -> {
             wish = new Wish(here, friend);
             signingIn = signIn;
             wishTicks = 0;
@@ -469,7 +469,7 @@ final class ShareSwitch {
         MinecraftServer open = Ui.game().getSingleplayerServer();
         if (turning.isEmpty() || open == null || !open.getWorldPath(LevelResource.ROOT)
                 .toAbsolutePath().normalize().equals(folder)) {
-            // The world was closed meanwhile, before there was a copy: as if Share was not pressed.
+            // The world was closed meanwhile, before there was a copy: as if nothing was pressed.
             turning = "";
             undo(w.id());
             return;
@@ -490,7 +490,7 @@ final class ShareSwitch {
         });
     }
 
-    /** "Stop sharing", asked first by the page. The world stays open here, as any world. */
+    /** "Remove co-hosts", asked first by the page. The world stays open here, as any world. */
     static void turnOff(String id, Consumer<Boolean> done) {
         turnedOff = id;
         Local.worlds().off(id, a -> Ui.game().execute(() -> {

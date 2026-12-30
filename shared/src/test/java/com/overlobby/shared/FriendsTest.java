@@ -75,7 +75,7 @@ class FriendsTest {
         for (int width = 320; width <= 960; width += 7) {
             for (int height = 240; height <= 540; height += 7) {
                 for (boolean row : new boolean[] {false, true}) {
-                    FriendsLayout l = FriendsLayout.of(width, height, row);
+                    FriendsLayout l = FriendsLayout.of(width, height, row, true, false);
                     assertTrue(l.join().x() >= 6 && l.share().right() <= width - 6);
                     assertTrue(l.join().right() < l.share().x());
                     assertTrue(l.join().y() >= 32);
@@ -100,6 +100,36 @@ class FriendsTest {
         }
     }
 
+    @Test
+    void oneBoxUntilThereAreCoHosts() {
+        for (int width = 320; width <= 960; width += 7) {
+            for (int height = 240; height <= 540; height += 7) {
+                for (boolean row : new boolean[] {false, true}) {
+                    for (boolean asks : new boolean[] {false, true}) {
+                        FriendsLayout l = FriendsLayout.of(width, height, row, false, asks);
+                        assertNull(l.share());
+                        assertTrue(l.join().x() >= 6 && l.join().right() <= width - 6 && l.join().y() >= 32);
+                        assertTrue(l.join().bottom() < (l.offer() != null ? l.offer().y() : l.row()));
+                        // The game's own window has room, but not with a guest's row too.
+                        assertEquals(asks && (!row || height >= 264), l.offer() != null);
+                        if (l.offer() != null) {
+                            assertTrue(l.offer().bottom() < l.row());
+                            // Under the question, and under the line after it.
+                            assertTrue(l.offer().button() >= l.offer().y() + (l.roomyOffer() ? 30 : 18));
+                        }
+                        assertTrue(l.row() <= l.bottom() && l.bottom() + 20 <= height);
+                        // Whoever plays still shows.
+                        Box people = l.join().people(1);
+                        for (int n = 1; n <= 8; n++) {
+                            assertTrue(Crowd.of(people, n).pages() > 0);
+                            fits(people, Crowd.of(people, n), n);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private static void fits(Box in, Crowd crowd, int count) {
         if (crowd.pages() == 0) return;
         assertTrue(crowd.pages() * crowd.perPage() >= count);
@@ -117,18 +147,18 @@ class FriendsTest {
 
     @Test
     void headsUpToSixThenPagesOfEight() {
-        Box wide = FriendsLayout.of(480, 270, true).join().people(1);
+        Box wide = FriendsLayout.of(480, 270, true, true, false).join().people(1);
         assertTrue(Crowd.of(wide, 6).heads());
         assertEquals(3, Crowd.of(wide, 6).columns());
         // Without a guest's row there is room for more.
-        Box more = FriendsLayout.of(480, 270, false).join().people(1);
+        Box more = FriendsLayout.of(480, 270, false, true, false).join().people(1);
         Crowd many = Crowd.of(more, 20);
         assertFalse(many.heads());
         assertEquals(8, many.perPage());
         assertEquals(3, many.pages());
         assertEquals(1, Crowd.of(more, 7).pages());
 
-        Box small = FriendsLayout.of(320, 240, true).join().people(2);
+        Box small = FriendsLayout.of(320, 240, true, true, false).join().people(2);
         assertTrue(Crowd.of(small, 2).heads());
         assertEquals(1, Crowd.of(small, 7).columns());
         assertTrue(Crowd.of(small, 7).perPage() >= 2);

@@ -60,43 +60,43 @@ A server sees each player's real address, Bedrock players included, so bans by a
   go on with what you had. **Play here** takes you back.
 - **Block** keeps someone out of all your worlds.
 
-## Join and Share
+## The Friends screen
 
-The Friends screen has two sides:
-
-| | Join | Share |
-|---|---|---|
-| A friend there | Plays when somebody has the world open | Can also open it when you're away |
-| Needs | Nothing | This mod, an account and the world's mods. Minecraft 1.21 or newer |
-| How to get somebody there | Read out the address, or **Copy address** and send it | **Share** at a player, or send one friend the link from **Copy share link** |
-
-Point at somebody on the Join side for **Share**. Click a head or a name for the rest: Share, Kick,
-Block and commands. **Settings** has Ask to join, Location, Rewind, who is blocked, and Go offline.
+It shows your address, **Copy address**, and who is playing. Click a head or a name for the rest: Co-host, Kick,
+Block and commands. **Settings** has Ask to join, Location, Add a co-host, Rewind, who is blocked, and Go offline.
 
 When a friend can't get in, a note says why: another version of Minecraft, an account it couldn't
 confirm, or missing mods.
 
-## Sharing a world
+## Co-hosts
 
-For a world from **Singleplayer**, not a server. The world is online and you have an account: the
-first time you press **Share** or **Copy share link**, the mod asks, and signs you in if needed. We
-then keep a copy of the world, so friends you share it with can open it while you're away, and you
-can rewind it. They can do anything in it, even cheat. Its address stays the same, and works whoever
-hosts. Friends already in the world stay in.
+A **co-host** is a friend you trust, who can open your world when you're away. They can do anything in it,
+even cheat. Friends who only join never need this.
 
-Sharing a world is free. How large it may be, how many worlds you share and how long we keep one
+| | A friend who joins | A co-host |
+|---|---|---|
+| Can | Play when somebody has the world open | Also open it when you're away |
+| Needs | Nothing | This mod, an account and the world's mods. Minecraft 1.21 or newer |
+
+It is for a world from **Singleplayer**, not a server. The world is online and you have an account: with the
+first co-host the mod asks, and signs you in if needed. We then keep a copy of the world, so co-hosts can open
+it, and you can rewind it. Its address stays the same, and works whoever hosts. Friends already in the world
+stay in. Co-hosts have a side of their own on the Friends screen from then on.
+
+Co-hosts are free. How large the world may be, how many worlds can have them and how long we keep one
 that nobody plays depend on your [plan](https://overlobby.com/pricing).
 
-- **Share** at a friend who plays with the mod: their game asks them. Without the mod, you get a
-  share link to send them. A share link works once, for 7 days.
-- To take it back, click their head and turn **Share with** them off. **Make owner** is there too.
+- **Add a co-host**, in Settings, copies a link to send to one friend. It works once, for 7 days.
+- When a friend has played for a while, the mod asks if they should be a co-host. You can also click their
+  head and turn **Co-host** on: their game asks them. Without the mod, you get a link to send them.
+- To take it back, turn **Co-host** off there. **Make owner** is there too.
 - The world stays in **Singleplayer**. It says who is hosting now: choosing it joins them, or opens
   it on your computer when nobody is on.
-- A friend you share it with finds it in their **Singleplayer** list once their game is signed in: the
+- A co-host finds it in their **Singleplayer** list once their game is signed in: the
   list has **Sign in** until it is. It downloads the first time they open it.
-- **Ask to join** and **Block** in a shared world are kept with the world, so they hold whoever
-  hosts it. Starting or ending sharing keeps out whoever was kept out before.
-- **Save and quit** saves the world first. If a friend who can host is still in it, it moves to
+- **Ask to join** and **Block** in a world with co-hosts are kept with the world, so they hold whoever
+  hosts it. Adding the first co-host, or removing them all, keeps out whoever was kept out before.
+- **Save and quit** saves the world first. If a co-host is still in it, it moves to
   their game. Players with our mod, or on Minecraft 1.20.5 and newer, go with it; the others are
   asked to join again. If nobody there can host, the mod says so and the world closes.
 - Your waypoints in Xaero's Minimap come along, whoever hosts. The parts of its world map you have
@@ -108,9 +108,9 @@ that nobody plays depend on your [plan](https://overlobby.com/pricing).
   Minecraft makes it again when somebody goes back. Land where somebody spent a minute stays, and so does
   what players left behind, such as a chest or a pet, with the land around it. So does land that the
   world's seed doesn't make, as in a map somebody built. The mod shows what goes on a map first.
-- **Stop sharing**, in Settings: nobody else can open it, and we delete our copy after 30 days. Your
+- **Remove co-hosts**, in Settings: nobody else can open it, and we delete our copy after 30 days. Your
   world stays open, and on your computer. The address is your game's again, unless your game has another one
-  by then. Shared again, the world takes the address your game is online at.
+  by then. With a co-host again, the world takes the address your game is online at.
 
 Everyone who can host needs the world's mods, even to join it. When they lack some, the mod says
 which, and can fetch them from Modrinth. To host, Minecraft, the loader and every mod must be the same as the
@@ -150,10 +150,10 @@ Nothing until you go online or sign in. A world goes online when you press **Go 
 - Which of the things above run next to your game, so that we give them a port.
 - Signed in: the id of the Minecraft account your game uses, each time it asks for your shared
   worlds, so that the worlds you can host know you when you're in them.
-- When you share a world: its name and size, its files as the game saves them (the players'
+- When a world has co-hosts: its name and size, its files as the game saves them (the players'
   files included), and the mods it runs, each with its version and a hash of its file.
 
-Who you let in or blocked stays on your computer. In a shared world it is also kept with the
+Who you let in or blocked stays on your computer. In a world with co-hosts it is also kept with the
 world, by account id.
 
 When a world needs mods you lack, the hashes of those mods go to [Modrinth](https://modrinth.com), which has their
@@ -176,11 +176,11 @@ In there: the key (`identity`), your address and the locations used last, the li
 locations, who you let in and blocked (`players.txt`), and your settings, with the suggestions you
 had and which worlds go online by themselves. Whoever has `identity` has your address, so keep it to yourself.
 
-Shared worlds add these:
+Worlds with co-hosts add these:
 
 | | Where |
 |---|---|
-| Your shared worlds, and whether you're signed in | `worlds/worlds.json` and `worlds/account` in the folder above |
+| Your co-hosted worlds, and whether you're signed in | `worlds/worlds.json` and `worlds/account` in the folder above |
 | What a world hasn't sent yet, which can be several GB, what it is downloading, who may join, and where it stands | `worlds/<id>/` there: `outbox`, `download`, `access.json`, `world.properties` and the rest |
 | The worlds | Minecraft's `saves` folder, as other worlds. One you can host but never opened has a small folder there that names it. `.overlobby-shared-worlds.properties` says which folder is which world |
 | Mods you fetched for a world with **Get mods** | Minecraft's `mods` folder. Another version of the same mod is renamed to end in `.jar.disabled` |

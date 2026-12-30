@@ -42,7 +42,7 @@ final class PlayerPage extends Page {
         return m != null ? m : Hosts.memberOf(friend.id());
     }
 
-    /** The owner shares the world with them, or takes that back. */
+    /** The owner makes them a co-host, or takes that back. */
     private boolean offerShare() {
         return member() != null || Hosts.canHost(friend.id()) != Hosts.CanHost.OFF ? Hosts.owns() : ShareSwitch.mayShare(world);
     }
@@ -97,7 +97,7 @@ final class PlayerPage extends Page {
             // ON only once they accepted: until then the invite waits for them, and OFF takes it back.
             Hosts.CanHost now = member != null ? Hosts.CanHost.ON : Hosts.canHost(friend.id());
             String state = Words.get(now == Hosts.CanHost.ON ? "on" : now == Hosts.CanHost.ASKED ? "player.asked" : "off");
-            button(x, y, W, fit(Words.get("player.share", name, state), W - 10), () -> {
+            button(x, y, W, fit(Words.get("player.share", state), W - 10), () -> {
                 problem = "";
                 if (now == Hosts.CanHost.ON) remove(member, name);
                 else if (now == Hosts.CanHost.ASKED) Hosts.letHost(friend.id(), false, said -> problem = said);
@@ -135,7 +135,7 @@ final class PlayerPage extends Page {
     }
 
     private void remove(Member m, String name) {
-        Ui.show(new AskPage(Words.get("shared.remove.title"), Words.get("shared.remove.ask", name), Words.get("shared.off"), () -> {
+        Ui.show(new AskPage(Words.get("shared.remove.title"), Words.get("shared.remove.ask", name), Words.get("shared.remove"), () -> {
             Ui.show(this);
             Hosts.remove(m, said -> problem = said);
         }, this));

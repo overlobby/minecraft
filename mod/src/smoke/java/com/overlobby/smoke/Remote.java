@@ -107,6 +107,18 @@ final class Remote {
                     FakeCore.last.push(Phase.PROBLEM, Problem.valueOf(value.substring(8)));
                 else FakeCore.last.push(Phase.valueOf(value), Problem.NONE);
             }
+            case "long" -> {
+                // As if everybody here had played for an hour.
+                try {
+                    var play = Class.forName("com.overlobby.mod.client.ShareToast").getDeclaredField("LONG");
+                    play.setAccessible(true);
+                    @SuppressWarnings("unchecked")
+                    var since = (java.util.Map<java.util.UUID, Long>) field(play.get(null), "since");
+                    since.replaceAll((id, from) -> from - 3_600_000);
+                } catch (ReflectiveOperationException e) {
+                    return e.toString();
+                }
+            }
             case "worlds" -> {
                 return FakeWorlds.INSTANCE.command(value);
             }

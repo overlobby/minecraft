@@ -1,13 +1,15 @@
 package com.overlobby.shared;
 
 /**
- * Where things go on the Friends screen: two boxes side by side, on any screen from 320 by 240, the
- * smallest the game makes.
+ * Where things go on the Friends screen, on any screen from 320 by 240, the smallest the game makes: one box
+ * for who joins, and once the world has co-hosts a second one beside it for them.
  *
+ * @param share  null: only the first box
+ * @param offer  under the only box, whether a friend becomes a co-host; null: not asked, or no room for it
  * @param row    the y of the row between the boxes and the buttons, for a guest's address
  * @param bottom the y of the buttons under the boxes
  */
-public record FriendsLayout(Box join, Box share, int row, int bottom) {
+public record FriendsLayout(Box join, Box share, Box offer, int row, int bottom) {
     public static final int HEAD = 32;
     public static final int SMALL_HEAD = 20;
     /** From a box's top to its people: the picture, the title and the line under it. */
@@ -19,7 +21,16 @@ public record FriendsLayout(Box join, Box share, int row, int bottom) {
     public static final int ADDRESS_LINE = 10;
 
     private static final int MAX_WIDTH = 196;
+    /** Of a box that stands alone. */
+    private static final int MAX_ALONE = 240;
     private static final int MAX_HEIGHT = 190;
+    /** The offer: its question, a line under that where there is room, and two buttons. */
+    private static final int OFFER = 60;
+    private static final int SMALL_OFFER = 44;
+    /** What the box over the offer needs for its line under the question. */
+    private static final int ROOMY = 150;
+    /** What it needs to still show who plays, by pages: with less there is no offer. */
+    private static final int LEAST = 124;
     /** Above the boxes: the title and the state. */
     private static final int ABOVE = 32;
     private static final int ROW = 24;
@@ -67,19 +78,42 @@ public record FriendsLayout(Box join, Box share, int row, int bottom) {
         }
     }
 
-    /** @param withRow a row is needed for a guest's address */
-    public static FriendsLayout of(int width, int height, boolean withRow) {
-        int gap = width >= 2 * (MAX_WIDTH + MARGIN) + 2 * MARGIN ? 2 * MARGIN : MARGIN;
-        int boxWidth = Math.min(MAX_WIDTH, (width - 2 * MARGIN - gap) / 2);
+    /**
+     * @param withRow   a row is needed for a guest's address
+     * @param coHosts   the second box is there
+     * @param withOffer a friend is offered as a co-host; never beside the second box
+     */
+    public static FriendsLayout of(int width, int height, boolean withRow, boolean coHosts, boolean withOffer) {
         int below = MARGIN + (withRow ? ROW : 0) + BUTTON + 8;
         int room = height - ABOVE - below;
+        if (!coHosts) return alone(width, room, withRow, withOffer);
+        int gap = width >= 2 * (MAX_WIDTH + MARGIN) + 2 * MARGIN ? 2 * MARGIN : MARGIN;
+        int boxWidth = Math.min(MAX_WIDTH, (width - 2 * MARGIN - gap) / 2);
         int boxHeight = Math.min(MAX_HEIGHT, room);
         // On a large screen all of it stands in the middle.
         int top = ABOVE + (room - boxHeight) / 2;
         int left = (width - 2 * boxWidth - gap) / 2;
         int under = top + boxHeight + MARGIN;
-        return new FriendsLayout(new Box(left, top, boxWidth, boxHeight), new Box(left + boxWidth + gap, top, boxWidth, boxHeight),
+        return new FriendsLayout(new Box(left, top, boxWidth, boxHeight), new Box(left + boxWidth + gap, top, boxWidth, boxHeight), null,
                 under, under + (withRow ? ROW : 0));
+    }
+
+    private static FriendsLayout alone(int width, int room, boolean withRow, boolean withOffer) {
+        int boxWidth = Math.min(MAX_ALONE, width - 2 * MARGIN);
+        int offer = !withOffer || room - SMALL_OFFER - MARGIN < LEAST ? 0 : room - OFFER - MARGIN >= ROOMY ? OFFER : SMALL_OFFER;
+        int used = offer == 0 ? 0 : offer + MARGIN;
+        int boxHeight = Math.min(MAX_HEIGHT, room - used);
+        int top = ABOVE + (room - used - boxHeight) / 2;
+        int left = (width - boxWidth) / 2;
+        int under = top + boxHeight + MARGIN;
+        Box asks = offer == 0 ? null : new Box(left, under, boxWidth, offer);
+        under += used;
+        return new FriendsLayout(new Box(left, top, boxWidth, boxHeight), null, asks, under, under + (withRow ? ROW : 0));
+    }
+
+    /** Whether the offer has its second line. */
+    public boolean roomyOffer() {
+        return offer != null && offer.height() == OFFER;
     }
 
     /**

@@ -7,7 +7,7 @@ import java.util.Arrays;
 import net.minecraft.client.gui.screens.Screen;
 
 /**
- * "Share link": a link that lets one friend open the world any time, copied as it comes, to send. The world has one open
+ * "Co-host link": a link that lets one friend open the world any time, copied as it comes, to send. The world has one open
  * link at a time, and one for each friend it is made for, the same each time this page opens: it may have been sent before, so nothing here cancels it.
  */
 final class InvitePage extends Page {
