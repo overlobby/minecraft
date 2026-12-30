@@ -448,6 +448,41 @@ class JoinTest extends WholeCore {
         assertTrue(pop.frames.stream().noneMatch(f -> f.type() == 0x13 || f.type() == 0x14));
     }
 
+    /** By the port the game sees, before the end or right after it, and never a sentence. */
+    @Test
+    void theLocationHearsWhyTheGamePartedWithSomebody() throws Exception {
+        share();
+        String name = "multiplayer.disconnect.incompatible";
+        for (String text : List.of(name, "Go away, Ben")) {
+            FakePop.Login l = pop.last().join(1);
+            Socket plain = plain(l);
+            Socket server = server();
+            InetSocketAddress seen = (InetSocketAddress) server.getRemoteSocketAddress();
+            boolean after = text.equals(name);
+            if (after) {
+                server.close();
+                until(5, "over", () -> l.ends.get() == 1);
+            }
+            int before = (int) pop.frames.stream().filter(f -> f.type() == 0x18).count();
+            for (int i = 0; i < 2; i++) core.left(seen, Overlobby.Stage.MODS, text);
+            until(5, "told", () -> pop.frames.stream().filter(f -> f.type() == 0x18).count() > before);
+            Thread.sleep(100);
+            List<FakePop.Frame> told = pop.frames.stream().filter(f -> f.type() == 0x18).toList();
+            assertEquals(before + 1, told.size(), "once");
+            byte[] body = told.get(before).body();
+            String said = after ? name : "";
+            assertEquals(16 + 1 + 1 + said.length(), body.length);
+            assertEquals(3, body[16]);
+            assertEquals(said, new String(body, 18, body[17], StandardCharsets.UTF_8));
+            server.close();
+            over(plain);
+        }
+        // Nobody of ours.
+        core.left(new InetSocketAddress("127.0.0.1", 9), Overlobby.Stage.MODS, name);
+        Thread.sleep(100);
+        assertEquals(2, pop.frames.stream().filter(f -> f.type() == 0x18).count());
+    }
+
     /** Only a number, and never so many that they fill the connection. */
     @Test
     void theLocationInUseHearsWhyTheDoorTurnedSomebodyAway() throws Exception {

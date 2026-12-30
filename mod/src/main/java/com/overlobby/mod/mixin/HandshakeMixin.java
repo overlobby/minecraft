@@ -1,6 +1,8 @@
 package com.overlobby.mod.mixin;
 
+import com.overlobby.core.Overlobby.Stage;
 import com.overlobby.mod.Gate;
+import com.overlobby.mod.Left;
 import com.overlobby.shared.Tries.Why;
 import net.minecraft.SharedConstants;
 import net.minecraft.network.Connection;
@@ -38,5 +40,7 @@ abstract class HandshakeMixin {
         if (!joins || connection.isConnected()) return;
         boolean same = version == SharedConstants.getProtocolVersion();
         Gate.failed(server, connection, null, same ? Why.MODS : Why.VERSION);
+        // Minecraft names another text for an older game: one name is enough here.
+        Left.tell(server, connection, Stage.HANDSHAKE, same ? "" : "multiplayer.disconnect.incompatible");
     }
 }

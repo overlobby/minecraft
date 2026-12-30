@@ -23,6 +23,7 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 /** A game that is shared: the connections {@link Links} asks for, the players, and what runs next to it. */
 final class Sharing implements Links.Out {
@@ -37,7 +38,11 @@ final class Sharing implements Links.Out {
     static final int MAX_VISITS = 32;
     static final long VISIT_IDLE = 10 * 60_000;
     private static final long VISIT_CHECK = 5_000;
-    /** TURNED_AWAY in a second. */
+    /** How long after a connection the game may say why it ended. */
+    static final long TELLS_WITHIN = 10_000;
+    /** The names of the game's texts. Not the texts: those can say anything, also who somebody is. */
+    private static final Pattern NAME = Pattern.compile("[A-Za-z0-9._-]{1,64}");
+    /** TURNED_AWAY and LEFT in a second. */
     private static final int MAX_AWAY = 10;
 
     /** What the owner wants to hear. Never called from inside a call to this class. */
@@ -65,6 +70,9 @@ final class Sharing implements Links.Out {
     static final long HOST_AGAIN = 5_000;
     /** UNHOST goes at most this often, 5 s apart, until a location answers it. */
     static final int UNHOST_TRIES = 12;
+
+    /** A player's id, and the link it came on. */
+    private record Came(Link link, byte[] id) {}
 
     /** The shared world this computer hosts, with its permission. */
     private record Hosted(long game, byte[] permission, long term) {}
@@ -102,6 +110,8 @@ final class Sharing implements Links.Out {
     private long lastUp = started;
     private String newest = "";
     private Loop.Timer tick;
+    /** Who came to the game, oldest first, until a while after they left: it may say why only then. */
+    private final Map<Player, Came> came = new LinkedHashMap<>();
     private long awaySince = started;
     private int away;
 
@@ -151,13 +161,33 @@ final class Sharing implements Links.Out {
      * anyone can try to join, and it must not fill the connection.
      */
     void turnedAway(Overlobby.TurnedAway why) {
+        Conn c = inUse();
+        if (c != null && c.link != null && mayTell()) c.link.turnedAway(why.code);
+    }
+
+    private boolean mayTell() {
         long now = Loop.now();
         if (now - awaySince >= 1_000) {
             awaySince = now;
             away = 0;
         }
-        Conn c = inUse();
-        if (c != null && c.link != null && away++ < MAX_AWAY) c.link.turnedAway(why.code);
+        return away++ < MAX_AWAY;
+    }
+
+    /** The game parted with who has this port, for {@code text}. Said once, where they came from. */
+    void left(int port, Overlobby.Stage at, String text) {
+        Player who = null;
+        // A port may be used again: the last one has it.
+        for (Player p : came.keySet()) if (p.port() == port) who = p;
+        if (who == null) return;
+        Came c = came.remove(who);
+        if (mayTell()) c.link.left(c.id, at.code, NAME.matcher(text).matches() ? text : "");
+    }
+
+    /** A player of the game itself got a connection to it. */
+    private void came(Player p, Link link, byte[] id) {
+        came.put(p, new Came(link, id));
+        p.whenGone = () -> loop.after(TELLS_WITHIN, () -> came.remove(p));
     }
 
     /** From now on every link hosts this shared world (PROTOCOL 12): HOST at once and on every new link. */
@@ -463,6 +493,7 @@ final class Sharing implements Links.Out {
                     Player p = new Player(loop, to, play || own ? from : null, faces, own, l::dialData, greeting,
                             reason -> l.openFailed(id, reason), all::remove);
                     all.add(p);
+                    if (play) came(p, l, id);
                     used(p);
                 } catch (IOException e) {
                     no = Player.ERROR;
@@ -480,6 +511,7 @@ final class Sharing implements Links.Out {
                     Joining j = new Joining(loop, new InetSocketAddress(Player.LOCALHOST, gamePort), from, faces, link, id,
                             greeting, tuning.loginBytes(), players::remove);
                     players.add(j);
+                    came(j, link, id);
                     used(j);
                     j.start();
                 } catch (IOException e) {

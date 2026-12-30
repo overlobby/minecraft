@@ -3,6 +3,7 @@ package com.overlobby.shared;
 import com.overlobby.core.Overlobby.TurnedAway;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
@@ -45,6 +46,11 @@ public final class Door {
 
         public String text() {
             return Words.get(words);
+        }
+
+        /** Its name in LEFT (PROTOCOL 2), next to those of the game's own texts. */
+        public String reason() {
+            return "overlobby." + (why == null ? name() : why.name()).toLowerCase(Locale.ROOT);
         }
     }
 

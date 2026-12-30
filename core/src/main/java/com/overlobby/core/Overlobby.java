@@ -83,6 +83,32 @@ public interface Overlobby extends AutoCloseable {
     /** Somebody who came through the game's address was not let in; for our counts, with nothing about them. */
     default void turnedAway(TurnedAway why) {}
 
+    /** How far somebody was whose connection ended. */
+    enum Stage {
+        /** The first packet: another version of the game, or a loader they lack. */
+        HANDSHAKE(1),
+        LOGIN(2),
+        /** The games compare their mods. */
+        MODS(3),
+        WORLD(4);
+
+        /** In LEFT (PROTOCOL 2). */
+        public final int code;
+
+        Stage(int code) {
+            this.code = code;
+        }
+    }
+
+    /**
+     * The connection of somebody who came through the game's address ended before they really played. For our
+     * counts, so nothing about them: never a text itself.
+     *
+     * @param seen what the game's socket has as their address
+     * @param text the name of the game's text that it ended with, or empty
+     */
+    default void left(InetSocketAddress seen, Stage at, String text) {}
+
     /** Empty site: automatic. */
     void chooseLocation(String siteOrEmpty);
 

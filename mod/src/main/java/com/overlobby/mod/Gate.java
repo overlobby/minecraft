@@ -65,8 +65,16 @@ public final class Gate {
     public static void leftLogin(MinecraftServer server, Connection connection, GameProfile profile) {
         if (profile == null) return;
         // Forge compares mods between the account and the door.
-        String name = Game.name(profile);
-        failed(server, connection, name, confirmed(Game.id(profile), name) ? Why.MODS : Why.ACCOUNT);
+        failed(server, connection, Game.name(profile), atMods(profile) ? Why.MODS : Why.ACCOUNT);
+    }
+
+    /** Before Minecraft 1.20.2: whether a login is past the account, so that what follows is about mods. */
+    public static boolean atMods(GameProfile profile) {
+        return profile != null && confirmed(Game.id(profile), Game.name(profile));
+    }
+
+    static Sharing sharing(MinecraftServer server) {
+        return sharing(WorldSide.of(server), server);
     }
 
     /** For the host's screens: somebody who came over the internet did not get in. Any thread. */

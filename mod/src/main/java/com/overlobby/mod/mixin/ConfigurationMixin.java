@@ -2,10 +2,13 @@ package com.overlobby.mod.mixin;
 
 //? if >=1.20.2 {
 import com.mojang.authlib.GameProfile;
+import com.overlobby.core.Overlobby.Stage;
 import com.overlobby.mod.Game;
 import com.overlobby.mod.Gate;
+import com.overlobby.mod.Left;
 import com.overlobby.shared.Tries.Why;
 import net.minecraft.network.Connection;
+import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
@@ -32,8 +35,9 @@ abstract class ConfigurationMixin extends ServerCommonPacketListenerImpl {
     }
 
     @Inject(method = "onDisconnect", at = @At("HEAD"), require = 0)
-    private void overlobby$leftMods(CallbackInfo info) {
+    private void overlobby$leftMods(DisconnectionDetails details, CallbackInfo info) {
         Gate.failed(server, connection, Game.name(gameProfile), Why.MODS);
+        Left.left(server, connection, Stage.MODS, details.reason());
     }
 }
 //?} else {

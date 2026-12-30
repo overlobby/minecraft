@@ -457,6 +457,14 @@ public final class Core implements Overlobby {
     }
 
     @Override
+    public void left(InetSocketAddress seen, Stage at, String text) {
+        if (seen.getAddress() == null || !seen.getAddress().isLoopbackAddress()) return;
+        loop.execute(() -> {
+            if (sharing != null) sharing.left(seen.getPort(), at, text);
+        });
+    }
+
+    @Override
     public void chooseLocation(String siteOrEmpty) {
         String site = Text.clean(siteOrEmpty, 64);
         loop.execute(() -> {

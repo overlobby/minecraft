@@ -56,6 +56,7 @@ are ignored. The first frame comes from the PoP.
 | 0x15 | TURNED_AWAY | mod | u8 why: the mod did not let somebody in, see below |
 | 0x16 | COME | PoP | u16 id of another PoP, which has players for this mod (2.1) |
 | 0x17 | SETTINGS | PoP | u8 count, then each: u8 number, u32 value (2.2); sent after WELCOME and whenever one changes |
+| 0x18 | LEFT | mod | 16 id of an OPEN or JOIN, u8 how far, str8 name of a text: why the connection of a player ended, see below |
 
 AUTH: 32 public key, u8 role (1 in use, 2 backup, 3 visit), u64 epoch, u8 kind (1 world, 2
 server), str8 mod version, str8 game (its profile, `minecraft-java`), str8 version of the
@@ -76,7 +77,16 @@ TURNED_AWAY is only for counting: which player it was is not said, and nothing f
 mod sends it on the connection in use, for players who came through a location, at most 10 a second.
 Reasons: 1 blocked, 2 the host didn't answer, 3 too many wait for the host's answer, 4 this account
 waits already, 5 Minecraft didn't confirm the account, 6 it is the account the host plays with, 7 the
-world is no longer shared, 8 the world takes no players yet. A server's own reasons are not said.
+world is no longer shared, 8 the world takes no players yet.
+
+LEFT is only for counting too. The mod sends it once for a player whose connection ended before they
+were in the world for 30 seconds, within 10 seconds of its end, on the connection their OPEN or JOIN
+came on. It shares the limit of 10 a second with TURNED_AWAY. How far they were: 1 the first packet
+(another version of the game, or a loader they lack), 2 login, 3 the comparison of mods, 4 the world.
+The name is that of the game's text the connection ended with, such as
+`multiplayer.disconnect.incompatible`, at most 64 of `A-Z a-z 0-9 . _ -`; the mod's own answers start
+with `overlobby.`. It is empty for any other text. The text itself is never sent, as it can say who
+somebody is.
 
 - A side that has sent nothing for 1 second sends PING, and the mod at least every 2
   seconds. 5 seconds (2.2) without any frame: the connection is dead. PING to PONG is the

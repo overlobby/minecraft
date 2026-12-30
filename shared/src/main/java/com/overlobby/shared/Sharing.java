@@ -238,6 +238,12 @@ public final class Sharing {
         if (now != null && answer.why != null) now.turnedAway(answer.why);
     }
 
+    /** See {@link Overlobby#left}. */
+    public void left(InetSocketAddress seen, Overlobby.Stage at, String text) {
+        Overlobby now = core;
+        if (now != null) now.left(seen, at, text);
+    }
+
     /** Where this game's own files are. */
     public Path folder() {
         return setup.folder();

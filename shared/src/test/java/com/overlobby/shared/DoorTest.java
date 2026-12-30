@@ -369,4 +369,11 @@ class DoorTest {
         open.set(true);
         assertEquals(Door.Answer.ENTER, join("b", kay));
     }
+
+    @Test
+    void itsAnswersHaveNamesForOurCounts() {
+        assertEquals("overlobby.no_answer", Door.Answer.ASK_HOST.reason());
+        assertEquals("overlobby.wait", Door.Answer.WAIT.reason());
+        for (Door.Answer answer : Door.Answer.values()) assertTrue(answer.reason().matches("overlobby\\.[a-z_]{1,54}"));
+    }
 }

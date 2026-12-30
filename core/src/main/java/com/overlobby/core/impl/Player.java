@@ -35,6 +35,9 @@ class Player implements Loop.Ready, NetConn.Listener {
     private final Consumer<Player> gone;
     private final Consumer<Integer> couldNot;
     private final Runnable forget;
+    private int lastPort;
+    /** Runs when this closes. */
+    Runnable whenGone = () -> {};
     final SocketChannel game;
     final SelectionKey key;
     private final Loop.Timer deadline;
@@ -122,8 +125,14 @@ class Player implements Loop.Ready, NetConn.Listener {
         close();
     }
 
+    /** The port the game knows them by, also once they are gone; 0 or less before there is one. */
+    final int port() {
+        return closed ? lastPort : game.socket().getLocalPort();
+    }
+
     public void close() {
         if (closed) return;
+        lastPort = port();
         closed = true;
         deadline.cancel();
         // Before the port is free for another.
@@ -132,6 +141,7 @@ class Player implements Loop.Ready, NetConn.Listener {
         if (pop != null) pop.close();
         if (toPop != null) loop.release(toPop);
         toPop = null;
+        whenGone.run();
         gone.accept(this);
     }
 

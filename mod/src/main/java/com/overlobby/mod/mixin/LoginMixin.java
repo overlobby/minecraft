@@ -1,9 +1,11 @@
 package com.overlobby.mod.mixin;
 
 import com.mojang.authlib.GameProfile;
+import com.overlobby.core.Overlobby.Stage;
 import com.overlobby.mod.Confirms;
 import com.overlobby.mod.Game;
 import com.overlobby.mod.Gate;
+import com.overlobby.mod.Left;
 import com.overlobby.shared.Door.Answer;
 //? if >=1.20.2
 import com.overlobby.shared.Tries.Why;
@@ -11,6 +13,7 @@ import com.overlobby.shared.Tries.Why;
 import com.overlobby.mod.WorldSide;
 //? if >=1.21 {
 import com.overlobby.mod.HostMods;
+import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.protocol.login.ServerboundCustomQueryAnswerPacket;
 //?}
 import net.minecraft.network.Connection;
@@ -48,6 +51,9 @@ abstract class LoginMixin implements Confirms {
     /** Our side has decided about them, and told them. */
     @Unique private boolean overlobby$asked;
 
+    /** What it said last, unless they may enter. */
+    @Unique private Answer overlobby$answer;
+
     @Shadow public abstract void disconnect(Component why);
 
     @Override
@@ -72,6 +78,7 @@ abstract class LoginMixin implements Confirms {
         Answer answer = Gate.mayStart(server, connection, gameProfile);
         if (answer == Answer.ENTER) return;
         overlobby$asked = true;
+        overlobby$answer = answer;
         info.cancel();
         disconnect(Game.text(answer.text()));
     }
@@ -87,6 +94,7 @@ abstract class LoginMixin implements Confirms {
     *///?}
         overlobby$asked = true;
         Answer answer = Gate.mayEnter(server, connection, profile);
+        overlobby$answer = answer == Answer.ENTER ? null : answer;
         if (answer == Answer.ENTER) return;
         info.cancel();
         // The game's own limit for logging in counts ticks from the start. Ours ends earlier.
@@ -114,8 +122,20 @@ abstract class LoginMixin implements Confirms {
     //?}
 
     /** A friend's own Minecraft leaves here without a word when it can't confirm its account. */
+    //? if >=1.21 {
     @Inject(method = "onDisconnect", at = @At("HEAD"), require = 0)
-    private void overlobby$left(CallbackInfo info) {
+    private void overlobby$left(DisconnectionDetails details, CallbackInfo info) {
+        Component why = details.reason();
+    //?} else {
+    /*@Inject(method = "onDisconnect", at = @At("HEAD"), require = 0)
+    private void overlobby$left(Component why, CallbackInfo info) {
+    *///?}
+        if (overlobby$answer != null) Left.left(server, connection, overlobby$answer);
+        //? if >=1.20.2 {
+        else Left.left(server, connection, Stage.LOGIN, why);
+        //?} else {
+        /*else Left.left(server, connection, Gate.atMods(gameProfile) ? Stage.MODS : Stage.LOGIN, why);
+        *///?}
         if (overlobby$asked) return;
         //? if >=1.20.2 {
         if (requestedUsername != null) Gate.failed(server, connection, requestedUsername, Why.ACCOUNT);

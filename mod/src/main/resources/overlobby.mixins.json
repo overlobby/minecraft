@@ -17,6 +17,7 @@
     "EffectsMixin",
     "EntriesFabricMixin",
     "EntriesNeoForgeMixin",
+    "GameLeftMixin",
     "HandshakeMixin",
     "LoginMixin",
     "NeoForgeFiltersMixin",
