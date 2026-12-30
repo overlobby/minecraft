@@ -1100,7 +1100,8 @@ class Test:
         ok(f"on the laptop, with what they had: {me()}")
         home.ask("console give JuniperFox minecraft:apple 2")
         wait("apples", lambda: "apple=2" in me(), 20)
-        if "=false" in home.ask("hooks").replace("status=false", ""):
+        # Of the two loaders' entries at most one is there, and Fabric's only with Fabric API.
+        if "=false" in re.sub(r"(status|fabricEntries|neoForgeEntries)=false", "", home.ask("hooks")):
             raise Failed("a hook is missing: " + home.ask("hooks"))
         # Longer than the game waits for an answer: it asks, though this is the host.
         time.sleep(max(0, 35 - (time.time() - moved)))
