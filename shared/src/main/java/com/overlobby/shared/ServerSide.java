@@ -36,7 +36,8 @@ public final class ServerSide {
 
         Optional<Person> online(String name);
 
-        void kick(UUID id, String text);
+        /** @param key of the text they read, in their own language */
+        void kick(UUID id, String key);
     }
 
     public static final List<String> COMMANDS = List.of("status", "link", "location", "block", "unblock");
@@ -308,7 +309,7 @@ public final class ServerSide {
             }
         }
         sharing.people().block(person.get());
-        game.kick(person.get().id(), Words.get("join.blocked"));
+        game.kick(person.get().id(), "join.blocked");
         reply.accept(Words.get("server.block.done", label(person.get())));
     }
 

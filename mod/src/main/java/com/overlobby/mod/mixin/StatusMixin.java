@@ -2,7 +2,6 @@ package com.overlobby.mod.mixin;
 
 import com.overlobby.mod.Game;
 import com.overlobby.mod.Gate;
-import com.overlobby.shared.Words;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.network.Connection;
@@ -42,7 +41,7 @@ abstract class StatusMixin {
     private static ServerStatus overlobby$without(ServerStatus status) {
         //? if >=26.4 {
         return new ServerStatus(
-                Game.text(Words.get("join.motd")),
+                Game.listed(Gate.poweredBy()),
                 status.players().map(players -> new ServerStatus.Players(players.max(), players.online(), List.of())),
                 status.version(),
                 Optional.empty(),
@@ -50,7 +49,7 @@ abstract class StatusMixin {
                 Optional.empty());
         //?} elif forge && >=1.19.4 {
         /*return new ServerStatus(
-                Game.text(Words.get("join.motd")),
+                Game.listed(Gate.poweredBy()),
                 status.players().map(players -> new ServerStatus.Players(players.max(), players.online(), List.of())),
                 status.version(),
                 Optional.empty(),
@@ -58,14 +57,14 @@ abstract class StatusMixin {
                 status.forgeData());
         *///?} elif >=1.19.4 {
         /*return new ServerStatus(
-                Game.text(Words.get("join.motd")),
+                Game.listed(Gate.poweredBy()),
                 status.players().map(players -> new ServerStatus.Players(players.max(), players.online(), List.of())),
                 status.version(),
                 Optional.empty(),
                 status.enforcesSecureChat());
         *///?} else {
         /*ServerStatus clean = new ServerStatus();
-        clean.setDescription(Game.text(Words.get("join.motd")));
+        clean.setDescription(Game.listed(Gate.poweredBy()));
         clean.setVersion(status.getVersion());
         if (status.getPlayers() != null) {
             clean.setPlayers(new ServerStatus.Players(

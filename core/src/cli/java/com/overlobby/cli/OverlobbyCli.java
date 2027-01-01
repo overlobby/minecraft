@@ -18,7 +18,7 @@ import java.util.Map;
  * <site of the backup or -> <voice address or -> <voice works>}. The log goes to stderr.
  *
  * <p>Commands on stdin, one a line: {@code open [port]}, {@code close}, {@code site [name]},
- * {@code voice [port]}, {@code beside <profile> <port>} (on both transports), {@code signin} (prints {@code LINK <url>}), {@code locations}, {@code
+ * {@code voice [port]}, {@code beside <profile> <port>} (on both transports), {@code signin [discord]} (prints {@code LINK <url>}), {@code pages}, {@code locations}, {@code
  * memory}, {@code quit}. The end of stdin is not the end of the program.
  */
 public final class OverlobbyCli {
@@ -81,7 +81,8 @@ public final class OverlobbyCli {
                 case "site" -> o.chooseLocation(rest);
                 case "voice" -> beside(o, Overlobby.VOICE, rest);
                 case "beside" -> beside(o, rest.split(" ")[0], rest.contains(" ") ? rest.split(" ")[1] : "");
-                case "signin" -> o.signIn(url -> System.out.println("LINK " + url));
+                case "signin" -> o.signIn(url -> System.out.println("LINK " + url), () -> {}, rest.equals("discord"));
+                case "pages" -> System.out.println("PAGES " + o.pages());
                 case "locations" -> o.state().locations().forEach(l -> System.out.println("LOCATION " + l.site() + " "
                         + (l.pingMs().isPresent() ? l.pingMs().getAsInt() : "-") + " " + l.use() + " " + l.name()));
                 case "memory" -> memory();

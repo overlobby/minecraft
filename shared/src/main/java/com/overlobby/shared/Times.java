@@ -11,7 +11,6 @@ import java.util.Locale;
 /** Times and ages as words. */
 public final class Times {
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT);
-    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ROOT);
 
     private Times() {}
 
@@ -39,10 +38,15 @@ public final class Times {
         try {
             ZonedDateTime at = Instant.ofEpochSecond(unixSeconds).atZone(zone);
             LocalDate today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate();
-            return at.format(at.toLocalDate().equals(today) ? CLOCK : DAY);
+            return at.format(at.toLocalDate().equals(today) ? CLOCK : DateTimeFormatter.ofPattern(Words.get("time.date"), Words.locale()));
         } catch (DateTimeException | ArithmeticException e) {
             return Words.get("time.unknown");
         }
+    }
+
+    /** "17 Dec". */
+    public static String day(LocalDate day) {
+        return day.format(DateTimeFormatter.ofPattern(Words.get("time.date").replace(" HH:mm", ""), Words.locale()));
     }
 
     public static String clock(long unixSeconds) {

@@ -20,6 +20,7 @@ import com.overlobby.shared.Friends.Friend;
 import com.overlobby.shared.FriendsLayout;
 import com.overlobby.shared.FriendsLayout.Box;
 import com.overlobby.shared.FriendsLayout.Crowd;
+import com.overlobby.shared.Invite;
 import com.overlobby.shared.Person;
 import com.overlobby.shared.SaveLines;
 import com.overlobby.shared.Tries;
@@ -59,6 +60,8 @@ final class FriendsPage extends Page {
     private boolean copyOnceOpen;
     /** That is what was copied last. */
     private boolean copiedAsOpened;
+    /** It was the invite, not the address. */
+    private boolean copiedInvite;
     /** Why letting a friend open the world did not work. */
     private String problem = "";
     /** Let in after their try was over: they have to try again. Empty: nobody. */
@@ -109,7 +112,7 @@ final class FriendsPage extends Page {
     @Override
     Object contents() {
         return Arrays.asList(friends(), waiting(), loading(), mayShare(), coHosts(), onlyOwner(),
-                world.sharing().isShared(), open(), address(), guestRow(), guestLine(), copiedTicks > 0, asked(), world.tries().last(),
+                world.sharing().isShared(), open(), address(), invite(), copiedInvite, guestRow(), guestLine(), copiedTicks > 0, asked(), world.tries().last(),
                 missed(), comesBack, ShareSwitch.waitsForEmail(), sizeShown(), SaveLines.nearlyFull(save()), CleanUpPage.can(SharedScreens.hosted()));
     }
 
@@ -146,9 +149,14 @@ final class FriendsPage extends Page {
     }
 
     private void copy(int ticks) {
-        Ui.copy(address());
+        copied(address(), ticks, false);
+    }
+
+    private void copied(String text, int ticks, boolean invite) {
+        Ui.copy(text);
         copiedTicks = ticks;
         copiedAsOpened = false;
+        copiedInvite = invite;
     }
 
     @Override
@@ -175,6 +183,11 @@ final class FriendsPage extends Page {
      */
     private String address() {
         return ShareSwitch.on(world) ? ShareSwitch.address() : world.state().address();
+    }
+
+    /** What "Copy invite" copies; empty until there is a page to send. */
+    private String invite() {
+        return Invite.message(world.pages().invite(), address(), Mod.gameVersion());
     }
 
     private boolean open() {
@@ -312,8 +325,10 @@ final class FriendsPage extends Page {
             middle(box, people, Ui.wrap(font, Words.get("friends.come_back", comesBack), people.width()), Ui.WHITE);
         } else if (all == 0 && open()) {
             Tries.Try failed = world.tries().last();
-            String send = failed == null ? Words.get("friends.send") : failed.line(Mod.gameVersion());
-            String full = failed == null ? send + " " + Words.get("friends.send.how", Mod.gameVersion()) : failed.title() + ". " + send;
+            boolean invite = !invite().isEmpty();
+            String send = failed != null ? failed.line(Mod.gameVersion()) : Words.get(invite ? "friends.send.invite" : "friends.send");
+            String full = failed != null ? Words.get("tried.both", failed.title(), send)
+                    : invite ? send : send + " " + Words.get("friends.send.how", Mod.gameVersion());
             int color = failed == null ? Ui.GREY : Ui.AMBER;
             List<String> text = Ui.wrap(font, full, people.width());
             // On a small screen only what to do.
@@ -333,7 +348,20 @@ final class FriendsPage extends Page {
             button(x, y, w, Words.get("friends.start"), this::goOnline);
             return;
         }
-        button(x, y, w, Words.get(copiedTicks > 0 ? "friends.copied" : "friends.copy"), address, () -> copy(COPIED_TICKS)).active = !address.isEmpty();
+        String invite = address.isEmpty() ? "" : invite();
+        if (invite.isEmpty()) {
+            button(x, y, w, copyText("friends.copy", false), address, () -> copy(COPIED_TICKS)).active = !address.isEmpty();
+            return;
+        }
+        int half = (w - 4) / 2;
+        boolean small = Math.max(font.width(Words.get("friends.invite")), font.width(Words.get("friends.copy"))) > half - 8;
+        button(x, y, half, copyText(small ? "friends.invite.short" : "friends.invite", true), invite, () -> copied(invite, COPIED_TICKS, true));
+        button(x + w - half, y, half, copyText(small ? "friends.copy.short" : "friends.copy", false), address, () -> copy(COPIED_TICKS));
+    }
+
+    /** "Copied" stays a moment on the button that was pressed. */
+    private String copyText(String key, boolean invite) {
+        return Words.get(copiedTicks > 0 && copiedInvite == invite ? "friends.copied" : key);
     }
 
     /** Lines in the middle of a box's place for people. */
@@ -473,8 +501,10 @@ final class FriendsPage extends Page {
     /** {@code shorter}: for {@code now} where that would run into the buttons. */
     private void row(Person person, Supplier<String> now, Supplier<String> shorter, int x, int y, Box in, Runnable letIn) {
         boolean narrow = in.narrow();
-        int no = 36;
-        int yes = 42;
+        String block = Words.get("friends.block");
+        String let = Words.get("friends.let_in");
+        int no = Math.max(36, font.width(block) + 8);
+        int yes = Math.max(42, font.width(let) + 8);
         int room = in.width() - 24 - (narrow ? 0 : no + yes + 6);
         String name = fit(person.name(), room);
         draw(draw -> {
@@ -489,12 +519,12 @@ final class FriendsPage extends Page {
             no = in.width() / 2 - 1;
             yes = no;
         }
-        Button let = button(right - no - yes - 2, buttons, yes, Words.get("friends.let_in"), letIn);
-        Button block = button(right - no, buttons, no, Words.get("friends.block"), () -> world.block(person));
+        Button letButton = button(right - no - yes - 2, buttons, yes, let, letIn);
+        Button blockButton = button(right - no, buttons, no, block, () -> world.block(person));
         // Somebody else may have come under the mouse right before the click.
         behind(draw -> {
-            let.active = System.currentTimeMillis() - rowsSince >= AskToast.SETTLE_MS;
-            block.active = let.active;
+            letButton.active = System.currentTimeMillis() - rowsSince >= AskToast.SETTLE_MS;
+            blockButton.active = letButton.active;
         });
     }
 

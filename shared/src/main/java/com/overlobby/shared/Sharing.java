@@ -150,6 +150,12 @@ public final class Sharing {
         return now == null ? Overlobby.Offer.BUILT_IN : now.offer();
     }
 
+    /** Of this computer's own game, as the core knows them. */
+    public Overlobby.Pages pages() {
+        Overlobby now = core;
+        return now == null ? Overlobby.Pages.NONE : now.pages();
+    }
+
     /** Null until the core is made. */
     public Worlds worldsIfMade() {
         Overlobby now = core;
@@ -187,15 +193,18 @@ public final class Sharing {
     }
 
     public void signIn(Consumer<URI> opener) {
-        signIn(opener, () -> {});
+        signIn(opener, () -> {}, false);
     }
 
-    /** @param failed no link came; on the core's thread */
-    public synchronized void signIn(Consumer<URI> opener, Runnable failed) {
+    /**
+     * @param failed      no link came; on the core's thread
+     * @param thenDiscord the website goes on to posting this game in Discord
+     */
+    public synchronized void signIn(Consumer<URI> opener, Runnable failed, boolean thenDiscord) {
         core().signIn(link -> {
             // Only ever a web page, whatever was sent to us.
             if ("https".equals(link.getScheme())) opener.accept(link);
-        }, failed);
+        }, failed, thenDiscord);
     }
 
     public synchronized void chooseLocation(String site) {

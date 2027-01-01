@@ -1963,6 +1963,9 @@ class SharedWorldsTest extends WholeCore {
 
     @Test
     void theApisRefusalsSayWhatTheScreensNeed() {
+        Worlds.World listed = WorldList.world(java.util.Map.of("id", "0123456789abcdef0123456789abcdef", "game", "7", "links",
+                java.util.Map.of("invite_url", "https://join.example.net/a", "powered_by", false)));
+        assertEquals(new com.overlobby.core.Overlobby.Pages("https://join.example.net/a", "", false), listed.pages());
         Api.Refused large = new Api.Refused("too_large", java.util.Map.of("size_limit", (double) (3L << 30), "error",
                 java.util.Map.of("code", "too_large", "details", java.util.Map.of("size_limit", (double) (3L << 30)))));
         assertEquals(3L << 30, WorldList.<Worlds.World>refused(large).limit());

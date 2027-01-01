@@ -44,7 +44,12 @@ public interface Overlobby extends AutoCloseable {
     }
 
     /** @param failed no link came, as the API could not be reached or refused */
-    void signIn(Consumer<URI> opener, Runnable failed);
+    default void signIn(Consumer<URI> opener, Runnable failed) {
+        signIn(opener, failed, false);
+    }
+
+    /** @param thenDiscord once signed in, the website goes on to posting this game in Discord */
+    void signIn(Consumer<URI> opener, Runnable failed, boolean thenDiscord);
 
     /**
      * Where a player of ours comes from, by what the game sees as their address, from before they
@@ -148,6 +153,23 @@ public interface Overlobby extends AutoCloseable {
     /** As the API said last. */
     default Offer offer() {
         return Offer.BUILT_IN;
+    }
+
+    /**
+     * Where people go for one game (PROTOCOL 6).
+     *
+     * @param invite    the page a friend opens to join, empty until known
+     * @param discord   where its owner posts it in Discord, signed in; empty: not theirs to post, or not possible now
+     * @param poweredBy whether friends read "Powered by overlobby.com"
+     */
+    record Pages(String invite, String discord, boolean poweredBy) {
+        /** Until the API said anything. */
+        public static final Pages NONE = new Pages("", "", true);
+    }
+
+    /** Those of this computer's own game, as the API said last. A shared world has its own ({@link Worlds.World#pages}). */
+    default Pages pages() {
+        return Pages.NONE;
     }
 
     /** Shared worlds. A core that can't have them says why in {@link Worlds#availability}. */

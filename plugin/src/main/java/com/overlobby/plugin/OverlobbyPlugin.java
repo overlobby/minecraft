@@ -160,10 +160,10 @@ public final class OverlobbyPlugin extends JavaPlugin implements Listener, Serve
     }
 
     @Override
-    public void kick(UUID id, String text) {
+    public void kick(UUID id, String key) {
         onServer(() -> {
             Player player = getServer().getPlayer(id);
-            if (player != null) player.kickPlayer(text);
+            if (player != null) player.kickPlayer(Words.in(player.getLocale(), key));
         });
     }
 }

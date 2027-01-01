@@ -41,28 +41,35 @@ final class Store {
      * @param last    the locations used last, see {@link Links#linked}
      * @param tuning  as a location said last
      * @param offer   as the API said last
+     * @param pages   likewise
      */
-    record Remembered(String site, String address, List<List<Integer>> last, Tuning tuning, Overlobby.Offer offer) {
-        static final Remembered NOTHING = new Remembered("", "", List.of(), Tuning.BUILT_IN, Overlobby.Offer.BUILT_IN);
+    record Remembered(String site, String address, List<List<Integer>> last, Tuning tuning, Overlobby.Offer offer,
+            Overlobby.Pages pages) {
+        static final Remembered NOTHING = new Remembered("", "", List.of(), Tuning.BUILT_IN, Overlobby.Offer.BUILT_IN,
+                Overlobby.Pages.NONE);
 
         Remembered site(String s) {
-            return new Remembered(s, address, last, tuning, offer);
+            return new Remembered(s, address, last, tuning, offer, pages);
         }
 
         Remembered address(String a) {
-            return new Remembered(site, a, last, tuning, offer);
+            return new Remembered(site, a, last, tuning, offer, pages);
         }
 
         Remembered last(List<List<Integer>> l) {
-            return new Remembered(site, address, l, tuning, offer);
+            return new Remembered(site, address, l, tuning, offer, pages);
         }
 
         Remembered tuning(Tuning t) {
-            return new Remembered(site, address, last, t, offer);
+            return new Remembered(site, address, last, t, offer, pages);
         }
 
         Remembered offer(Overlobby.Offer o) {
-            return new Remembered(site, address, last, tuning, o);
+            return new Remembered(site, address, last, tuning, o, pages);
+        }
+
+        Remembered pages(Overlobby.Pages l) {
+            return new Remembered(site, address, last, tuning, offer, l);
         }
     }
 
@@ -208,7 +215,8 @@ final class Store {
                     .filter(m -> Api.MOD_ID.matcher(m).matches()).limit(Api.MAX_PLAYER_MODS).collect(Collectors.toSet());
             o = new Overlobby.Offer(!p.getProperty("free_up_space", "").equals("false"),
                     Long.parseLong(p.getProperty("ultra_world", "" + o.ultraWorld())), mods);
-            return new Remembered(Text.clean(p.getProperty("site", ""), 64), Text.address(p.getProperty("address", "")), last, t, o);
+            Overlobby.Pages l = Api.pages(p.getProperty("invite", ""), p.getProperty("discord", ""), !p.getProperty("powered_by", "").equals("false"));
+            return new Remembered(Text.clean(p.getProperty("site", ""), 64), Text.address(p.getProperty("address", "")), last, t, o, l);
         } catch (IOException | IllegalArgumentException e) {
             return Remembered.NOTHING;
         }
@@ -227,6 +235,9 @@ final class Store {
         p.setProperty("free_up_space", "" + r.offer.freeUpSpace());
         p.setProperty("ultra_world", "" + r.offer.ultraWorld());
         p.setProperty("player_mods", String.join(",", r.offer.playerMods()));
+        p.setProperty("invite", r.pages.invite());
+        p.setProperty("discord", r.pages.discord());
+        p.setProperty("powered_by", "" + r.pages.poweredBy());
         StringWriter w = new StringWriter();
         p.store(w, null);
         files.prepare();

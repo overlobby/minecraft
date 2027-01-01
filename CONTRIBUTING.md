@@ -65,7 +65,9 @@ own, and a core that has no network, so it needs no Minecraft account and reache
   another mod did. `Hooks` knows which are in place; what security depends on is checked there
   before a world is shared.
 - **A world never learns a player's address.** A server does, as any server.
-- **Texts** are in `shared/src/main/resources/com/overlobby/shared/en_us.properties`, as plain text.
+- **Texts** are in `shared/src/main/resources/com/overlobby/shared/en_us.properties`, as plain text, and in
+  the files of the other languages next to it. A new or changed text changes in all of them; only what
+  a server's console says stays English. Player texts go out in the player's own language (`Game.kick`).
 - **Comments** say why, in short sentences.
 
 ## Tests and what is only for tests

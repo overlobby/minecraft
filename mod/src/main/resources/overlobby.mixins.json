@@ -19,6 +19,7 @@
     "EntriesNeoForgeMixin",
     "GameLeftMixin",
     "HandshakeMixin",
+    "LanguageMixin",
     "LoginMixin",
     "NeoForgeFiltersMixin",
     "OwnerMixin",

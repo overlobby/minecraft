@@ -2,6 +2,7 @@ package com.overlobby.core.impl;
 
 import static com.overlobby.core.impl.WorldsContext.now;
 
+import com.overlobby.core.Overlobby;
 import com.overlobby.core.WorldHooks;
 import com.overlobby.core.Worlds.Access;
 import com.overlobby.core.Worlds.Answer;
@@ -297,7 +298,7 @@ final class WorldList {
             for (World w : worlds) {
                 Hosted h = seen.get(w.id());
                 out.add(h == null ? w : new World(w.id(), w.game(), w.address(), w.name(), w.role(), w.owner(), w.order(), w.forcedSaveS(),
-                        w.modsHash(), w.sizeLimit(), w.deleteAt(), h.by(), true, h.savedAt(), w.shared(), w.discord()));
+                        w.modsHash(), w.sizeLimit(), w.deleteAt(), h.by(), true, h.savedAt(), w.shared(), w.discord(), w.pages()));
             }
             worlds = now = List.copyOf(out);
         }
@@ -323,7 +324,8 @@ final class WorldList {
         return new World(id, Long.parseUnsignedLong(game), Text.address(Fields.text(m, "address", 253)), Fields.shown(m, "name", 64), role,
                 Fields.shown(m, "owner", 64), (int) Math.max(0, Math.min(100, Fields.number(m, "order"))), (int) Math.max(0, forced),
                 Fields.text(m, "mods_hash", 64), Math.max(0, Fields.number(m, "size_limit")), Math.max(0, Fields.number(m, "delete_at")),
-                "", false, 0, !Fields.text(m, "state", 16).equals("off"), Fields.yes(m, "discord"));
+                "", false, 0, !Fields.text(m, "state", 16).equals("off"), Fields.yes(m, "discord"),
+                m.get("links") instanceof Map<?, ?> l ? Api.pages(l) : Overlobby.Pages.NONE);
     }
 
     List<World> list() {

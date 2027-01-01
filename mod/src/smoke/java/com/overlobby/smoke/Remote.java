@@ -81,6 +81,25 @@ final class Remote {
                 return (screen() == null ? "none" : screen().getClass().getSimpleName()) + " | world "
                         + (game.level != null) + " | " + labels();
             }
+            case "texts" -> {
+                // What a screen without buttons for it says, as why one was put out.
+                StringBuilder all = new StringBuilder();
+                for (Class<?> type = screen() == null ? null : screen().getClass(); type != null; type = type.getSuperclass()) {
+                    for (var field : type.getDeclaredFields()) {
+                        if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) continue;
+                        try {
+                            field.setAccessible(true);
+                            Object one = field.get(screen());
+                            if (one instanceof net.minecraft.network.chat.Component text) all.append(text.getString()).append(" | ");
+                            //? if >=1.20.5
+                            if (one instanceof net.minecraft.network.DisconnectionDetails why) all.append(why.reason().getString()).append(" | ");
+                        } catch (ReflectiveOperationException e) {
+                            return "error " + e;
+                        }
+                    }
+                }
+                return all.toString().replace("\n", " / ");
+            }
             case "click" -> {
                 // Ours come last: the game may have a button of the same name.
                 List<AbstractWidget> all = widgets();
@@ -98,10 +117,16 @@ final class Remote {
                 }
                 return "no button " + value + " in " + labels();
             }
+            // The mod's texts only: the game's own stay, so their buttons are found by the same names.
+            case "language" -> game.options.languageCode = value;
+            case "clipboard" -> {
+                return game.keyboardHandler.getClipboard().replace("\n", " / ");
+            }
             case "pause" -> show(new PauseScreen(true));
             case "back" -> show(null);
             case "core" -> {
                 if (value.startsWith("newer")) FakeCore.last.newer(value.substring(6));
+                else if (value.startsWith("powered")) FakeCore.last.poweredBy = value.endsWith("true");
                 else if (value.startsWith("account")) FakeCore.last.signedIn(value.substring(8));
                 else if (value.startsWith("problem"))
                     FakeCore.last.push(Phase.PROBLEM, Problem.valueOf(value.substring(8)));
@@ -208,7 +233,7 @@ final class Remote {
             }
             case "hooks" -> {
                 StringBuilder placed = new StringBuilder();
-                for (String hook : List.of("door", "commands", "status", "stop", "loaded", "published", "tick",
+                for (String hook : List.of("door", "commands", "status", "stop", "closing", "loaded", "published", "tick",
                         "clientTick", "keys", "pause", "lan", "openShared", "askOwner", "owner", "ownFile", "came", "went", "stayAway", "place", "answered", "stayWithPack", "worldInfo", "worldList", "signIn", "staySignedOut", "chunkFiles", "effects", "fabricEntries", "neoForgeEntries", "tellMods", "answeredMods", "readMods", "hostMods", "refused")) {
                     placed.append(hook).append('=').append(Hooks.has(hook)).append(' ');
                 }

@@ -134,7 +134,7 @@ public final class WorldPlayers {
                     /*p.connection.send(new ClientboundTransferPacket(address, port));
                     *///?}
                 } else {
-                    Game.kick(p, Words.get("closing.moved"));
+                    Game.kick(p, "closing.moved");
                 }
             }
         });
@@ -161,7 +161,7 @@ public final class WorldPlayers {
             }
             ServerPlayer p = s.getPlayerList().getPlayer(player);
             // Leaving writes their file, on this thread, before it returns.
-            if (p != null && !Game.isOwner(s, p)) Game.kick(p, closingText(why, name));
+            if (p != null && !Game.isOwner(s, p)) close(p, why, name);
             gone.run();
         });
     }
@@ -169,7 +169,7 @@ public final class WorldPlayers {
     /** Everyone but the host, before the world closes. */
     static void kickAll(MinecraftServer s, Closing why, String name) {
         for (ServerPlayer p : List.copyOf(s.getPlayerList().getPlayers())) {
-            if (!Game.isOwner(s, p)) Game.kick(p, closingText(why, name));
+            if (!Game.isOwner(s, p)) close(p, why, name);
         }
     }
 
@@ -183,9 +183,12 @@ public final class WorldPlayers {
         });
     }
 
-    /** What players read when the world closes on them. */
-    private static String closingText(Closing why, String name) {
+    /** They read why the world closes on them. */
+    private static void close(ServerPlayer p, Closing why, String name) {
         String key = "closing." + why.name().toLowerCase(Locale.ROOT);
-        return why == Closing.HOSTED_ELSEWHERE ? Words.get(key, Words.clean(name, 64)) : Words.get(key);
+        // The others ask them to join again: nothing else should stand there.
+        if (why == Closing.QUIT || why == Closing.NOT_SHARED) Game.closed(p, Gate.poweredBy(), key);
+        else if (why == Closing.HOSTED_ELSEWHERE) Game.kick(p, key, Words.clean(name, 64));
+        else Game.kick(p, key);
     }
 }

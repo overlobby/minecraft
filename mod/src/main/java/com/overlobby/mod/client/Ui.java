@@ -1,10 +1,10 @@
 package com.overlobby.mod.client;
 
 import com.overlobby.mod.Game;
+import com.overlobby.shared.Lines;
 import com.overlobby.shared.Words;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
@@ -59,7 +59,8 @@ final class Ui {
         if (!hint.isEmpty()) button.setTooltip(Tooltip.create(Game.text(hint)));
         return button;
         //?} else {
-        /*return new Button(x, y, width, 20, Game.text(text), pressed -> action.run());
+        /*// A longer text would run over the edges; newer games move it along.
+        return new Button(x, y, width, 20, Game.text(fit(game().font, text, width - 6)), pressed -> action.run());
         *///?}
     }
 
@@ -242,20 +243,6 @@ final class Ui {
 
     /** Text cut into lines that fit. */
     static List<String> wrap(Font font, String text, int width) {
-        List<String> lines = new ArrayList<>();
-        StringBuilder line = new StringBuilder();
-        for (String word : text.split(" ")) {
-            String next = line.length() == 0 ? word : line + " " + word;
-            if (font.width(next) <= width || line.length() == 0) {
-                line.setLength(0);
-                line.append(next);
-            } else {
-                lines.add(line.toString());
-                line.setLength(0);
-                line.append(word);
-            }
-        }
-        if (line.length() > 0) lines.add(line.toString());
-        return lines;
+        return Lines.wrap(text, width, font::width);
     }
 }

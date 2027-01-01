@@ -218,9 +218,11 @@ class VisitTest extends WholeCore {
         net("fra");
         net.sharedBefore();
         net.api.settings = "{\"player_mods\":[\"zoomify\",\"Not An Id\",7],\"free_up_space\":false,\"ultra_world_bytes\":5000000000,\"later\":{}}";
+        net.api.links = "{\"invite_url\":\"https://join.example.net/cozy\",\"discord_url\":\"https://discord.example/x\",\"powered_by\":false}";
         core = open();
         until(10, "told", () -> !core.offer().freeUpSpace());
         assertEquals(new Overlobby.Offer(false, 5_000_000_000L, Set.of("zoomify")), core.offer());
+        assertEquals(new Overlobby.Pages("https://join.example.net/cozy", "", false), core.pages(), "only a page of ours is opened");
         assertTrue(PlayerSideMods.has("zoomify") && PlayerSideMods.has("sodium"));
         java.nio.file.Path state = folder.resolve("home/state.properties");
         until(5, "saved", () -> Files.exists(state) && Files.readString(state).contains("player_mods=zoomify"));
@@ -228,6 +230,6 @@ class VisitTest extends WholeCore {
         core.awaitClosed(5_000);
         net.api.hang = true;
         core = open();
-        until(10, "remembered", () -> !core.offer().freeUpSpace());
+        until(10, "remembered", () -> !core.offer().freeUpSpace() && !core.pages().poweredBy() && !core.pages().invite().isEmpty());
     }
 }

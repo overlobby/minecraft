@@ -314,6 +314,11 @@ final class Hosts {
 
     /** Opens the sign-in in the browser; without one, a page with the link to copy. */
     static void signIn() {
+        signIn(false);
+    }
+
+    /** @param thenDiscord the website goes on to posting this game in Discord */
+    static void signIn(boolean thenDiscord) {
         long now = System.currentTimeMillis();
         if (Math.abs(now - signInAt) < SIGN_IN_AGAIN_MS) return;
         signInAt = now;
@@ -329,7 +334,7 @@ final class Hosts {
                                 Ui.show(back);
                             }, back);
                     Ui.show(signInPage);
-                })), () -> Ui.game().execute(Hosts::signInFailed));
+                })), () -> Ui.game().execute(Hosts::signInFailed), thenDiscord);
     }
 
     /** No link came to sign in with: said where they pressed, and they may press again at once. */

@@ -136,6 +136,7 @@ public final class Core implements Overlobby {
     private volatile boolean linksUp;
     private volatile long worldsListNext = Long.MIN_VALUE;
     private volatile Offer offer = Offer.BUILT_IN;
+    private volatile Pages pages = Pages.NONE;
 
     public Core(Setup setup) {
         this.setup = setup;
@@ -359,6 +360,7 @@ public final class Core implements Overlobby {
             // A site chosen before this moment wins.
             remembered = chosenEarly != null ? s.remembered.site(chosenEarly) : s.remembered;
             offer(remembered.offer());
+            pages = remembered.pages();
             written = s.remembered;
             http = new Http(settings.tls());
             api = new Api(http, settings, identity, new Api.Self(setup.kind() == Kind.SERVER ? "server" : "world",
@@ -414,9 +416,9 @@ public final class Core implements Overlobby {
     }
 
     @Override
-    public void signIn(Consumer<URI> opener, Runnable failed) {
+    public void signIn(Consumer<URI> opener, Runnable failed, boolean thenDiscord) {
         loop.execute(() -> onceStarted(() -> away(() -> {
-            Api.SignIn s = api.link();
+            Api.SignIn s = api.link(thenDiscord);
             if (closed) return 0L;
             try {
                 opener.accept(s.url);
@@ -502,6 +504,11 @@ public final class Core implements Overlobby {
     @Override
     public Offer offer() {
         return offer;
+    }
+
+    @Override
+    public Pages pages() {
+        return pages;
     }
 
     private void offer(Offer now) {
@@ -812,6 +819,11 @@ public final class Core implements Overlobby {
         if (m.offer() != null && !m.offer().equals(remembered.offer())) {
             offer(m.offer());
             remembered = remembered.offer(m.offer());
+            save();
+        }
+        if (m.pages() != null && !m.pages().equals(pages)) {
+            pages = m.pages();
+            remembered = remembered.pages(pages);
             save();
         }
         apiFails = suspended = full = false;

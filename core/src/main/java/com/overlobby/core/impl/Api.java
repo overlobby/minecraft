@@ -3,6 +3,7 @@ package com.overlobby.core.impl;
 import com.overlobby.core.Overlobby;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -20,6 +21,7 @@ final class Api {
     private static final int MAX_ANSWER = 64 * 1024;
     static final int MAX_PLAYER_MODS = 200;
     static final Pattern MOD_ID = Pattern.compile("[a-z0-9][a-z0-9_-]{0,63}");
+    private static final Pattern PAGE = Pattern.compile("https://[a-zA-Z0-9.-]+/[a-zA-Z0-9./?=&_-]{1,200}");
     private static final byte[] CONTEXT = "overlobby mod api v1".getBytes(StandardCharsets.US_ASCII);
 
     /** The API said no. The code is one of its own, or {@code http_<status>}. */
@@ -49,11 +51,12 @@ final class Api {
      * @param pageOf    and its profile
      * @param paused    it has an address, but no location serves it
      * @param offer     null: it said nothing about it
+     * @param pages     null: it said nothing about them
      */
     record Me(String status, String address, long guestUntil, String account, Map<String, Integer> ports, String page, String pageOf,
-            boolean paused, Overlobby.Offer offer) {
+            boolean paused, Overlobby.Offer offer, Overlobby.Pages pages) {
         Me running() {
-            return new Me(status, address, guestUntil, account, ports, page, pageOf, false, offer);
+            return new Me(status, address, guestUntil, account, ports, page, pageOf, false, offer, pages);
         }
     }
 
@@ -96,19 +99,23 @@ final class Api {
         return me(call("POST", "/extras", Map.of("profiles", profiles), MAX_ANSWER));
     }
 
-    SignIn link() throws IOException {
-        Map<?, ?> a = call("POST", "/link", Map.of(), MAX_ANSWER);
+    /** @param thenDiscord the website goes on to Discord */
+    SignIn link(boolean thenDiscord) throws IOException {
+        Map<?, ?> a = call("POST", "/link", thenDiscord ? Map.of("then", "discord") : Map.of(), MAX_ANSWER);
         try {
             URI url = URI.create(text(a, "url", 2048));
-            String host = url.getHost() == null ? "" : url.getHost();
             // Goes straight to the browser, so only a page of ours.
-            boolean ours = "https".equals(url.getScheme()) && url.getRawUserInfo() == null
-                    && (host.equals("overlobby.com") || host.endsWith(".overlobby.com"));
-            if (ours || settings.test()) return new SignIn(url, number(a, "expires_in"));
+            if (ours(url) || settings.test()) return new SignIn(url, number(a, "expires_in"));
         } catch (IllegalArgumentException e) {
             // Its message holds the link.
         }
         throw new IOException("the sign-in link makes no sense");
+    }
+
+    private static boolean ours(URI url) {
+        String host = url.getHost() == null ? "" : url.getHost();
+        return "https".equals(url.getScheme()) && url.getRawUserInfo() == null
+                && (host.equals("overlobby.com") || host.endsWith(".overlobby.com"));
     }
 
     // Shared worlds (PROTOCOL 6.1). Answers are checked by the caller, field by field.
@@ -148,7 +155,29 @@ final class Api {
                 url.startsWith("https://") ? url : "",
                 Text.clean(text(page, "profile", 64), 64),
                 Boolean.TRUE.equals(a.get("paused")),
-                a.get("settings") instanceof Map<?, ?> s ? offer(s) : null);
+                a.get("settings") instanceof Map<?, ?> s ? offer(s) : null,
+                a.get("links") instanceof Map<?, ?> l ? pages(l) : null);
+    }
+
+    static Overlobby.Pages pages(Map<?, ?> l) {
+        return pages(text(l, "invite_url", 300), text(l, "discord_url", 300), !Boolean.FALSE.equals(l.get("powered_by")));
+    }
+
+    /** What is not a page of the kind it should be is left out. */
+    static Overlobby.Pages pages(String invite, String discord, boolean poweredBy) {
+        return new Overlobby.Pages(page(invite, true) ? invite : "", page(discord, false) ? discord : "", poweredBy);
+    }
+
+    /** @param invites also where games' invites are: {@code join.} and a domain of theirs */
+    private static boolean page(String link, boolean invites) {
+        // Plain ASCII: an invite goes into the message that is copied.
+        if (!PAGE.matcher(link).matches()) return false;
+        try {
+            URI url = new URI(link);
+            return ours(url) || invites && url.getRawUserInfo() == null && url.getHost() != null && url.getHost().startsWith("join.");
+        } catch (URISyntaxException e) {
+            return false;
+        }
     }
 
     private static Overlobby.Offer offer(Map<?, ?> s) {

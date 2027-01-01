@@ -1,6 +1,8 @@
 package com.overlobby.mod;
 
+import com.overlobby.core.Overlobby.Pages;
 import com.overlobby.core.Overlobby.State;
+import com.overlobby.core.Worlds;
 import com.overlobby.shared.Door.Answer;
 import com.overlobby.shared.Person;
 import com.overlobby.shared.Sharing;
@@ -97,6 +99,13 @@ public final class WorldSide {
         current = world;
     }
 
+    /** The host leaves. The game drops everyone right after this without a word, so they are told here. */
+    public static void closing(MinecraftServer server) {
+        WorldSide world = of(server);
+        // A shared world's players read why from there.
+        if (world != null && world.sharing.gameOnline()) world.sendGuestsOut("closing.quit", world.pages().poweredBy());
+    }
+
     public static void left(MinecraftServer server) {
         WorldSide world = of(server);
         if (world == null) return;
@@ -133,7 +142,7 @@ public final class WorldSide {
         WorldSide world = of(server);
         if (world == null || world.ticks++ % 10 != 0) return;
         // Also who was still on their way in as the host went offline.
-        if (world.isClosed()) world.sendGuestsOut();
+        if (world.isClosed()) world.sendGuestsOut("join.closed", world.pages().poweredBy());
         world.look();
         if (world.strict && !world.isStrict()) {
             world.strict = false;
@@ -177,6 +186,16 @@ public final class WorldSide {
 
     public State state() {
         return sharing.state();
+    }
+
+    /** Where people go for what is online here: the hosted shared world's, or this computer's game's. */
+    public Pages pages() {
+        if (SharedWorld.hosts(server)) {
+            Worlds worlds = Local.worldsIfMade();
+            String id = worlds.status().world();
+            for (Worlds.World one : worlds.list()) if (one.id().equals(id)) return one.pages();
+        }
+        return sharing.pages();
     }
 
     public List<Guest> guests() {
@@ -300,9 +319,14 @@ public final class WorldSide {
      * closes a world to the local network, which it can't before 26.2, and which we don't ask for while the
      * host plays from another computer.
      */
-    private void sendGuestsOut() {
-        for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
-            if (!Game.isOwner(server, player)) Game.kick(player, Words.get("join.closed"));
+    private void sendGuestsOut(String why, boolean poweredBy) {
+        try {
+            for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
+                if (!Game.isOwner(server, player)) Game.closed(player, poweredBy, why);
+            }
+        } catch (RuntimeException e) {
+            // The world may be stopping after a crash: the game still has to save it, and puts them out itself.
+            Mod.LOG.warn("Players could not be told that the world closed ({}).", e.getClass().getSimpleName());
         }
     }
 
@@ -341,7 +365,7 @@ public final class WorldSide {
             moving = connection;
             movingSince = System.nanoTime();
             askedToStepOut = movingSince - ASK_NANOS;
-            if (!isHere(old)) Game.kick(old, Words.get("join.moved"));
+            if (!isHere(old)) Game.kick(old, "join.moved");
         } else if (System.nanoTime() - movingSince > MOVE_NANOS) {
             moving = null;
             return Answer.NOT_YET;
@@ -422,14 +446,14 @@ public final class WorldSide {
     /** Out of the world. A shared world that is hosted keeps it: they ask again at every host. */
     public void remove(Person person) {
         sharing.door().remove(person);
-        kick(person.id(), Words.get("join.removed"));
+        kick(person.id(), "join.removed");
     }
 
     /** Kept on this computer, or with the shared world that is hosted. */
     public void block(Person person) {
         mayUseCommands.remove(person.id());
         sharing.door().block(person);
-        kick(person.id(), Words.get("join.blocked"));
+        kick(person.id(), "join.blocked");
     }
 
     private void kick(UUID id, String why) {

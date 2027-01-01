@@ -20,6 +20,8 @@ final class FakeCore implements Overlobby {
     private final boolean server;
     private volatile State state;
     private volatile boolean voice;
+    /** Not for a host with the paid plan. */
+    volatile boolean poweredBy = true;
     /** Signed in as this account; empty: a guest. Set by the smoke test, or by "Sign in". */
     private volatile String account = System.getProperty("overlobby.smoke.account", "");
 
@@ -99,8 +101,8 @@ final class FakeCore implements Overlobby {
     }
 
     @Override
-    public void signIn(Consumer<URI> opener, Runnable failed) {
-        note("signIn");
+    public void signIn(Consumer<URI> opener, Runnable failed, boolean thenDiscord) {
+        note(thenDiscord ? "signIn for Discord" : "signIn");
         later(() -> opener.accept(URI.create("https://overlobby.com/link/example")));
     }
 
@@ -119,6 +121,12 @@ final class FakeCore implements Overlobby {
     @Override
     public State state() {
         return state;
+    }
+
+    @Override
+    public Pages pages() {
+        return state.address().isEmpty() ? Pages.NONE
+                : new Pages("https://join.example.com/cozy-otter-4821", "https://overlobby.com/tunnels/cozy-otter-4821/discord?post=1", poweredBy);
     }
 
     @Override

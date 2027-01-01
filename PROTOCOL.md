@@ -299,10 +299,10 @@ Besides these, only when a person presses the button to match a world's mods (13
 |---|---|---|
 | `POST /challenge` | `{public_key}` | `{challenge_id, server_key, nonce, expires_in}` |
 | `POST /session` | `{challenge_id, proof, kind, device_name, os, mod_version, game, game_version, loader}` | `{token, expires_in}` |
-| `GET /me` | | `{status, address, guest_until, account, extras, page, paused, settings}` |
+| `GET /me` | | `{status, address, guest_until, account, extras, page, paused, settings, links}` |
 | `POST /guest` | `{}` | as `/me`; `sign_in_required` at a limit or when switched off |
 | `POST /extras` | `{profiles}` | as `/me`; gives the game a port for each that has none |
-| `POST /link` | `{}` | `{url, expires_in}`: the mod opens it in the browser |
+| `POST /link` | `{then?}` | `{url, expires_in}`: the mod opens it in the browser. `then: "discord"`: once signed in, the website goes on to posting the game in Discord |
 
 - Proof context: `"overlobby mod api v1"`, u16 length and bytes of the challenge id,
   the 32-byte nonce, then one SHA-256 over `kind` (`"world"` or `"server"`),
@@ -323,6 +323,10 @@ Besides these, only when a person presses the button to match a world's mods (13
   most 200, of mods that only their player notices, besides those the mod knows (13.7). `free_up_space`:
   whether the owner of a shared world is offered to take unused land out of it. `ultra_world_bytes`: how large a
   world may be with our paid plan, or null. The mod keeps the last answer in a file. This never comes from a location.
+- `links`: `{invite_url, discord_url, powered_by}`, or null without a game. `invite_url`: the page where friends
+  join, for "Copy invite". `discord_url`: where the owner sets up its posts in Discord, or null. `powered_by`:
+  whether friends read "Powered by overlobby.com" in the server list and as the host closes the world. The mod
+  takes only `https` links, at `overlobby.com` or a name below it; for `invite_url` also at a name that begins `join.`.
 - After `/link`, `/me` every 3 seconds until `status` is `account` or the link ends.
   The mod opens the URL only if it is `https` at `overlobby.com` or a name below it.
   The URL is in no log. Only a server shows it, in its console and in a file only its user can read,
@@ -358,11 +362,11 @@ is taken as still so.
 | `POST /worlds/{id}/on` | owner | `{}` | `{world}`: sharing on again, before `delete_at`, at this computer's game, where its players are; the address kept for it before is retired, unless it is a computer's game again. With no game here: at the address kept for it, or the game that went back to the computer it was turned on at, unless that computer is online at it (`409 conflict`) |
 
 - `world`: `{id, game, address, name, role, owner, order, forced_save_s, discord,
-  mods_hash, size_limit, delete_at, state}`. `id` is the world's 32 hex digits, `game` the
+  mods_hash, size_limit, delete_at, state, links}`. `id` is the world's 32 hex digits, `game` the
   id of its game in OPEN and GAMES (decimal string), `address` its game's hostname, `role`
   `owner` or `trusted`, `owner` a display name, `order` this account's place among those
   who may host (0 is the owner), `delete_at` Unix seconds or null (13.6), `state` `shared`
-  or `off`.
+  or `off`, `links` as in `/me`.
 - `mods`: the mod list of 13.7 without `hash` and `proposals`; the API computes the hash.
 - The keys of the account's mods are the world's keys (13.6), at most 2 per person.
   Signing in on another computer adds its key within 10 seconds; with 2 already, the one

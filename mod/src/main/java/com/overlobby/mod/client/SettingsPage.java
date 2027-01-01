@@ -47,6 +47,9 @@ final class SettingsPage extends Page {
         if (world.sharing().isShared()) {
             all.add(new Entry(Words.get("location.button", location()), true, () -> Ui.show(new LocationPage(world, this))));
         }
+        if (world.sharing().isShared() && !world.pages().discord().isEmpty()) {
+            all.add(new Entry(Words.get("settings.discord"), true, this::discord));
+        }
         boolean on = ShareSwitch.on(world);
         World w = on ? SharedScreens.hosted() : null;
         if (w != null) all.add(new Entry(Words.get("rewind.button"), true, () -> Ui.show(new RewindPage(w.id(), w.name(), this))));
@@ -90,6 +93,18 @@ final class SettingsPage extends Page {
         int y = top + (all.size() + 1) / 2 * ROW + 6;
         if (!problem.isEmpty()) lines(y, problem, Ui.AMBER, WIDTH);
         centred(Math.min(height - 28, y + 18), Words.get("friends.done"), this::onClose);
+    }
+
+    /** On the website: Discord's own screen asks where to post. It needs an account, so a guest signs in first. */
+    private void discord() {
+        if (ShareSwitch.on(world) || !world.state().account().isEmpty()) {
+            Ui.browse(URI.create(world.pages().discord()));
+            return;
+        }
+        Ui.show(new AskPage(Words.get("settings.discord.title"), Words.get("settings.discord.line"), Words.get("sign_in"), () -> {
+            Ui.show(this);
+            Hosts.signIn(true);
+        }, this));
     }
 
     private void stopSharing(World w) {

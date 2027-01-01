@@ -6,6 +6,7 @@
     smoke/run.sh voice 26.4 fabric 0.20.1 --mod VOICECHAT.jar
     smoke/run.sh server 26.4 fabric 0.20.1
     smoke/run.sh server 26.4 paper latest
+    smoke/run.sh words 26.4 fabric 0.20.1 [--shots FOLDER]
     smoke/run.sh worlds 26.4 fabric 0.20.1 [--shots FOLDER]
     smoke/run.sh again 26.4 fabric 0.20.1
     smoke/run.sh minimap 26.4 neoforge 26.4.0.34-beta --mod JOURNEYMAP.jar --mod FERRITECORE.jar
@@ -17,7 +18,8 @@
 client: one player opens a world; a second one, without any mod, joins, waits, is let in, removed and
 blocked. own: the host goes on playing from another computer, and back;
 ownlost: that one vanishes; ownrace: both want the world at once. voice: the same with the voice chat mod. server: a dedicated server starts and answers its
-command. worlds: every screen of co-hosting, against sample worlds, with a second player who has the
+command. words: the Friends screen in every language, the invite, Discord, and what a friend with another language reads
+in the server list and as they are put out. worlds: every screen of co-hosting, against sample worlds, with a second player who has the
 mod and a third who is new to it (fresh: only that one). again: a world a friend joined goes online by itself, also after
 the game was closed, until the host goes offline; and from 26.2 on, who hosts is said as the game starts, and a world
 somebody else just opened is joined. minimap: a player-side mod only the host has is not asked for, and another mod is. lacks: a world played with a
@@ -49,12 +51,12 @@ from game import Box, CACHE, client_command, server_command
 HERE = pathlib.Path(__file__).resolve().parent
 # The id FakeWorlds gives the world Anna shares.
 OURS_ID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
-TEXTS = HERE.parent / "shared/src/main/resources/com/overlobby/shared/en_us.properties"
+TEXTS = HERE.parent / "shared/src/main/resources/com/overlobby/shared"
 
 
-def text(key):
+def text(key, language="en_us"):
     """One of the mod's texts, as the game shows it."""
-    for line in TEXTS.read_text(encoding="utf-8").splitlines():
+    for line in (TEXTS / f"{language}.properties").read_text(encoding="utf-8").splitlines():
         if line.startswith(key + "="):
             return line[len(key) + 1:]
     raise KeyError(key)
@@ -127,14 +129,21 @@ def status(port):
 
 
 class Player:
-    def __init__(self, test, name, loader, display, extra=(), remote=False, mods=(), props=None, computer=None, account=None):
+    def __init__(self, test, name, loader, display, extra=(), remote=False, mods=(), props=None, computer=None, account=None,
+                 language="en_us", servers=""):
         self.test, self.name, self.display = test, name, display
         self.folder = test.work / (computer or name)
         (self.folder / "mods").mkdir(parents=True, exist_ok=True)
         (self.folder / "options.txt").write_text(
-            "lang:en_us\nonboardAccessibility:false\nskipMultiplayerWarning:true\njoinedFirstServer:true\n"
+            f"lang:{language}\n"
+            "onboardAccessibility:false\nskipMultiplayerWarning:true\njoinedFirstServer:true\n"
             "tutorialStep:none\nrenderDistance:2\nsimulationDistance:5\nmaxFps:20\nguiScale:2\npauseOnLostFocus:false\n"
             "soundCategory_master:0.0\nnarrator:0\n")
+        if servers:
+            # As the game writes its list: one entry, without compression.
+            put = lambda s: struct.pack(">H", len(s)) + s.encode()
+            entry = b"\x08" + put("name") + put("A friend") + b"\x08" + put("ip") + put(servers) + b"\0"
+            (self.folder / "servers.dat").write_bytes(b"\x0a\0\0\x09" + put("servers") + b"\x0a" + struct.pack(">i", 1) + entry + b"\0")
         # The loader's own first window needs better graphics than a container has.
         (self.folder / "config").mkdir(exist_ok=True)
         (self.folder / "config/fml.toml").write_text("earlyWindowControl = false\n")
@@ -1954,6 +1963,95 @@ class Test:
             raise Failed(f"{name} came in")
         time.sleep(1.5)
 
+    def words(self):
+        host = self.host()
+        host.ask("back")
+        host.ask("pause")
+        host.click("Friends")
+        host.click("Go online")
+        port = self.port(host)
+        host.on_screen("Copied")
+        address = host.ask("clipboard")
+        host.on_screen("Copy address", 20)
+        host.click("Copy invite")
+        host.on_screen("Copied")
+        invite = host.ask("clipboard")
+        if invite != f"Join my Minecraft world: https://join.example.com/cozy-otter-4821 / Or add this under Multiplayer, in Minecraft Java {self.mc}: / {address}":
+            raise Failed("the invite reads: " + invite)
+        host.on_screen("Copy invite", 20)
+        ok("invite copied")
+
+        for language in sorted(p.stem for p in TEXTS.glob("*.properties")):
+            host.ask("language " + language)
+            time.sleep(0.5)
+            # A screen has its texts from when it was opened.
+            host.ask("back")
+            host.ask("pause")
+            time.sleep(0.5)
+            host.click(text("friends.button", language))
+            host.shot("words-friends-" + language)
+            host.click(text("friends.settings", language))
+            host.on_screen(text("settings.discord", language))
+            host.shot("words-settings-" + language)
+        ok("every language")
+        host.ask("language en_us")
+        host.ask("back")
+        host.ask("pause")
+        host.click("Friends")
+        host.click("Settings")
+        host.click(text("settings.discord"))
+        host.on_screen("AskPage") if self.at_least(26, 1) else time.sleep(1)
+        host.shot("words-discord")
+        host.click("Sign in")
+        wait("signs in for Discord", lambda: "signIn for Discord" in host.ask("calls"), 10)
+        ok("Discord asks a guest to sign in")
+
+        # The friend's game is Polish, the host's German.
+        host.ask("language de_de")
+        answer = status(port)
+        for part in (text("join.motd", "de_de"), "Powered by ", "overlobby.com"):
+            if part not in json.dumps(json.loads(answer), ensure_ascii=False):
+                raise Failed(f"{part!r} is not in the server list: {answer}")
+        host.ask("core powered false")
+        if "Powered" in status(port):
+            raise Failed("the server list shows it for a host who pays")
+        host.ask("core powered true")
+        ok("server list")
+        looks = Player(self, "cara", "vanilla", 94, servers=f"127.0.0.1:{port}")
+        friend = Player(self, "mossy_kay", self.loader, 92, remote=True, language="pl_pl")
+        friend.on_screen("Minecraft Realms", 240)
+        time.sleep(15)
+        for what, key, powered in (("kicked", "join.removed", False), ("closed", "closing.quit", True)):
+            friend.ask(f"connect 127.0.0.1:{port}")
+            self.enters(host, "the friend is in")
+            time.sleep(6)
+            if what == "kicked":
+                # Multiplayer is the button under Singleplayer.
+                looks.shot("words-title")
+                looks.key("Tab")
+                looks.key("Tab")
+                looks.key("Return")
+                time.sleep(12)
+                looks.shot("words-server-list")
+                host.ask("language en_us")
+                host.ask("back")
+                host.ask("pause")
+                host.click("Friends")
+                host.click("mossy_kay")
+                host.click("Kick")
+            else:
+                host.ask("back")
+                host.ask("pause")
+                host.click("Save and Quit")
+            reads = text(key, "pl_pl")
+            # Not the host's log: a game that closes often ends before it writes who left.
+            shown = wait(f"{what}: {reads!r}", lambda: reads in (seen := friend.try_ask("texts")) and seen, 30)
+            if ("Powered by overlobby.com" in shown) != powered:
+                raise Failed(f"{what}: the friend reads {shown!r}")
+            time.sleep(1.5)
+            friend.shot("words-friend-" + what)
+            ok(f"{what}: {reads}")
+
     def server(self):
         folder = self.work / "server"
         mods = folder / ("plugins" if self.loader == "paper" else "mods")
@@ -2016,7 +2114,7 @@ class Test:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("side", choices=["client", "own", "ownlost", "ownrace", "voice", "server", "worlds", "fresh", "again", "minimap", "lacks", "mapless",
+    parser.add_argument("side", choices=["client", "own", "ownlost", "ownrace", "voice", "server", "words", "worlds", "fresh", "again", "minimap", "lacks", "mapless",
                                          "waypoints", "cleanup"])
     parser.add_argument("mc")
     parser.add_argument("loader", choices=["fabric", "neoforge", "forge", "paper"])

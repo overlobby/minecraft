@@ -120,7 +120,7 @@ final class RewindPage extends Page {
             // "Before a rewind" needs the room of two columns.
             boolean wide = isToday || day.getValue().stream().anyMatch(RewindPage::beforeRewind);
             int per = wide ? 2 : 3;
-            lines.add(new Line(dayName(day.getKey(), today), List.of(), per, isToday));
+            lines.add(new Line(capital(dayName(day.getKey(), today)), List.of(), per, isToday));
             List<Mark> ms = day.getValue();
             for (int i = 0; i < ms.size(); i += per) lines.add(new Line("", ms.subList(i, Math.min(ms.size(), i + per)), per, isToday));
         }
@@ -186,8 +186,13 @@ final class RewindPage extends Page {
     private static String dayName(LocalDate day, LocalDate today) {
         if (day.equals(today)) return Words.get("rewind.today");
         if (day.equals(today.minusDays(1))) return Words.get("rewind.yesterday");
-        if (day.isAfter(today.minusDays(7))) return day.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.ENGLISH);
-        return day.getDayOfMonth() + " " + day.getMonth().getDisplayName(TextStyle.SHORT, Locale.ENGLISH);
+        if (day.isAfter(today.minusDays(7))) return day.getDayOfWeek().getDisplayName(TextStyle.FULL, Words.locale());
+        return Times.day(day);
+    }
+
+    /** Many languages write their weekdays small. */
+    private static String capital(String text) {
+        return text.substring(0, 1).toUpperCase(Locale.ROOT) + text.substring(1);
     }
 
     /** "10 minutes ago" for a recent save today, else its time. */
@@ -197,15 +202,14 @@ final class RewindPage extends Page {
         if (today && ago >= 0 && ago < RECENT_S) {
             if (ago < 60) return Words.get("rewind.now");
             // "an hour ago" begins a button: "An hour ago".
-            String text = Words.get("rewind.ago", Times.span(ago));
-            return text.substring(0, 1).toUpperCase(Locale.ROOT) + text.substring(1);
+            return capital(Words.get("rewind.ago", Times.span(ago)));
         }
         return Times.clock(m.at(), m.at() * 1000, ZoneId.systemDefault());
     }
 
     /** The save's time in a question: "17:00" today, "yesterday 22:00" or "Tuesday 21:00" before. */
     private static String when(Mark m) {
-        if (beforeRewind(m)) return Words.get("rewind.before").toLowerCase(Locale.ROOT) + ", " + clockOf(m);
+        if (beforeRewind(m)) return Words.get("rewind.before.inside") + ", " + clockOf(m);
         return clockOf(m);
     }
 

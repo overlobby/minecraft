@@ -130,6 +130,12 @@ public final class Gate {
         return WorldSide.isShared() && isLocal(connection);
     }
 
+    /** Whether the server list and who is put out read "Powered by overlobby.com". */
+    public static boolean poweredBy() {
+        WorldSide world = WorldSide.current();
+        return world != null && world.pages().poweredBy();
+    }
+
     /** Whether this is the world opened here, and friends can join it through us. */
     static boolean isOnline(MinecraftServer server) {
         WorldSide world = WorldSide.of(server);

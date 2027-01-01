@@ -154,10 +154,10 @@ public final class DedicatedSide implements ServerSide.Game {
     }
 
     @Override
-    public void kick(UUID id, String text) {
+    public void kick(UUID id, String key) {
         server.execute(() -> {
             ServerPlayer player = server.getPlayerList().getPlayer(id);
-            if (player != null) Game.kick(player, text);
+            if (player != null) Game.kick(player, key);
         });
     }
 }

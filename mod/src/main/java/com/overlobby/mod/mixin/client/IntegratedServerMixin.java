@@ -21,6 +21,12 @@ abstract class IntegratedServerMixin {
         if (info.getReturnValue()) WorldSide.loaded(overlobby$self());
     }
 
+    /** On the server's thread, as the game does with what comes next. */
+    @Inject(method = "halt", at = @At("HEAD"), require = 0)
+    private void overlobby$closing(boolean wait, CallbackInfo info) {
+        overlobby$self().executeBlocking(() -> WorldSide.closing(overlobby$self()));
+    }
+
     //? if >=26.2 {
     @Inject(
             method = "publishServer(Lnet/minecraft/server/MinecraftServer$MultiplayerScope;I)Z",

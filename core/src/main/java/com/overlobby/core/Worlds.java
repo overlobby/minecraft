@@ -73,10 +73,18 @@ public interface Worlds {
      * @param savedAt     Unix seconds of its last save, 0 unknown (unlike {@link Save#savedAt}, which is in ms)
      * @param shared      false: sharing is off ({@link #off}); {@link #on} turns it on again
      * @param discord     whether "Ben is hosting now" goes to the group's Discord
+     * @param pages       where people go for it
      */
     record World(String id, long game, String address, String name, Role role, String owner, int order,
             int forcedSaveS, String modsHash, long sizeLimit, long deleteAt, String hostedBy, boolean hostKnown,
-            long savedAt, boolean shared, boolean discord) {}
+            long savedAt, boolean shared, boolean discord, Overlobby.Pages pages) {
+        public World(String id, long game, String address, String name, Role role, String owner, int order,
+                int forcedSaveS, String modsHash, long sizeLimit, long deleteAt, String hostedBy, boolean hostKnown,
+                long savedAt, boolean shared, boolean discord) {
+            this(id, game, address, name, role, owner, order, forcedSaveS, modsHash, sizeLimit, deleteAt, hostedBy, hostKnown,
+                    savedAt, shared, discord, Overlobby.Pages.NONE);
+        }
+    }
 
     /** Asks for the list again; {@code minecraft} is the account the game is signed in with (PROTOCOL 13.6). */
     void refresh(UUID minecraft);

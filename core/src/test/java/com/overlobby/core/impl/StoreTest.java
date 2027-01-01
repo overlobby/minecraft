@@ -128,7 +128,8 @@ class StoreTest {
     @Test
     void whatIsRememberedComesBackAndNonsenseDoesNot() throws Exception {
         Store.Remembered r = new Store.Remembered("fra", "a.example.net", List.of(List.of(1, 2), List.of(3)),
-                new Tuning(2, 4_000, 60, 1 << 19), new Overlobby.Offer(false, 5L << 30, Set.of("zoomify", "just_zoom")));
+                new Tuning(2, 4_000, 60, 1 << 19), new Overlobby.Offer(false, 5L << 30, Set.of("zoomify", "just_zoom")),
+                new Overlobby.Pages("https://join.example.net/a", "https://overlobby.com/tunnels/a/discord?post=1", false));
         store().remember(r);
         assertEquals(r, store().remembered());
         Path f = dir.resolve("home/state.properties");
@@ -142,6 +143,8 @@ class StoreTest {
         Files.writeString(f, "tuning=9,1,,99999999999,7\nplayer_mods=ok,No Id\n");
         assertEquals(Store.Remembered.NOTHING.tuning(new Tuning(2, 3_000, 200, 2 << 20)).offer(new Overlobby.Offer(true, 20L << 30, Set.of("ok"))),
                 store().remembered());
+        Files.writeString(f, "invite=http\\://join.example.net/a\ndiscord=https\\://evil.example/tunnels/a\n");
+        assertEquals(Store.Remembered.NOTHING, store().remembered());
         Files.writeString(f, "address=evil \\u00a7c\nsite=lon\n");
         assertEquals(Store.Remembered.NOTHING.site("lon"), store().remembered());
     }

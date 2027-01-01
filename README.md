@@ -62,8 +62,13 @@ A server sees each player's real address, Bedrock players included, so bans by a
 
 ## The Friends screen
 
-It shows your address, **Copy address**, and who is playing. Click a head or a name for the rest: Co-host, Kick,
+It shows your address and who is playing. **Copy invite** copies a link and the address, to paste in any chat;
+**Copy address** only the address. Click a head or a name for the rest: Co-host, Kick,
 Block and commands. **Settings** has Ask to join, Location, Add a co-host, Rewind, who is blocked, and Go offline.
+**Post in Discord** tells a channel you choose when your world is open.
+
+The mod speaks the language Minecraft is set to: English, French, German, Japanese, Korean, Polish, Brazilian Portuguese or
+Spanish. Any other reads English.
 
 When a friend can't get in, a note says why: another version of Minecraft, an account it couldn't
 confirm, or missing mods.

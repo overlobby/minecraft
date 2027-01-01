@@ -73,6 +73,7 @@ public final class SharedScreens {
     /** On every tick of the game. */
     static void tick() {
         start();
+        Words.language(Ui.game().options.languageCode);
         // Who used shared worlds here, or is signed in, sees the list at once; anyone else's game goes
         // online when asked.
         boolean signed = Local.signedIn();

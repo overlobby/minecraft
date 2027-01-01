@@ -1,6 +1,7 @@
 package com.overlobby.mod;
 
 import com.mojang.authlib.GameProfile;
+import com.overlobby.shared.Words;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
@@ -88,8 +89,38 @@ public final class Game {
         *///?}
     }
 
-    static void kick(ServerPlayer player, String why) {
-        player.connection.disconnect(text(why));
+    /** Puts them out with one of our texts, in their own language. */
+    static void kick(ServerPlayer player, String key, Object... values) {
+        player.connection.disconnect(said(player, key, values));
     }
 
+    /** As the host closes the world. */
+    static void closed(ServerPlayer player, boolean poweredBy, String key, Object... values) {
+        MutableComponent why = said(player, key, values);
+        player.connection.disconnect(poweredBy ? why.append("\n\n").append(poweredBy()) : why);
+    }
+
+    private static MutableComponent said(ServerPlayer player, String key, Object... values) {
+        return text(Words.in(language(player), key, values));
+    }
+
+    /** The language their game is set to, as it said; empty: not known. */
+    private static String language(ServerPlayer player) {
+        //? if >=1.20.2 {
+        return player.clientInformation().language();
+        //?} else {
+        /*return (Object) player instanceof Speaks one ? one.overlobby$language() : "";
+        *///?}
+    }
+
+    /** The same words and colours as our locations show; not translated. */
+    private static MutableComponent poweredBy() {
+        return text("Powered by ").withStyle(ChatFormatting.DARK_GRAY).append(text("overlobby.com").withStyle(ChatFormatting.AQUA));
+    }
+
+    /** What the server list shows of a world: nobody's language is known there, so the host's. */
+    public static MutableComponent listed(boolean poweredBy) {
+        MutableComponent line = text(Words.get("join.motd"));
+        return poweredBy ? line.append("\n").append(poweredBy()) : line;
+    }
 }

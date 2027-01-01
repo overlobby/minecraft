@@ -301,6 +301,9 @@ class CoreTest extends WholeCore {
         CompletableFuture<URI> link = new CompletableFuture<>();
         o.signIn(link::complete);
         assertEquals("https://localhost/mod#abc", link.get(10, TimeUnit.SECONDS).toString());
+        CompletableFuture<URI> discord = new CompletableFuture<>();
+        o.signIn(discord::complete, () -> {}, true);
+        assertEquals("https://localhost/mod?then=discord#abc", discord.get(10, TimeUnit.SECONDS).toString());
         net.api.status = "account";
         net.api.account = "Al\u00a7cex";
         net.api.address = "frank.example.net";

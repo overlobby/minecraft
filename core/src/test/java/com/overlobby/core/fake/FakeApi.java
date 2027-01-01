@@ -52,6 +52,8 @@ public final class FakeApi implements AutoCloseable {
     public volatile boolean paused;
     /** JSON of {@code settings} in {@code /me}; null: it is not there. */
     public volatile String settings;
+    /** The object, or null: the API doesn't say it. */
+    public volatile String links;
     /** In place of every answer but those that prove the key: status and code. */
     public volatile String fail;
     /** In place of making a guest. */
@@ -172,7 +174,7 @@ public final class FakeApi implements AutoCloseable {
                 while (names.find()) ports.putIfAbsent(names.group(1), 24454 + ports.size());
                 me(x);
             }
-            case "POST /link" -> say(x, 200, "{\"url\":\"https://localhost/mod#abc\",\"expires_in\":600}");
+            case "POST /link" -> say(x, 200, "{\"url\":\"https://localhost/mod" + (body.contains("discord") ? "?then=discord" : "") + "#abc\",\"expires_in\":600}");
             case "GET /worlds" -> say(x, 200, worlds);
             default -> {
                 // Turned on or off: the first world listed, its answer as the list has it.
@@ -221,7 +223,7 @@ public final class FakeApi implements AutoCloseable {
         say(x, 200, "{\"status\":\"" + status + "\",\"address\":" + quoted(address) + ",\"guest_until\":" + (guestUntil == 0 ? "null" : guestUntil)
                 + ",\"account\":" + quoted(account) + ",\"extras\":[" + ports.entrySet().stream().map(e -> "{\"profile\":\"" + e.getKey() + "\",\"port\":" + e.getValue() + "}").collect(Collectors.joining(","))
                 + "],\"page\":" + (page == null ? "null" : "{\"profile\":\"bluemap\",\"url\":\"" + page + "\"}")
-                + ",\"paused\":" + paused + (settings == null ? "" : ",\"settings\":" + settings) + "}");
+                + ",\"paused\":" + paused + (settings == null ? "" : ",\"settings\":" + settings) + (links == null ? "" : ",\"links\":" + links) + "}");
     }
 
     private static String quoted(String s) {
