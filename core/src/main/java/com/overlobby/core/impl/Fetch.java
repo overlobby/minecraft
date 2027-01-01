@@ -246,7 +246,7 @@ final class Fetch {
                 if (c == null) throw new NoWay();
             }
         }
-        return build(folder, c, sizeLimit, progress);
+        return build(folder, m, c, sizeLimit, progress);
     }
 
     /**
@@ -378,8 +378,11 @@ final class Fetch {
     /**
      * Builds the copy anew in a folder of ours, so that the game's world list never shows it half done, and
      * then swaps it in. Next to the world only when ours is on another disk, as a folder is moved only within one.
+     * What is never uploaded moves along from the old folder ({@link Copier#carry}).
+     *
+     * @param from the manifest of the copy it replaces
      */
-    private Manifest build(Path folder, Chain c, long sizeLimit, Progress progress) throws IOException, Bytes.Malformed {
+    private Manifest build(Path folder, Manifest from, Chain c, long sizeLimit, Progress progress) throws IOException, Bytes.Malformed {
         Files.createDirectories(work);
         if (folder.getParent() != null) Files.createDirectories(folder.getParent());
         boolean beside = folder.getParent() == null || !Files.getFileStore(work).equals(Files.getFileStore(folder.getParent()));
@@ -387,6 +390,8 @@ final class Fetch {
         Path old = beside ? folder.resolveSibling(folder.getFileName() + Scanner.TEMP_PREFIX + "old") : work.resolve("old");
         // A swap that failed both ways left the world aside, and the next one would delete it: it goes back first.
         if (!Files.exists(folder, LinkOption.NOFOLLOW_LINKS) && Files.isDirectory(old, LinkOption.NOFOLLOW_LINKS)) PrivateFiles.place(old, folder);
+        // Left by a build that did not move everything along: what still has no place is kept with its world.
+        if (Files.exists(old, LinkOption.NOFOLLOW_LINKS) && !Copier.carry(old, folder, null)) Copier.aside(old, folder);
         long limit = sizeLimit > 0 ? sizeLimit : MAX_WORLD;
         Copier.deleteAll(staging);
         Path blobFile = work.resolve("blob");
@@ -397,6 +402,12 @@ final class Fetch {
             Manifest m = write(staging, won, blob);
             m.head = c.newestFirst.isEmpty() ? c.summary.pack() : c.newestFirst.get(0).pack();
             swapIn(staging, folder, old);
+            dropOld(old, folder, path -> {
+                // Grown past the limit here since it was stored; another host's later one is newer.
+                Manifest.FileState had = from.files.get(path);
+                Manifest.FileState stored = m.files.get(path);
+                return stored == null || had != null && (stored.seq() <= had.seq() || MessageDigest.isEqual(stored.sha(), had.sha()));
+            });
             Files.deleteIfExists(work.resolve(PATCHING));
             // The folder is now what the manifest says, as after a save's read (Scanner): the next save
             // skips what kept its time, and reads again what has a time of this second or the one before.
@@ -550,10 +561,14 @@ final class Fetch {
             }
             throw e;
         }
+    }
+
+    /** Deletes the old folder, once what is never uploaded is in the new one. */
+    private static void dropOld(Path old, Path folder, Predicate<String> over) {
         try {
-            Copier.deleteAll(old);
+            if (Copier.carry(old, folder, over)) Copier.deleteAll(old);
         } catch (IOException e) {
-            // The world is in place; the next build deletes what is left of the old one first.
+            // The world is in place; the next build takes what is left of the old one first.
         }
     }
 

@@ -1125,7 +1125,8 @@ host that comes later never does it. When the API rolls back itself, it ends the
 may join, kept with the world so it holds whoever hosts. `version` starts at 0. The holder
 writes it after each change with `POST /access`, naming the `version` it read; the gate
 stores it with `version` + 1 if the stored one is still that, else `conflict`. With nobody
-holding the lock, the API writes it by the same rule to let a player in (13.8).
+holding the lock, the API writes it by the same rule to let a player in (13.8). A change
+that did not reach the gate counts at the holder, which sends it again while it hosts.
 
 ## 14. Files
 
@@ -1143,6 +1144,10 @@ These are never put in a pack, and the mod names each in a warning:
 4. A file over 64 MiB, and one that changed while it was read.
 
 `region`, `entities` and `poi` folders go as chunks (13.1), never as files.
+
+What is left out is not gone: a file stored before it was left out stays stored as it was,
+and a copy that is built anew (13.4) keeps the files that were only on its computer. A
+folder that lost its `level.dat` is not read for a pack.
 
 ### 14.2 Names from storage
 

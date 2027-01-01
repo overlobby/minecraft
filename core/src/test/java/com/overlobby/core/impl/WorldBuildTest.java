@@ -267,6 +267,91 @@ class WorldBuildTest {
         assertEquals(WorldFilesTest.contents(annaWorld), WorldFilesTest.contents(benWorld));
     }
 
+    private static void huge(Path file, int first) throws IOException {
+        try (FileChannel c = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
+            c.write(ByteBuffer.wrap(new byte[] {(byte) first}), 0);
+            c.write(ByteBuffer.wrap(new byte[1]), Pack.MAX_FILE);
+        }
+    }
+
+    @Test
+    void aRewindKeepsTheFilesThatNeverGoUp() throws Exception {
+        Files.writeString(annaWorld.resolve("data/grown.dat"), "small");
+        save();
+        change("two");
+        Files.writeString(annaWorld.resolve("data/late.txt"), "after the mark");
+        save();
+        WorldState.State s = state();
+        Manifest two = fetch.bringTo(benWorld, new Manifest(), s.lock().whole(), s, 0, (d, t) -> {}, x -> {});
+        Files.writeString(benWorld.resolve("data/mod.sqlite"), "the only one");
+        Files.createDirectories(benWorld.resolve("somemod/deep"));
+        Files.writeString(benWorld.resolve("somemod/deep/store.db"), "the only one");
+        Files.createDirectories(benWorld.resolve("DistantHorizons"));
+        Files.writeString(benWorld.resolve("DistantHorizons/data.bin"), "cache");
+        Files.writeString(benWorld.resolve("session.lock"), "lock");
+        huge(benWorld.resolve("data/huge.dat"), 7);
+        huge(benWorld.resolve("data/grown.dat"), 8);
+
+        Manifest one = fetch.bringTo(benWorld, two, "0000000000000001-0000000000000001", s, 0, (d, t) -> {}, x -> {});
+        assertEquals("raids", Files.readString(benWorld.resolve("data/raids.dat")), "rewound");
+        assertFalse(Files.exists(benWorld.resolve("data/late.txt")), "what goes up is as at the mark");
+        assertFalse(Files.exists(benWorld.resolve("session.lock")));
+        assertEquals("the only one", Files.readString(benWorld.resolve("data/mod.sqlite")));
+        assertEquals("the only one", Files.readString(benWorld.resolve("somemod/deep/store.db")));
+        assertEquals("cache", Files.readString(benWorld.resolve("DistantHorizons/data.bin")));
+        for (String f : List.of("data/huge.dat", "data/grown.dat")) assertEquals(Pack.MAX_FILE + 1L, Files.size(benWorld.resolve(f)), f);
+        assertTrue(Copier.matches(benWorld, one, WorldFilesTest.LEVEL), "still our copy");
+        assertFalse(Files.exists(dir.resolve("ben-work/old")));
+    }
+
+    @Test
+    void whatFoundNoPlaceInTheLastBuildIsKeptAsAWorldOfItsOwn() throws Exception {
+        save();
+        WorldState.State s = state();
+        fetch.bringTo(benWorld, new Manifest(), s.lock().whole(), s, 0, (d, t) -> {}, x -> {});
+        // A build that could not move a database along; the mod made a new one since.
+        Files.writeString(benWorld.resolve("data/mod.sqlite"), "new");
+        Files.createDirectories(dir.resolve("ben-work/old/data"));
+        Files.writeString(dir.resolve("ben-work/old/data/mod.sqlite"), "the old one");
+        Files.writeString(dir.resolve("ben-work/old/data/other.sqlite"), "free");
+        fetch.bringTo(benWorld, new Manifest(), s.lock().whole(), s, 0, (d, t) -> {}, x -> {});
+        assertEquals("new", Files.readString(benWorld.resolve("data/mod.sqlite")));
+        assertEquals("free", Files.readString(benWorld.resolve("data/other.sqlite")));
+        assertFalse(Files.exists(dir.resolve("ben-work/old")));
+        try (var d = Files.newDirectoryStream(benWorld.getParent(), benWorld.getFileName() + " - copy *")) {
+            assertEquals("the old one", Files.readString(d.iterator().next().resolve("data/mod.sqlite")));
+        }
+    }
+
+    @Test
+    void aFileOnlyPackedAgainIsNotWrittenOverTheOneThatGrew() throws Exception {
+        Files.writeString(annaWorld.resolve("data/grown.dat"), "small");
+        save();
+        WorldState.State s = state();
+        Manifest m = fetch.bringTo(benWorld, new Manifest(), s.lock().whole(), s, 0, (d, t) -> {}, x -> {});
+        huge(benWorld.resolve("data/grown.dat"), 8);
+        List<Pack.Entry> again = List.of(Pack.Entry.file("data/grown.dat", 0, 5, m.files.get("data/grown.dat").sha()));
+        Copier.apply(benWorld, m, again, java.util.Map.of("data/grown.dat", 9L), e -> "small".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(Pack.MAX_FILE + 1L, Files.size(benWorld.resolve("data/grown.dat")));
+        assertEquals(9, m.files.get("data/grown.dat").seq());
+    }
+
+    @Test
+    void anotherHostsLaterFileIsNotReplacedByAnOldLargeOne() throws Exception {
+        Files.writeString(annaWorld.resolve("data/grown.dat"), "small");
+        save();
+        WorldState.State s = state();
+        Manifest m = fetch.bringTo(benWorld, new Manifest(), s.lock().whole(), s, 0, (d, t) -> {}, x -> {});
+        huge(benWorld.resolve("data/grown.dat"), 8);
+        Files.writeString(annaWorld.resolve("data/grown.dat"), "later");
+        save();
+        s = state();
+        // As after a patch that failed: built anew, though which files the copy had is known.
+        m.head = "";
+        fetch.bringTo(benWorld, m, s.lock().whole(), s, 0, (d, t) -> {}, x -> {});
+        assertEquals("later", Files.readString(benWorld.resolve("data/grown.dat")));
+    }
+
     @Test
     void aFailedSwapLeavesTheWorldWhereItWas() throws Exception {
         Path world = dir.resolve("world");

@@ -89,6 +89,8 @@ public final class FakeGate implements AutoCloseable {
     public final AtomicInteger lostPointAnswers = new AtomicInteger();
     /** So many {@code GET /access} are answered 503. */
     public final AtomicInteger failAccessReads = new AtomicInteger();
+    /** {@code POST /access} is answered 503. */
+    public volatile boolean failAccessWrites;
     /** {@code GET /marks} lists the kept summaries. */
     public volatile boolean saysSummaries = true;
     /** Releases refused as "unavailable", one each. */
@@ -619,6 +621,7 @@ public final class FakeGate implements AutoCloseable {
                 w.done.add(new LinkedHashMap<>(q));
             }
             case "POST /access" -> {
+                if (failAccessWrites) throw new Refusal(503, "unavailable", Map.of("retry_in", 5L));
                 holder(lock, me, q);
                 if (num(q, "version") != (Long) w.access.get("version")) throw new Refusal(409, "conflict", Map.of("version", w.access.get("version")));
                 w.access.put("version", num(q, "version") + 1);

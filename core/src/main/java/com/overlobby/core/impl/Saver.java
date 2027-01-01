@@ -4,17 +4,21 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.Set;
 
 /**
  * Saving to storage (PROTOCOL 10.3): finds what changed, writes it into packs on this disk, and sends
@@ -23,6 +27,8 @@ import java.util.Properties;
  */
 final class Saver {
     static final long SYNC_AFTER_S = 60;
+    /** A pack nobody listed for this long, ms, is left over. */
+    private static final long LEFT_OVER_AFTER = 86_400_000;
 
     /** A pack made and not yet pointed at. */
     record Pending(String name, long length, byte[] sha, boolean base, boolean continues) {}
@@ -81,11 +87,14 @@ final class Saver {
     }
 
     /**
-     * A point that landed though its answer was lost, before a restart or a release: the lock names the first
-     * pending pack, with its length and hash, so it counts as sent.
+     * A point that landed though its answer was lost, before a restart or a release: the lock names a pending
+     * pack, with its length and hash, so it and those before it count as sent.
      */
     void settle(WorldState.Lock lock) throws IOException {
-        while (lock != null && !pending.isEmpty() && landed(lock, pending.get(0))) pointed();
+        if (lock == null) return;
+        int landed = pending.size() - 1;
+        while (landed >= 0 && !landed(lock, pending.get(landed))) landed--;
+        for (; landed >= 0; landed--) pointed();
     }
 
     /** Whether packs were made and not all pointed at. */
@@ -306,38 +315,48 @@ final class Saver {
         return l.heldBy(gate.publicKey()) && l.term() == term;
     }
 
-    /** The first pending pack is pointed at: it leaves the outbox, and the last one makes the staged manifest the sent one. */
+    /**
+     * The first pending pack is pointed at: it leaves the outbox, and the last one makes the staged manifest the
+     * sent one. The pack goes last: a game killed before that finds it still pending, and {@link #settle} does
+     * this again.
+     */
     private void pointed() throws IOException {
         Pending p = pending.remove(0);
-        Files.deleteIfExists(outbox.resolve(p.name + ".pack"));
         if (pending.isEmpty() && staged != null) {
             sent = staged;
             staged = null;
             sent.save(dir.resolve("sent.manifest"));
-            Files.deleteIfExists(dir.resolve("staged.manifest"));
         }
         savePending();
+        try {
+            if (pending.isEmpty()) Files.deleteIfExists(dir.resolve("staged.manifest"));
+            Files.deleteIfExists(outbox.resolve(p.name + ".pack"));
+        } catch (IOException e) {
+            // Windows, while something reads it: cleanOutbox() deletes it.
+        }
     }
 
     private String firstPrev() throws IOException {
         return Pack.prev(outbox.resolve(pending.get(0).name + ".pack"));
     }
 
-    /** A claim gave a new term: the pending packs get it, and their new names. */
+    /**
+     * A claim gave a new term: the pending packs get it, and their new names. Done again from the start when the
+     * game was killed halfway: {@link #loadPending} finds the packs under either name, still of the old term.
+     */
     private void retag(long term) throws IOException {
         String prev = null;
-        List<Pending> renamed = new ArrayList<>();
-        for (Pending p : pending) {
+        for (int i = 0; i < pending.size(); i++) {
+            Pending p = pending.get(i);
             String name = Fields.packName(Fields.seqOf(p.name), term);
             Path from = outbox.resolve(p.name + ".pack");
-            if (prev != null) Pack.retag(from, term, prev);
-            else Pack.retag(from, term, firstPrev());
-            Files.move(from, outbox.resolve(name + ".pack"), StandardCopyOption.REPLACE_EXISTING);
-            renamed.add(new Pending(name, p.length, Gate.sha256(outbox.resolve(name + ".pack")), p.base, p.continues));
+            Pack.retag(from, term, prev != null ? prev : firstPrev());
+            byte[] sha = Gate.sha256(from);
+            if (!name.equals(p.name)) PrivateFiles.place(from, outbox.resolve(name + ".pack"));
+            // At once: when a later one fails, the next save finds this one under its new name.
+            pending.set(i, new Pending(name, p.length, sha, p.base, p.continues));
             prev = name;
         }
-        pending.clear();
-        pending.addAll(renamed);
         pendingTerm = term;
         if (staged != null) {
             staged.head = prev;
@@ -434,26 +453,62 @@ final class Saver {
         StringWriter w = new StringWriter();
         p.store(w, null);
         Path side = dir.resolve("pending.properties.tmp");
-        Files.writeString(side, w.toString());
+        Files.writeString(side, w.toString(), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE,
+                StandardOpenOption.SYNC);
         PrivateFiles.place(side, f);
+    }
+
+    /** The name a listed pack has now: a {@link #retag} that was cut off may have given it its new one. */
+    private String nameNow(String listed) throws IOException {
+        if (!Fields.isPack(listed)) throw new IOException("pending");
+        if (Files.exists(outbox.resolve(listed + ".pack"))) return listed;
+        try (DirectoryStream<Path> same = Files.newDirectoryStream(outbox, listed.substring(0, 17) + "*.pack")) {
+            for (Path p : same) {
+                String name = p.getFileName().toString().replace(".pack", "");
+                if (Fields.isPack(name) && Fields.termOf(name) > Fields.termOf(listed)) return name;
+            }
+        }
+        throw new IOException("pending");
+    }
+
+    /**
+     * Deletes the packs that are not pending: pointed at, or never finished. Only old ones: another game on this
+     * computer may be writing packs here that it has not listed yet.
+     */
+    private void cleanOutbox() {
+        Set<String> keep = new HashSet<>();
+        for (Pending p : pending) keep.add(p.name + ".pack");
+        try (DirectoryStream<Path> all = Files.newDirectoryStream(outbox)) {
+            for (Path p : all) {
+                if (keep.contains(p.getFileName().toString())) continue;
+                if (System.currentTimeMillis() - Files.getLastModifiedTime(p).toMillis() > LEFT_OVER_AFTER) Files.deleteIfExists(p);
+            }
+        } catch (IOException | DirectoryIteratorException e) {
+            // At the next start.
+        }
     }
 
     private void loadPending() {
         try {
             Path f = dir.resolve("pending.properties");
-            if (!Files.exists(f)) return;
+            if (!Files.exists(f)) {
+                cleanOutbox();
+                return;
+            }
             Properties p = new Properties();
             p.load(new StringReader(Files.readString(f, StandardCharsets.UTF_8)));
             pendingTerm = Long.parseLong(p.getProperty("term"));
             int n = Integer.parseInt(p.getProperty("count"));
             for (int i = 0; i < n && i < 100_000; i++) {
-                String name = p.getProperty(i + ".name");
-                if (!Fields.isPack(name) || !Files.exists(outbox.resolve(name + ".pack"))) throw new IOException("pending");
+                String name = nameNow(p.getProperty(i + ".name"));
                 pending.add(new Pending(name, Long.parseLong(p.getProperty(i + ".length")), HexFormat.of().parseHex(p.getProperty(i + ".sha")),
                         Boolean.parseBoolean(p.getProperty(i + ".base")), Boolean.parseBoolean(p.getProperty(i + ".continues"))));
             }
             staged = Manifest.load(dir.resolve("staged.manifest"));
-            if (!pending.isEmpty() && !pending.get(pending.size() - 1).name.equals(staged.head)) throw new IOException("staged");
+            // By its seq: a retag that was cut off changed the term in only some of the names.
+            if (!pending.isEmpty() && (!Fields.isPack(staged.head)
+                    || Fields.seqOf(staged.head) != Fields.seqOf(pending.get(pending.size() - 1).name))) throw new IOException("staged");
+            cleanOutbox();
         } catch (IOException | RuntimeException e) {
             pending.clear();
             staged = null;

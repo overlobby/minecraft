@@ -11,14 +11,18 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * Writes entries from storage into a world folder: whole files, and chunks into region files that are
@@ -55,12 +59,23 @@ final class Copier {
         for (Pack.Entry e : entries) {
             if (e.key() != null || e.gone()) continue;
             long seq = seqs.getOrDefault(e.path(), 0L);
+            Manifest.FileState was = m.files.get(e.path());
+            if (was != null && MessageDigest.isEqual(was.sha(), e.sha()) && grown(world, e.path())) {
+                // Only packed again: no reason to write over what grew past the limit here since.
+                m.files.put(e.path(), new Manifest.FileState(was.size(), was.modified(), was.length(), was.sha(), seq));
+                continue;
+            }
             byte[] b = data.get(e);
             Path at = writeFile(world, e.path(), b);
             long size = Files.size(at);
             m.files.put(e.path(), new Manifest.FileState(size, Files.getLastModifiedTime(at, LinkOption.NOFOLLOW_LINKS).toMillis(), b.length, e.sha(), seq));
         }
         for (Map.Entry<String, List<Pack.Entry>> r : byRegion.entrySet()) region(world, m, r.getKey(), r.getValue(), seqs, data);
+    }
+
+    private static boolean grown(Path world, String path) throws IOException {
+        Path file = Names.place(world, path);
+        return Files.exists(file, LinkOption.NOFOLLOW_LINKS) && Files.size(file) > Pack.MAX_FILE;
     }
 
     /**
@@ -211,7 +226,8 @@ final class Copier {
                 BasicFileAttributes a = Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
                 if (!a.isRegularFile()) return false;
                 if (a.size() == want.size() && a.lastModifiedTime().toMillis() == want.modified()) continue;
-                if (a.size() > Pack.MAX_FILE) return false;
+                // Left out since it grew (Scanner): what is listed is older, and stays so.
+                if (a.size() > Pack.MAX_FILE) continue;
                 byte[] b = Files.readAllBytes(file);
                 if (Scanner.level(f.getKey())) b = level.without(b);
                 if (!MessageDigest.isEqual(Pack.sha256(b), want.sha())) return false;
@@ -220,6 +236,82 @@ final class Copier {
         } catch (IOException | RuntimeException e) {
             return false;
         }
+    }
+
+    /**
+     * Moves what is never uploaded (PROTOCOL 14.1) from a world's old folder into the one built in its place,
+     * where the place is free: nobody else has it. A file left out only for its size also takes the place of
+     * the stored one that {@code over} gives up. Chunk files and the game's lock file stay behind, as do links
+     * and files over the limit whose place is taken.
+     *
+     * @param over null: every place taken counts as not moved
+     * @return false if something could not be moved: it is still in {@code old}
+     */
+    static boolean carry(Path old, Path folder, Predicate<String> over) throws IOException {
+        return !isRealFolder(old) || carry(old, folder, "", over);
+    }
+
+    private static boolean carry(Path from, Path world, String rel, Predicate<String> over) throws IOException {
+        List<Path> entries = new ArrayList<>();
+        try (DirectoryStream<Path> d = Files.newDirectoryStream(from)) {
+            for (Path p : d) entries.add(p);
+        }
+        boolean all = true;
+        for (Path p : entries) {
+            String name = p.getFileName().toString();
+            String path = rel.isEmpty() ? name : rel + "/" + name;
+            if (name.startsWith(Scanner.TEMP_PREFIX) || name.equals("session.lock")) continue;
+            try {
+                BasicFileAttributes a = Files.readAttributes(p, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                if (isRealFolder(a)) {
+                    boolean whole = Names.leftOut(path) == null && Names.leftOut(path + "/x") != null;
+                    if (!whole || !move(p, world, path, false)) all &= carry(p, world, path, over);
+                } else if (!a.isRegularFile()) {
+                    move(p, world, path, false);
+                } else if (!chunks(rel, name)) {
+                    if (!Names.mayGo(path)) all &= move(p, world, path, false);
+                    else if (a.size() > Pack.MAX_FILE) all &= move(p, world, path, over != null && over.test(path)) || over != null;
+                }
+            } catch (IOException e) {
+                all = false;
+            }
+        }
+        return all;
+    }
+
+    /** Whether it is a file of chunks, which go one by one and not as a file; not in a dimension that is left out. */
+    private static boolean chunks(String folder, String name) {
+        int slash = folder.lastIndexOf('/');
+        if (!Names.CHUNK_FOLDERS.contains(folder.substring(slash + 1)) || Names.region(name) == null && !Names.isExternal(name)) return false;
+        try {
+            Names.checkDimension(slash < 0 ? "" : folder.substring(0, slash));
+            return true;
+        } catch (Bytes.Malformed e) {
+            return false;
+        }
+    }
+
+    /** Moves a world's folder aside as a world of its own, in the same saves. */
+    static Path aside(Path from, Path folder) throws IOException {
+        String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm", Locale.ROOT));
+        Path to = folder.resolveSibling(folder.getFileName() + " - copy " + stamp);
+        for (int i = 2; Files.exists(to, LinkOption.NOFOLLOW_LINKS); i++) to = folder.resolveSibling(folder.getFileName() + " - copy " + stamp + " (" + i + ")");
+        Files.move(from, to);
+        return to;
+    }
+
+    /** False if its place is taken. */
+    private static boolean move(Path p, Path world, String path, boolean over) throws IOException {
+        Path at = world;
+        String[] segments = path.split("/");
+        for (int i = 0; i < segments.length - 1; i++) {
+            at = at.resolve(segments[i]);
+            Names.folder(at);
+        }
+        at = at.resolve(segments[segments.length - 1]);
+        if (Files.exists(at, LinkOption.NOFOLLOW_LINKS) && !(over && Files.isRegularFile(at, LinkOption.NOFOLLOW_LINKS))) return false;
+        PrivateFiles.place(p, at);
+        return true;
     }
 
     /** Removes what a killed write left in the world: our temporary files. Never through a link. */

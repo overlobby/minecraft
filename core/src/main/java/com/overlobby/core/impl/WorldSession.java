@@ -10,10 +10,14 @@ import com.overlobby.core.Worlds.Phase;
 import com.overlobby.core.Worlds.Progress;
 import com.overlobby.core.Worlds.Question;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
@@ -104,6 +108,13 @@ final class WorldSession {
     long accessAsked = Long.MIN_VALUE / 2;
     long accessEvery = 5_000;
     boolean accessReading;
+    /** What the host changed of {@link #access} that the gate doesn't have yet, by what it changes; counted in it. */
+    final Map<String, WorldRequests.Unsent> accessUnsent = new LinkedHashMap<>();
+    /** A change is on its way to the gate; what the website asked meanwhile waits for its turn. */
+    boolean accessSending;
+    final Deque<Runnable> accessWaiting = new ArrayDeque<>();
+    long accessSendAt;
+    long accessSendEvery = 5_000;
 
     WorldSession(String id, Path folder, ModList mods, boolean playing, String address) {
         this.id = id;

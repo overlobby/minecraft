@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -675,6 +676,105 @@ class WorldGateTest {
         ben.copy();
         assertEquals("two: played since", Files.readString(ben.world.resolve("data/raids.dat")));
         assertEquals(WorldFilesTest.contents(anna.world), WorldFilesTest.contents(ben.world));
+    }
+
+    /** {@code file} can't be written after the points of so many saves; then the game is killed, and starts again. */
+    private void stopsAtWriting(String file, int saves) throws Exception {
+        Path blocked = anna.home.resolve("save").resolve(file + ".tmp");
+        fake.onPoint = () -> blocked.toFile().mkdirs();
+        for (int i = 0; i < saves; i++) assertEquals("offline", anna.save().code());
+        fake.onPoint = null;
+        Files.delete(blocked);
+        anna.saver = new Saver(anna.gate, ID, anna.home.resolve("save"));
+        anna.lock = anna.state().lock();
+    }
+
+    private void goesOnFromThere() throws Exception {
+        change(anna.world, "after the restart");
+        Saver.Result r = anna.saveStill((done, total) -> {});
+        assertEquals("", r.code());
+        assertFalse(anna.saver.hasPending());
+        try (var left = Files.list(anna.home.resolve("save/outbox"))) {
+            assertEquals(List.of(), left.toList());
+        }
+        ben.copy();
+        assertEquals("after the restart", Files.readString(ben.world.resolve("data/raids.dat")));
+        assertEquals(WorldFilesTest.contents(anna.world), WorldFilesTest.contents(ben.world));
+    }
+
+    @Test
+    void aGameKilledRightAfterAPointGoesOnFromThatPack() throws Exception {
+        WorldFilesTest.world(anna.world);
+        anna.claim(Map.of());
+        anna.save();
+        change(anna.world, "one");
+        stopsAtWriting("sent.manifest", 1);
+        assertEquals(pack(2), anna.lock.head(), "it was pointed at");
+        goesOnFromThere();
+    }
+
+    @Test
+    void aGameKilledInTheMiddleOfAFirstUploadGoesOnFromThatPart() throws Exception {
+        WorldFilesTest.world(anna.world);
+        anna.claim(Map.of());
+        anna.saver.packBytes = 1;
+        stopsAtWriting("pending.properties", 2);
+        assertEquals(pack(2), anna.lock.head());
+        assertNull(anna.lock.whole(), "a part of the upload");
+        assertTrue(anna.saver.hasPending());
+        goesOnFromThere();
+        assertEquals(1, w.lines.stream().filter(l -> l.get("flags") instanceof Map<?, ?> f && Boolean.TRUE.equals(f.get("base"))).count(), "not from the start");
+    }
+
+    @Test
+    void aGameKilledWhileItsPacksGetANewTermKeepsThem() throws Exception {
+        WorldFilesTest.world(anna.world);
+        anna.claim(Map.of());
+        anna.saver.packBytes = 1;
+        fake.cutPuts.set(1);
+        assertThrows(IOException.class, anna::save);
+        anna.gate.post(ID, "/release", Map.of("rev", w.num("rev"), "term", 1L, "finished", false));
+        anna.claim(Map.of());
+        // Renamed already, and the list of them still has the old names.
+        Path blocked = anna.home.resolve("save/staged.manifest.tmp");
+        Files.createDirectory(blocked);
+        assertThrows(IOException.class, anna::save);
+        Files.delete(blocked);
+        anna.saver = new Saver(anna.gate, ID, anna.home.resolve("save"));
+        assertTrue(anna.saver.hasPending());
+        goesOnFromThere();
+    }
+
+    @Test
+    void packsOnlySomeOfWhichGotTheNewTermGoOn() throws Exception {
+        WorldFilesTest.world(anna.world);
+        anna.claim(Map.of());
+        anna.saver.packBytes = 1;
+        fake.cutPuts.set(1);
+        assertThrows(IOException.class, anna::save);
+        anna.gate.post(ID, "/release", Map.of("rev", w.num("rev"), "term", 1L, "finished", false));
+        anna.claim(Map.of());
+        // The second can't be renamed: something is in the way.
+        Path save = anna.home.resolve("save");
+        Path inTheWay = save.resolve("outbox/" + Fields.packName(2, 2) + ".pack/x");
+        Files.createDirectories(inTheWay);
+        assertThrows(IOException.class, anna::save);
+        Files.delete(inTheWay);
+        Files.delete(inTheWay.getParent());
+        // After a restart they are found as well.
+        assertTrue(new Saver(anna.gate, ID, save).hasPending());
+        goesOnFromThere();
+    }
+
+    @Test
+    void onlyOldPacksNobodyListedAreDeleted() throws Exception {
+        Path outbox = anna.home.resolve("save/outbox");
+        Path old = Files.write(outbox.resolve(pack(7) + ".pack"), new byte[1]);
+        Path another = Files.write(outbox.resolve(pack(8) + ".pack"), new byte[1]);
+        Files.setLastModifiedTime(old, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() - 2 * 86_400_000L));
+        new Saver(anna.gate, ID, anna.home.resolve("save"));
+        assertFalse(Files.exists(old));
+        assertTrue(Files.exists(another), "another game may be writing it");
     }
 
     @Test

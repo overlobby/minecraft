@@ -69,6 +69,8 @@ final class Scanner {
     private final Set<String> seenFiles = new HashSet<>();
     /** Region files that could not be read now: their chunks stay as they were. */
     private final Set<String> skippedRegions = new HashSet<>();
+    /** Links, each with a "/" after it: what was stored at or below one before it became a link stays. */
+    private final Set<String> links = new HashSet<>();
     private boolean complete = true;
     private int changed;
 
@@ -90,6 +92,8 @@ final class Scanner {
     static Result scan(Path world, Manifest sent, Level level, long nowS, long repackBefore, Sink sink) throws IOException {
         Scanner s = new Scanner(world, sent, level, sink, nowS, repackBefore);
         s.walk(world, "", 0);
+        // A world always has one: without it this is a folder that was lost, not a world whose every file was deleted.
+        if (sent.files.containsKey(LEVEL) && !s.seenFiles.contains(LEVEL)) throw new NoSuchFileException(LEVEL);
         s.gone();
         return new Result(s.next, List.copyOf(s.leftOut), s.complete, s.changed);
     }
@@ -124,7 +128,7 @@ final class Scanner {
                 continue;
             }
             if (a.isSymbolicLink() || a.isOther()) {
-                leave(path, "a link");
+                link(path);
                 continue;
             }
             if (a.isDirectory()) {
@@ -156,6 +160,18 @@ final class Scanner {
         if (leftOut.size() < 1000) leftOut.add(path + " (" + why + ")");
     }
 
+    private void link(String path) {
+        links.add(path + "/");
+        leave(path, "a link");
+    }
+
+    private boolean linked(String path) {
+        if (links.isEmpty()) return false;
+        String p = path + "/";
+        for (int i = p.indexOf('/'); i >= 0; i = p.indexOf('/', i + 1)) if (links.contains(p.substring(0, i + 1))) return true;
+        return false;
+    }
+
     /** @param depth the container's own, as {@link #walk} counts */
     private void container(Path dir, String dimension, int folder, String rel, int depth) throws IOException {
         try {
@@ -172,7 +188,7 @@ final class Scanner {
                 int[] xz = Names.region(name);
                 BasicFileAttributes a = Files.readAttributes(p, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
                 if (!a.isRegularFile()) {
-                    if (a.isSymbolicLink() || a.isOther()) leave(path, "a link");
+                    if (a.isSymbolicLink() || a.isOther()) link(path);
                     else if (a.isDirectory()) walk(p, path, depth + 1);
                     continue;
                 }
@@ -247,6 +263,8 @@ final class Scanner {
             return;
         }
         if (a.size() > Pack.MAX_FILE) {
+            // Not gone: what was stored before it grew stays.
+            seenFiles.add(path);
             leave(path, "over 64 MiB");
             return;
         }
@@ -313,7 +331,7 @@ final class Scanner {
     /** What was there and is no more. */
     private void gone() throws IOException {
         for (Pack.ChunkKey k : List.copyOf(sent.chunks.keySet())) {
-            if (seenChunks.contains(k) || skippedRegions.contains(k.regionPath())) continue;
+            if (seenChunks.contains(k) || skippedRegions.contains(k.regionPath()) || linked(k.regionPath())) continue;
             sink.put(Pack.Entry.chunkGone(k), null);
             next.chunks.remove(k);
             changed++;
@@ -321,7 +339,7 @@ final class Scanner {
         for (String path : List.copyOf(sent.files.keySet())) {
             if (seenFiles.contains(path)) continue;
             // A file now left out stays in storage as it was: a cache that a mod made later is no reason to delete.
-            if (Names.leftOut(path) != null) continue;
+            if (Names.leftOut(path) != null || linked(path)) continue;
             sink.put(Pack.Entry.fileGone(path), null);
             next.files.remove(path);
             changed++;

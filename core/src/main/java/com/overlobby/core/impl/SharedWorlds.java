@@ -13,8 +13,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -23,7 +21,6 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
@@ -114,7 +111,7 @@ final class SharedWorlds implements Worlds {
     private final WorldsContext c;
     private final WorldMemory memory;
     private final WorldList worlds;
-    private final WorldRequests requests;
+    final WorldRequests requests;
     /** Owns every session and its {@link LockMachine}. */
     private final ScheduledThreadPoolExecutor control;
     /** For what takes long with files and storage, one thing at a time. */
@@ -333,7 +330,12 @@ final class SharedWorlds implements Worlds {
                 }
                 Saver saver = new Saver(g, n.id, memory.worldDir(n.id));
                 Fetch fetch = new Fetch(g, n.id, memory.worldDir(n.id).resolve("download"));
-                Copier.tidy(n.folder);
+                // On a disk that is not there now: its world may hold what was not sent.
+                if (Files.isSymbolicLink(n.folder) && !Files.exists(n.folder)) throw new IOException("the folder is a link to nowhere");
+                // The saves' stand-in for a world that is not here yet, which could not be taken away.
+                boolean standIn = Files.exists(n.folder.resolve(STAND_IN), LinkOption.NOFOLLOW_LINKS);
+                if (standIn && st.lock().whole() == null) throw new IOException("nothing to put in the stand-in's place");
+                if (!standIn) Copier.tidy(n.folder);
                 // A point that landed though its answer was lost: the lock says so, and the pack counts as sent.
                 saver.settle(st.lock());
                 Properties kept = memory.remembered(n.id);
@@ -348,11 +350,27 @@ final class SharedWorlds implements Worlds {
                 boolean exists = Files.isDirectory(n.folder, LinkOption.NOFOLLOW_LINKS);
                 // Our own download cut off inside a pack: no copy to go on from, and nobody's world to keep.
                 boolean cutOff = !dirty && fetch.cutOff();
+                // The folder is gone, or holds no world any more (deleted or moved by hand): nothing in it to
+                // send, and no reason to delete the stored world. That is downloaded again.
+                if (!n.openHere && !cutOff && st.lock().whole() != null && (standIn || !holdsWorld(n.folder))
+                        && (dirty || saver.hasPending() || !saver.sent().head.isEmpty())) {
+                    if (exists && !nothingIn(n.folder, standIn)) {
+                        keep(n, saver);
+                    } else {
+                        // No copy any more, but which of its files are older than the stored ones stays known.
+                        Manifest was = saver.sent().copy();
+                        was.head = "";
+                        saver.downloaded(was);
+                        memory.unmarkHosting(n.id, n.folder);
+                    }
+                    dirty = false;
+                    exists = Files.isDirectory(n.folder, LinkOption.NOFOLLOW_LINKS);
+                }
                 String head = exists && !cutOff ? saver.newest() : "";
                 // A copy changed outside of us (opened by hand, say) is kept, never patched; so is a
                 // world that was never a copy, when the gate has one to put in its place.
                 boolean neverACopy = saver.sent().head.isEmpty() && !saver.hasPending() && st.lock().whole() != null;
-                if (exists && !cutOff && ((!dirty && !isOurCopy(n.folder, saver)) || (neverACopy && !empty(n.folder)))) {
+                if (exists && !cutOff && ((!dirty && !isOurCopy(n.folder, saver)) || (neverACopy && !nothingIn(n.folder, standIn)))) {
                     if (n.openHere) {
                         onControl(() -> end(n, Ended.PLAYED_ELSEWHERE, ""));
                         return;
@@ -401,9 +419,23 @@ final class SharedWorlds implements Worlds {
         return Copier.matches(folder, saver.sent(), h == null ? d -> d : h::withoutHostPlayer);
     }
 
-    private static boolean empty(Path folder) throws IOException {
+    /** Whether there is a world to open: the game goes on from the spare when it was killed replacing level.dat. */
+    private static boolean holdsWorld(Path folder) {
+        return Files.isRegularFile(folder.resolve(Scanner.LEVEL), LinkOption.NOFOLLOW_LINKS)
+                || Files.isRegularFile(folder.resolve(Scanner.LEVEL_OLD), LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /** The mark of {@code WorldPlaceholder} in the saves. */
+    static final String STAND_IN = Scanner.TEMP_PREFIX + "placeholder";
+
+    /** Empty, but for the file the game locks a folder with as it tries to open it, and a stand-in's own two. */
+    private static boolean nothingIn(Path folder, boolean standIn) throws IOException {
         try (var d = Files.newDirectoryStream(folder)) {
-            return !d.iterator().hasNext();
+            for (Path p : d) {
+                String name = p.getFileName().toString();
+                if (!name.equals("session.lock") && !(standIn && (name.equals(STAND_IN) || name.equals(Scanner.LEVEL)))) return false;
+            }
+            return true;
         }
     }
 
@@ -494,6 +526,8 @@ final class SharedWorlds implements Worlds {
             // The last save stopped the game's saving and nothing turned it on again: the world goes on here.
             // Its release wrote that nothing is unsent; what is played from now on is, until it is sent.
             memory.markHosting(n.id, n.folder);
+            // The lock may have been nobody's meanwhile, and the lists the website's to change.
+            requests.refreshAccess(n);
             hook(WorldHooks::resumeSaving);
             hook(WorldHooks::resume);
         } else if (step instanceof LockMachine.MoveAway) {
@@ -568,10 +602,7 @@ final class SharedWorlds implements Worlds {
     /** Moves the folder aside as a world of its own, with what was not sent. On {@link #io}. */
     private void keep(WorldSession n, Saver saver) throws IOException {
         if (!Files.exists(n.folder, LinkOption.NOFOLLOW_LINKS)) return;
-        String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm", Locale.ROOT));
-        Path to = n.folder.resolveSibling(n.folder.getFileName() + " - copy " + stamp);
-        for (int i = 2; Files.exists(to, LinkOption.NOFOLLOW_LINKS); i++) to = n.folder.resolveSibling(n.folder.getFileName() + " - copy " + stamp + " (" + i + ")");
-        Files.move(n.folder, to);
+        Path to = Copier.aside(n.folder, n.folder);
         saver.dropPending();
         saver.downloaded(new Manifest());
         memory.unmarkHosting(n.id, n.folder);
@@ -895,7 +926,9 @@ final class SharedWorlds implements Worlds {
             n.handOverRequest = "";
         }
         Map<String, Object> first = report;
+        Runnable access = requests.lastAccess(n, r.term());
         c.work.execute(() -> {
+            access.run();
             if (first != null) requests.reportOnce(n.id, n.begin, first);
             releaseTries(n.id, n.begin, r.rev(), r.term(), r.finished(), r.to(), retryFirst, RELEASE_TRIES, (a, refused) -> {
                 if (s != n || n.machine == null) return;
@@ -928,6 +961,10 @@ final class SharedWorlds implements Worlds {
 
     private void save(WorldSession n, boolean last) {
         save(n, last, -1);
+    }
+
+    private interface Stop {
+        void run() throws IOException;
     }
 
     /** @param forcedTook how long the forced save that led to this one stopped the game, ms; -1: not forced */
@@ -968,7 +1005,7 @@ final class SharedWorlds implements Worlds {
         boolean open = phase != LockMachine.Phase.LOADING;
         io.execute(() -> {
             Saver.Result r;
-            long stopTook = 0;
+            long[] stopTook = {0};
             // Whether the game's saving is to be turned on again: after every save but the last, whatever happened.
             boolean[] resume = {false};
             // Whether this save scanned the world, with the repack it was given.
@@ -977,7 +1014,8 @@ final class SharedWorlds implements Worlds {
                 if (!n.saver.hasPending() && !roomToSave(n, lock, limit)) {
                     r = Saver.Result.failed("disk", Map.of());
                 } else {
-                    if (open) {
+                    Stop stop = () -> {
+                        if (!open) return;
                         long asked = now();
                         resume[0] = !last;
                         // Only the game's answer counts towards a frozen game (LockMachine.HOOK_WITHIN): it writes
@@ -985,12 +1023,16 @@ final class SharedWorlds implements Worlds {
                         // follow may take hours, while the game ticks. One that never answers stays asked.
                         onControl(() -> m.asked(asked));
                         Boolean stopped = await(h::stopSaving, within);
-                        stopTook = now() - asked;
+                        stopTook[0] = now() - asked;
                         if (stopped != null) onControl(() -> m.answered(now()));
                         if (!Boolean.TRUE.equals(stopped)) throw new IOException("the game did not stop saving");
-                    }
+                    };
+                    // The last save is of a world that stands still. Any other stops the game's saving only for
+                    // its scan: what an earlier save left to send goes up before that, maybe for hours.
+                    if (last) stop.run();
                     WorldState.Lock at = withRev(lock, rev);
                     Saver.Scan scan = (from, rp, sink) -> {
+                        if (!last) stop.run();
                         Scanner.Result x = Scanner.scan(n.folder, from, h::withoutHostPlayer, wall() / 1000, rp, sink);
                         scanned[0] = true;
                         if (resume[0]) {
@@ -1023,7 +1065,7 @@ final class SharedWorlds implements Worlds {
                 }
             }
             Saver.Result done = r;
-            long took = forcedTook >= 0 ? forcedTook + stopTook : -1;
+            long took = forcedTook >= 0 ? forcedTook + stopTook[0] : -1;
             String repacked = scanned[0] && repack > 0 ? repackFor : "";
             onControl(() -> saved(n, done, last, took, repacked));
         });
@@ -1233,6 +1275,7 @@ final class SharedWorlds implements Worlds {
             }
         }
         if (LockMachine.HOLDING.contains(m.phase()) && n.access == null) requests.readAccessAgain(n);
+        requests.sendAccessAgain(n);
     }
 
     // What the game says while hosting.
@@ -1412,12 +1455,13 @@ final class SharedWorlds implements Worlds {
                 if (check && !dirty && !cutOff && Files.isDirectory(n.folder, LinkOption.NOFOLLOW_LINKS)) {
                     // A copy changed by hand is kept as a world of its own, never patched or deleted.
                     boolean never = n.saver.sent().head.isEmpty() && !n.saver.hasPending();
-                    if (never ? !empty(n.folder) : !isOurCopy(n.folder, n.saver)) keep(n, n.saver);
+                    if (never ? !nothingIn(n.folder, false) : !isOurCopy(n.folder, n.saver)) keep(n, n.saver);
                 }
                 String whole = st.lock().whole();
                 if (!dirty && whole != null && (cutOff || !whole.equals(n.saver.sent().head))) {
                     // A patch that failed is not tried again from the same copy: built anew from the index.
-                    Manifest from = rebuild ? new Manifest() : n.saver.sent();
+                    Manifest from = n.saver.sent().copy();
+                    if (rebuild) from.head = "";
                     Manifest m;
                     try {
                         m = n.fetch.bringTo(n.folder, from, whole, st, st.sizeLimit(), (d, t) -> {}, n.saver::downloaded);
@@ -1549,6 +1593,7 @@ final class SharedWorlds implements Worlds {
     private void end(WorldSession n, Ended why, String name) {
         n.ended = true;
         n.why = why;
+        requests.over(n);
         // The status shows names, never member ids.
         String shown = why == Ended.HANDED_OVER ? n.last == null ? "" : n.last.nameOf(name) : name;
         if (!shown.isEmpty()) n.hostName = shown;

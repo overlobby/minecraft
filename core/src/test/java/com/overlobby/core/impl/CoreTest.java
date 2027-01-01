@@ -287,6 +287,10 @@ class CoreTest extends WholeCore {
         Overlobby second = open();
         await(second, 5, "told so", s -> s.phase() == Phase.PROBLEM && s.problem() == Problem.OPEN_ELSEWHERE);
         assertEquals(1, net.pops.get(0).controls.size());
+        long before = ((Core) second).work.getCompletedTaskCount();
+        Thread.sleep(1000);
+        long tries = ((Core) second).work.getCompletedTaskCount() - before;
+        assertTrue(tries < 10, "asks for the lock every 5 s, not " + tries + " times a second");
         first.close();
         await(second, 15, "open after the first ended", s -> s.phase() == Phase.OPEN);
     }

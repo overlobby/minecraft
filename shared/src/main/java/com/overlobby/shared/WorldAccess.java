@@ -23,8 +23,8 @@ import java.util.function.Supplier;
  * in stays on this computer, as the world keeps no such list; the world's removed must ask again
  * everywhere.
  *
- * <p>A change counts here at once, before the gate has it, and stays counted if the gate can't be
- * reached, for as long as this game hosts the world.
+ * <p>A change counts here at once, until the core's lists have it: they keep it if the gate can't be
+ * reached ({@link Worlds#changeAccess}).
  */
 public final class WorldAccess {
     /** How the core changes the lists. */
@@ -111,7 +111,8 @@ public final class WorldAccess {
     public void ask(boolean on) {
         ask = on;
         changes.ask(on, a -> {
-            if (a.ok()) ask = null;
+            Access has = read.get();
+            if (a.ok() || has != null && has.askToJoin() == on) ask = null;
         });
     }
 
@@ -140,7 +141,8 @@ public final class WorldAccess {
         mine.put(id, add);
         changes.change(id, list, add, a -> {
             // The core's lists have it now; ours would hide a later change, such as one from the website.
-            if (a.ok()) mine.remove(id, add);
+            Access has = read.get();
+            if (a.ok() || has != null && (list == AccessList.BLOCKED ? has.blocked() : has.removed()).contains(id) == add) mine.remove(id, add);
         });
     }
 

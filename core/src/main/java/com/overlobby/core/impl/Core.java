@@ -58,7 +58,7 @@ public final class Core implements Overlobby {
     private final Store store;
     private final Loop loop;
     private final ThreadPoolExecutor slow = pool("Overlobby TLS", 2);
-    private final ThreadPoolExecutor work = pool("Overlobby work", 4);
+    final ThreadPoolExecutor work = pool("Overlobby work", 4);
     private final ThreadPoolExecutor events = pool("Overlobby events", 1);
     private final Health health = new Health();
     private final Link.Self self;
@@ -97,6 +97,7 @@ public final class Core implements Overlobby {
     private boolean askedWhyNoGame;
     private Loop.Timer letGo;
     private Loop.Timer listTimer;
+    private Loop.Timer lockTimer;
     private boolean refreshing;
     private long lostNext;
     /** 0: not asked since a location could last be reached. */
@@ -614,23 +615,27 @@ public final class Core implements Overlobby {
             locking = broken = false;
             elsewhere = l == null;
             if (l == null) {
-                loop.after(TRY_LOCK_EVERY, () -> {
-                    if (wantOpen && lock == null) takeLock();
-                });
-            } else if (wantOpen) {
-                lock = l;
-            } else {
-                l.close();
+                // Not advance(), which would ask again at once.
+                lockLater();
+                publish();
+                return;
             }
+            if (wantOpen) lock = l;
+            else l.close();
             advance();
         }, e -> {
             locking = false;
             log.warn("Overlobby can't use its folder (" + e.getClass().getSimpleName() + ").");
             broken = true;
-            loop.after(TRY_LOCK_EVERY, () -> {
-                if (wantOpen && lock == null) takeLock();
-            });
+            lockLater();
             publish();
+        });
+    }
+
+    private void lockLater() {
+        if (lockTimer != null) lockTimer.cancel();
+        lockTimer = loop.after(TRY_LOCK_EVERY, () -> {
+            if (wantOpen && lock == null) takeLock();
         });
     }
 

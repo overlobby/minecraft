@@ -75,6 +75,16 @@ final class Names {
         }
     }
 
+    /** Whether {@link #checkFile} takes it. */
+    static boolean mayGo(String path) {
+        try {
+            checkFile(path);
+            return true;
+        } catch (Bytes.Malformed e) {
+            return false;
+        }
+    }
+
     /** A dimension: "" or a path as {@link #checkPath}. */
     static void checkDimension(String dimension) throws Bytes.Malformed {
         if (!dimension.isEmpty()) checkPath(dimension);

@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
@@ -52,7 +53,8 @@ public final class WorldPlaceholder {
     /** Takes a placeholder away; anything else stays as it is. True if the folder is gone now. */
     public static boolean remove(Path folder) throws IOException {
         if (!is(folder)) return !Files.exists(folder, LinkOption.NOFOLLOW_LINKS);
-        for (String f : OURS) Files.deleteIfExists(folder.resolve(f));
+        // The mark last: until then it is no world.
+        for (String f : List.of(LEVEL, "session.lock", MARK)) Files.deleteIfExists(folder.resolve(f));
         Files.deleteIfExists(folder);
         return true;
     }

@@ -11,6 +11,7 @@ import com.overlobby.core.Worlds.Answer;
 import com.overlobby.core.Worlds.Mark;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -18,6 +19,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 /**
  * The hosted world's requests from the website (13.8), and what its host asks itself: rollbacks, restored
@@ -128,9 +130,37 @@ final class WorldRequests {
             done(n, q.id(), "failed", null);
             return;
         }
+        // Newer than what this host did with the player before, but not than what it does from now on.
+        Map<String, Unsent> before = new HashMap<>();
+        for (AccessList l : AccessList.values()) {
+            Unsent u = n.accessUnsent.get(key(l, player));
+            if (u != null) before.put(key(l, player), u);
+        }
+        if (n.accessSending) n.accessWaiting.add(() -> letIn(n, q.id(), player, before));
+        else letIn(n, q.id(), player, before);
+    }
+
+    private void letIn(WorldSession n, String request, UUID player, Map<String, Unsent> before) {
+        n.accessSending = true;
         changeAccess(n, a -> new Access(a.version(), a.askToJoin(), without(a.removed(), player), without(a.blocked(), player)), x -> {
-            if (n.machine != null) done(n, q.id(), x.ok() ? "done" : "failed", null);
+            if (x.ok()) {
+                before.forEach((key, u) -> {
+                    if (n.accessUnsent.remove(key, u)) u.tell(x);
+                });
+                took(n, x.value());
+            }
+            if (n.machine != null) done(n, request, x.ok() ? "done" : "failed", null);
+            next(n, List.of());
         });
+    }
+
+    /** The change on its way was answered: the next goes, but for those of {@code tried}, which wait. */
+    private void next(WorldSession n, List<Unsent> tried) {
+        n.accessSending = false;
+        Runnable waiting = n.accessWaiting.poll();
+        if (waiting != null) waiting.run();
+        // Whoever asked waits for an answer.
+        else if (n.accessUnsent.values().stream().anyMatch(u -> !tried.contains(u) && !u.then.isEmpty())) send(n);
     }
 
     private static List<UUID> without(List<UUID> l, UUID u) {
@@ -139,7 +169,7 @@ final class WorldRequests {
         return List.copyOf(out);
     }
 
-    private static List<UUID> with(List<UUID> l, UUID u) throws IOException {
+    private static List<UUID> with(List<UUID> l, UUID u) {
         if (l.contains(u)) return l;
         // At most 1,000 (PROTOCOL 13.9): the oldest goes.
         List<UUID> out = new ArrayList<>(l);
@@ -148,53 +178,146 @@ final class WorldRequests {
         return List.copyOf(out);
     }
 
-    private interface AccessEdit {
-        Access apply(Access a) throws IOException;
+    /** A change the host made, until the gate has it; those who asked are told how its first try went. */
+    static final class Unsent {
+        private final UnaryOperator<Access> edit;
+        private final List<Consumer<Answer<Access>>> then = new ArrayList<>();
+
+        private Unsent(UnaryOperator<Access> edit) {
+            this.edit = edit;
+        }
+
+        private void tell(Answer<Access> a) {
+            List<Consumer<Answer<Access>>> now = List.copyOf(then);
+            then.clear();
+            for (Consumer<Answer<Access>> t : now) t.accept(a);
+        }
+    }
+
+    private static String key(AccessList list, UUID player) {
+        return list + ":" + player;
+    }
+
+    /** The lists as the gate has them, with what it doesn't have yet; an answer older than the last is none. */
+    private void took(WorldSession n, Access a) {
+        if (w.session() != n || n.access != null && a.version() < n.access.version()) return;
+        for (Unsent u : n.accessUnsent.values()) a = u.edit.apply(a);
+        n.access = a;
+        w.publish();
+    }
+
+    /** Counts at once, and goes to the gate until it has it or the session is over. {@code key}: what it changes. */
+    private void change(WorldSession n, String key, UnaryOperator<Access> edit, Consumer<Answer<Access>> then) {
+        if (n.machine == null || !LockMachine.HOLDING.contains(n.machine.phase())) {
+            then.accept(new Answer<>(null, "not_holder"));
+            return;
+        }
+        Unsent u = new Unsent(edit);
+        Unsent was = n.accessUnsent.remove(key);
+        if (was != null) {
+            u.then.addAll(was.then);
+            was.then.clear();
+        }
+        u.then.add(then);
+        n.accessUnsent.put(key, u);
+        if (n.access != null) took(n, n.access);
+        send(n);
+    }
+
+    /** All that is unsent, in one change; one at a time. */
+    private void send(WorldSession n) {
+        if (n.accessSending || n.accessUnsent.isEmpty()) return;
+        n.accessSending = true;
+        List<Unsent> sent = List.copyOf(n.accessUnsent.values());
+        changeAccess(n, all(sent), x -> {
+            if (x.ok()) {
+                n.accessUnsent.values().removeAll(sent);
+                n.accessSendEvery = 5_000;
+                took(n, x.value());
+            } else {
+                n.accessSendAt = now() + n.accessSendEvery;
+                n.accessSendEvery = Math.min(n.accessSendEvery * 2, 60_000);
+            }
+            // While the lists were never read the change shows nowhere yet: those who asked hear of a later try.
+            if (x.ok() || n.access != null || n.ended) for (Unsent u : sent) u.tell(x);
+            next(n, sent);
+        });
+    }
+
+    private static UnaryOperator<Access> all(List<Unsent> unsent) {
+        return a -> {
+            for (Unsent u : unsent) a = u.edit.apply(a);
+            return a;
+        };
+    }
+
+    /** What is unsent, tried once more before the lock is given up, for the next host; to run on a worker. */
+    Runnable lastAccess(WorldSession n, long term) {
+        if (n.accessUnsent.isEmpty()) return () -> {};
+        List<Unsent> sent = List.copyOf(n.accessUnsent.values());
+        return () -> {
+            if (!w.current(n.id, n.begin)) return;
+            Answer<Access> x = write(n.id, term, all(sent));
+            // The world may yet go on here: what the gate has is not sent twice.
+            if (x.ok()) w.onControl(() -> {
+                n.accessUnsent.values().removeAll(sent);
+                took(n, x.value());
+                for (Unsent u : sent) u.tell(x);
+            });
+        };
+    }
+
+    /** The session has ended: nothing of it is sent any more. */
+    void over(WorldSession n) {
+        for (Unsent u : n.accessUnsent.values()) u.tell(new Answer<>(null, "not_holder"));
+    }
+
+    /** What the gate did not take goes again, after 5 s and then less often, while this game holds the world. */
+    void sendAccessAgain(WorldSession n) {
+        if (n.accessUnsent.isEmpty() || now() < n.accessSendAt || !LockMachine.HOLDING.contains(n.machine.phase())) return;
+        send(n);
     }
 
     /**
      * Changes who may join the hosted world: read, changed, written at the version read; again after a
      * {@code conflict}, three times. {@code then} on the worlds' thread.
      */
-    private void changeAccess(WorldSession n, AccessEdit edit, Consumer<Answer<Access>> then) {
+    private void changeAccess(WorldSession n, UnaryOperator<Access> edit, Consumer<Answer<Access>> then) {
         if (n.machine == null || !LockMachine.HOLDING.contains(n.machine.phase())) {
             then.accept(new Answer<>(null, "not_holder"));
             return;
         }
         long term = n.machine.term();
         c.work.execute(() -> {
-            Answer<Access> out = new Answer<>(null, "conflict");
-            try {
-                Gate g = c.gate();
-                for (int tries = 0; tries < 3; tries++) {
-                    Access a = WorldState.access(g.get(n.id, "/access"));
-                    if (a == null) throw new IOException("the gate's answer makes no sense");
-                    Access next = edit.apply(a);
-                    try {
-                        Map<?, ?> r = g.post(n.id, "/access", WorldState.accessBody(term, next));
-                        long version = Fields.number(r, "version");
-                        Access stored = new Access(version >= 0 ? version : next.version() + 1, next.askToJoin(), next.removed(), next.blocked());
-                        memory.keepAccess(n.id, stored);
-                        out = new Answer<>(stored, "");
-                        break;
-                    } catch (Gate.Refused e) {
-                        if (!e.code.equals("conflict")) throw e;
-                    }
-                }
-            } catch (Gate.Refused e) {
-                out = new Answer<>(null, e.code);
-            } catch (IOException | RuntimeException e) {
-                out = new Answer<>(null, "offline");
-            }
-            Answer<Access> done = out;
-            w.onControl(() -> {
-                if (done.ok() && w.session() == n) {
-                    n.access = done.value();
-                    w.publish();
-                }
-                then.accept(done);
-            });
+            Answer<Access> done = write(n.id, term, edit);
+            w.onControl(() -> then.accept(done));
         });
+    }
+
+    /** On a worker; one at a time, so that an older change never goes over a newer one after a {@code conflict}. */
+    private synchronized Answer<Access> write(String id, long term, UnaryOperator<Access> edit) {
+        try {
+            Gate g = c.gate();
+            for (int tries = 0; tries < 3; tries++) {
+                Access a = WorldState.access(g.get(id, "/access"));
+                if (a == null) throw new IOException("the gate's answer makes no sense");
+                Access next = edit.apply(a);
+                try {
+                    Map<?, ?> r = g.post(id, "/access", WorldState.accessBody(term, next));
+                    long version = Fields.number(r, "version");
+                    Access stored = new Access(version >= 0 ? version : next.version() + 1, next.askToJoin(), next.removed(), next.blocked());
+                    memory.keepAccess(id, stored);
+                    return new Answer<>(stored, "");
+                } catch (Gate.Refused e) {
+                    if (!e.code.equals("conflict")) throw e;
+                }
+            }
+            return new Answer<>(null, "conflict");
+        } catch (Gate.Refused e) {
+            return new Answer<>(null, e.code);
+        } catch (IOException | RuntimeException e) {
+            return new Answer<>(null, "offline");
+        }
     }
 
     /** Reads who may join the hosted world again, once it is open. */
@@ -212,9 +335,8 @@ final class WorldRequests {
             w.onControl(() -> {
                 n.accessReading = false;
                 if (w.session() == n && got != null) {
-                    n.access = got;
                     n.accessEvery = 5_000;
-                    w.publish();
+                    took(n, got);
                 } else {
                     n.accessEvery = Math.min(n.accessEvery * 2, 60_000);
                 }
@@ -241,7 +363,7 @@ final class WorldRequests {
                 told.accept(new Answer<>(null, "not_holder"));
                 return;
             }
-            changeAccess(n, a -> {
+            change(n, key(list, player), a -> {
                 List<UUID> removed = a.removed();
                 List<UUID> blocked = a.blocked();
                 if (list == AccessList.REMOVED) removed = add ? with(removed, player) : without(removed, player);
@@ -260,7 +382,7 @@ final class WorldRequests {
                 told.accept(new Answer<>(null, "not_holder"));
                 return;
             }
-            changeAccess(n, a -> new Access(a.version(), on, a.removed(), a.blocked()), told);
+            change(n, "ask", a -> new Access(a.version(), on, a.removed(), a.blocked()), told);
         });
     }
 

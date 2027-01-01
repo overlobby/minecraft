@@ -300,7 +300,8 @@ public interface Worlds {
     /**
      * The host puts a player on, or takes them off, a list of the hosted world's {@link Access}; the
      * answer is the new one, also in {@link Status#access}. {@code not_holder} when this game does not
-     * host it now.
+     * host it now. Any other failure means the gate doesn't have it yet: it counts in {@link Status#access}
+     * from the start, and is sent again for as long as this game hosts the world.
      */
     void changeAccess(UUID player, AccessList list, boolean add, Consumer<Answer<Access>> then);
 

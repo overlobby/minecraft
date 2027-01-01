@@ -212,6 +212,55 @@ class WorldFilesTest {
     }
 
     @Test
+    void aFileThatGrewPastTheLimitStaysStoredAsItWas() throws Exception {
+        Path a = dir.resolve("a");
+        world(a);
+        Files.writeString(a.resolve("data/grown.dat"), "small");
+        Manifest sent = scan(a, new Manifest(), "1.pack").result.next();
+        try (RandomAccessFile f = new RandomAccessFile(a.resolve("data/grown.dat").toFile(), "rw")) {
+            f.setLength(Pack.MAX_FILE + 1L);
+        }
+        Saved s = scan(a, sent, "2.pack");
+        assertTrue(s.entries.stream().noneMatch(e -> "data/grown.dat".equals(e.path())), "not gone: " + s.entries);
+        assertTrue(s.result.leftOut().stream().anyMatch(l -> l.startsWith("data/grown.dat (over 64 MiB")));
+        assertTrue(s.result.next().files.containsKey("data/grown.dat"));
+        assertTrue(Copier.matches(a, s.result.next(), LEVEL), "still our copy, or it would be moved aside");
+        // Deleted for good it is gone.
+        Files.delete(a.resolve("data/grown.dat"));
+        assertTrue(scan(a, s.result.next(), "3.pack").entries.stream().anyMatch(e -> e.gone() && "data/grown.dat".equals(e.path())));
+    }
+
+    @Test
+    void whatBecameALinkStaysStored() throws Exception {
+        Path a = dir.resolve("a");
+        world(a);
+        Files.createDirectories(a.resolve("mine"));
+        Files.writeString(a.resolve("mine/deep.dat"), "stored");
+        Files.writeString(a.resolve("mine.dat"), "deleted");
+        Manifest sent = scan(a, new Manifest(), "1.pack").result.next();
+        int chunks = sent.chunks.size();
+        assertTrue(chunks > 0);
+        Files.move(a.resolve("region"), dir.resolve("elsewhere-region"));
+        Files.createSymbolicLink(a.resolve("region"), dir.resolve("elsewhere-region"));
+        Files.move(a.resolve("mine"), dir.resolve("elsewhere-mine"));
+        Files.createSymbolicLink(a.resolve("mine"), dir.resolve("elsewhere-mine"));
+        Files.delete(a.resolve("mine.dat"));
+        Saved s = scan(a, sent, "2.pack");
+        assertEquals(List.of("mine.dat"), s.entries.stream().filter(Pack.Entry::gone).map(Pack.Entry::path).toList());
+        assertEquals(chunks, s.result.next().chunks.size());
+        assertTrue(s.result.next().files.containsKey("mine/deep.dat"));
+    }
+
+    @Test
+    void aFolderWithoutLevelDatIsNotRead() throws Exception {
+        Path a = dir.resolve("a");
+        world(a);
+        Manifest sent = scan(a, new Manifest(), "1.pack").result.next();
+        Files.delete(a.resolve("level.dat"));
+        assertThrows(IOException.class, () -> scan(a, sent, "2.pack"));
+    }
+
+    @Test
     void nothingIsWrittenThroughALink() throws Exception {
         Path b = dir.resolve("b");
         Path outside = dir.resolve("outside");

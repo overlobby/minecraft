@@ -41,6 +41,8 @@ public final class WorldSaving {
     private static final Set<ServerLevel> savingOff = new HashSet<>();
     private static final Set<ServerLevel> stillOff = new HashSet<>();
     private static boolean frozenByUs;
+    /** Everything was written as the world began to stand still. */
+    private static boolean writtenStill;
 
     private WorldSaving() {}
 
@@ -192,7 +194,8 @@ public final class WorldSaving {
                 done.accept(false);
                 return;
             }
-            boolean ok = save(s, true);
+            // What was done since the world stood still is not kept, so it is not written now either.
+            boolean ok = still && writtenStill || save(s, true);
             // Off only after a save that worked: else the game's own saving would stay off until the next try.
             if (ok) {
                 scan = new CountDownLatch(1);
@@ -277,7 +280,7 @@ public final class WorldSaving {
     private static void standStill(MinecraftServer s) {
         // Everything up to now is written first: a chunk that unloads, or a player who leaves, while
         // the world stands still is not written again.
-        save(s, true);
+        writtenStill = save(s, true);
         still = true;
         //? if >=1.20.3 {
         if (!s.tickRateManager().isFrozen()) {

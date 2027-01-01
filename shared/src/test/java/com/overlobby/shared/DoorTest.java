@@ -255,6 +255,29 @@ class DoorTest {
     }
 
     @Test
+    void aBlockTheCoreStillSendsIsNotKeptHereToo() {
+        // The gate can't be reached, but the core counts the change already.
+        Kept kept = new Kept();
+        WorldAccess.Changes core = new WorldAccess.Changes() {
+            @Override
+            public void change(UUID player, AccessList list, boolean add, Consumer<Answer<Access>> then) {
+                kept.change(player, list, add, a -> then.accept(new Answer<>(null, "offline")));
+            }
+
+            @Override
+            public void ask(boolean on, Consumer<Answer<Access>> then) {
+                kept.ask(on, a -> then.accept(new Answer<>(null, "offline")));
+            }
+        };
+        door.world(new WorldAccess(() -> kept.access, core));
+        door.block(new Person(kay, "mossy_kay"));
+        assertEquals(Door.Answer.BLOCKED, join("a", kay));
+        // Let in on the website since: nothing here hides it.
+        kept.access = Access.NONE;
+        assertEquals(Door.Answer.ENTER, join("b", kay));
+    }
+
+    @Test
     void aSharedWorldKeepsItsOwnLists() {
         Kept kept = new Kept();
         door.world(new WorldAccess(() -> kept.access, kept));

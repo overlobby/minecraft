@@ -705,6 +705,8 @@ class SharedWorldsTest extends WholeCore {
         long mark = w.mark("hour");
         String whole = w.text("whole");
         a.game().levelFails = true;
+        // Written again, as by every save of the game: else a slow start leaves it old enough to be skipped.
+        Files.writeString(a.world().resolve("level.dat"), "level again");
         Files.writeString(a.world().resolve("data/raids.dat"), "later");
         CompletableFuture<Worlds.Answer<Boolean>> told = new CompletableFuture<>();
         a.worlds().rollback(mark, told::complete);
@@ -1138,6 +1140,198 @@ class SharedWorldsTest extends WholeCore {
         until(20, "too large", () -> a.worlds().status().save().reason().equals("too_large"));
         assertEquals(0, calls("POST /upload"));
         until(10, "saving on again", () -> a.game().did.contains("resume saving"));
+    }
+
+    /** Hosts, saves, plays on, and the game is killed. */
+    private FakeGate.World crashedWithUnsentPlay() throws Exception {
+        FakeGate.World w = setUp();
+        Started a = start(w, true);
+        a.worlds().host(ID, a.world(), a.mods());
+        until(20, "hosting", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING);
+        a.worlds().saved();
+        until(20, "saved", () -> w.lines.size() == 1 && a.worlds().status().save().savedAt() > 0);
+        Files.writeString(a.world().resolve("data/raids.dat"), "not sent");
+        a.core().close();
+        a.game().open = false;
+        return w;
+    }
+
+    private void comesBackFromStorage(FakeGate.World w, Started b) throws Exception {
+        b.worlds().host(ID, b.world(), b.mods());
+        until(20, "hosting again", () -> b.worlds().status().phase() == Worlds.Phase.HOSTING);
+        assertEquals("raids", Files.readString(b.world().resolve("data/raids.dat")), "as it was last sent");
+        assertFalse(keptCopy(b.world()), "nothing worth keeping was moved aside");
+        b.worlds().saved();
+        until(20, "saved", () -> b.game().did.contains("resume saving"));
+        assertEquals(1, w.lines.size(), "nothing was sent as deleted");
+    }
+
+    @Test
+    void aWorldWhoseFolderWasDeletedIsDownloadedNotEmptied() throws Exception {
+        FakeGate.World w = crashedWithUnsentPlay();
+        Started b = start(w, false);
+        Copier.deleteAll(b.world());
+        comesBackFromStorage(w, b);
+    }
+
+    @Test
+    void aFolderTheGameFailedToOpenIsNoWorldWithEverythingDeleted() throws Exception {
+        FakeGate.World w = crashedWithUnsentPlay();
+        Path world = folder.resolve("saves/Our world");
+        Copier.deleteAll(world);
+        Files.createDirectories(world);
+        Files.writeString(world.resolve("session.lock"), "lock");
+        comesBackFromStorage(w, start(w, false));
+    }
+
+    @Test
+    void aStandInForAWorldIsNeverSentAsTheWorld() throws Exception {
+        FakeGate.World w = crashedWithUnsentPlay();
+        Path world = folder.resolve("saves/Our world");
+        Copier.deleteAll(world);
+        Files.createDirectories(world);
+        Files.writeString(world.resolve(SharedWorlds.STAND_IN), "");
+        Files.writeString(world.resolve("level.dat"), "only a name");
+        comesBackFromStorage(w, start(w, false));
+    }
+
+    @Test
+    void aGameKilledWhileItReplacedLevelDatGoesOnFromItsSpare() throws Exception {
+        FakeGate.World w = crashedWithUnsentPlay();
+        Path world = folder.resolve("saves/Our world");
+        Files.move(world.resolve("level.dat"), world.resolve("level.dat_old"));
+        Started b = start(w, false);
+        b.worlds().host(ID, b.world(), b.mods());
+        until(20, "hosting again", () -> b.worlds().status().phase() == Worlds.Phase.HOSTING);
+        assertEquals("not sent", Files.readString(world.resolve("data/raids.dat")));
+        assertFalse(keptCopy(world));
+        // The game opened its spare, and writes the file again with its next save.
+        Files.writeString(world.resolve("level.dat"), "level");
+        b.worlds().saved();
+        until(20, "sent", () -> w.lines.size() == 2);
+    }
+
+    @Test
+    void aBlockTheGateDidNotTakeHoldsAfterARewindAndGoesAgain() throws Exception {
+        FakeGate.World w = setUp();
+        Started a = start(w, true);
+        a.worlds().host(ID, a.world(), a.mods());
+        until(20, "hosting", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING && a.worlds().status().access() != null);
+        a.worlds().saved();
+        until(20, "saved", () -> w.lines.size() == 1 && a.worlds().status().save().savedAt() > 0);
+        long mark = w.mark("hour");
+        gate.failAccessWrites = true;
+        UUID griefer = UUID.randomUUID();
+        CompletableFuture<Worlds.Answer<Worlds.Access>> told = new CompletableFuture<>();
+        a.worlds().changeAccess(griefer, Worlds.AccessList.BLOCKED, true, told::complete);
+        assertFalse(told.get(10, TimeUnit.SECONDS).ok(), "the host is told");
+        a.worlds().rollback(mark, x -> {});
+        until(20, "opened again", () -> a.game().did.stream().filter(d -> d.equals("open")).count() == 2
+                && a.worlds().status().phase() == Worlds.Phase.HOSTING);
+        assertEquals(List.of(griefer), a.worlds().status().access().blocked());
+        gate.failAccessWrites = false;
+        until(20, "the gate has it", () -> List.of(griefer.toString()).equals(w.access.get("blocked")));
+        assertEquals(List.of(griefer), a.worlds().status().access().blocked());
+    }
+
+    private Started hostingWithLists(FakeGate.World w) throws Exception {
+        Started a = start(w, true);
+        ((SharedWorlds) a.worlds()).readEvery = 200;
+        a.worlds().host(ID, a.world(), a.mods());
+        until(20, "hosting", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING && a.worlds().status().access() != null);
+        return a;
+    }
+
+    @Test
+    void everyChangeOfWhoMayJoinIsAnsweredOnceAndTheLastCounts() throws Exception {
+        FakeGate.World w = setUp();
+        Started a = hostingWithLists(w);
+        UUID x = UUID.randomUUID();
+        List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
+        for (boolean on : new boolean[] {true, false, true}) a.worlds().changeAccess(x, Worlds.AccessList.BLOCKED, on, r -> told.add(r.code()));
+        until(10, "all told", () -> told.size() >= 3);
+        until(10, "blocked", () -> List.of(x.toString()).equals(w.access.get("blocked")));
+        Thread.sleep(300);
+        assertEquals(List.of("", "", ""), told);
+        assertEquals(List.of(x), a.worlds().status().access().blocked());
+    }
+
+    @Test
+    void lettingInFromTheWebsiteIsNewerThanABlockTheGateNeverGot() throws Exception {
+        FakeGate.World w = setUp();
+        Started a = hostingWithLists(w);
+        gate.failAccessWrites = true;
+        UUID x = UUID.randomUUID();
+        CompletableFuture<Worlds.Answer<Worlds.Access>> told = new CompletableFuture<>();
+        a.worlds().changeAccess(x, Worlds.AccessList.BLOCKED, true, told::complete);
+        assertFalse(told.get(10, TimeUnit.SECONDS).ok());
+        gate.failAccessWrites = false;
+        w.request("l1", "let_in", java.util.Map.of("player", x.toString()));
+        until(10, "let in", () -> !w.done.isEmpty());
+        assertEquals("done", w.done.get(0).get("result"));
+        // Longer than the wait before an unsent change goes again.
+        Thread.sleep(6_000);
+        assertEquals(List.of(), a.worlds().status().access().blocked());
+        assertEquals(List.of(), w.access.get("blocked"));
+    }
+
+    @Test
+    void aBlockMadeWhileALetInWaitsItsTurnIsNewer() throws Exception {
+        FakeGate.World w = setUp();
+        Started a = hostingWithLists(w);
+        SharedWorlds worlds = (SharedWorlds) a.worlds();
+        UUID x = UUID.randomUUID();
+        w.access.put("removed", List.of(x.toString()));
+        CompletableFuture<Worlds.Answer<Worlds.Access>> told = new CompletableFuture<>();
+        // On the worlds' thread in one go: the first change is still on its way when the others come.
+        worlds.onControl(() -> {
+            worlds.changeAccess(UUID.randomUUID(), Worlds.AccessList.REMOVED, true, r -> {});
+            worlds.onControl(() -> worlds.requests.handle(worlds.session(),
+                    List.of(new WorldState.Request("l1", "let_in", "", 0, 0, x.toString(), "", 0))));
+            worlds.changeAccess(x, Worlds.AccessList.BLOCKED, true, told::complete);
+        });
+        assertTrue(told.get(10, TimeUnit.SECONDS).ok());
+        until(10, "let in", () -> !w.done.isEmpty());
+        until(10, "blocked", () -> List.of(x.toString()).equals(w.access.get("blocked")));
+        assertEquals(List.of(x), a.worlds().status().access().blocked());
+    }
+
+    @Test
+    void aBlockTheGateDidNotTakeGoesBeforeTheWorldIsGivenUp() throws Exception {
+        FakeGate.World w = setUp();
+        Started a = hostingWithLists(w);
+        gate.failAccessWrites = true;
+        UUID x = UUID.randomUUID();
+        CompletableFuture<Worlds.Answer<Worlds.Access>> told = new CompletableFuture<>();
+        a.worlds().changeAccess(x, Worlds.AccessList.BLOCKED, true, told::complete);
+        assertFalse(told.get(10, TimeUnit.SECONDS).ok());
+        gate.failAccessWrites = false;
+        a.worlds().quit();
+        until(20, "given up", () -> w.holder() == null);
+        assertEquals(List.of(x.toString()), w.access.get("blocked"), "the next host has it");
+    }
+
+    @Test
+    void theGameSavesWhileACutOffSaveIsSentOn() throws Exception {
+        FakeGate.World w = setUp();
+        Started a = start(w, true);
+        a.worlds().host(ID, a.world(), a.mods());
+        until(20, "hosting", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING);
+        a.worlds().saved();
+        until(20, "saved", () -> w.lines.size() == 1 && a.worlds().status().save().savedAt() > 0);
+        Files.writeString(a.world().resolve("data/raids.dat"), "one");
+        gate.cutPuts.set(1);
+        a.worlds().saved();
+        until(20, "cut off", () -> a.worlds().status().save().failing());
+        Files.writeString(a.world().resolve("data/raids.dat"), "two: played since");
+        List<String> did = a.game().did;
+        List<String> lastDid = new CopyOnWriteArrayList<>();
+        gate.onPoint = () -> lastDid.add(did.get(did.size() - 1));
+        a.worlds().saved();
+        until(20, "both went up", () -> w.lines.size() == 3 && !a.worlds().status().save().failing());
+        // The upload from before may take hours: the game's own saving is off only for the scan after it.
+        assertEquals(List.of("resume saving", "resume saving"), lastDid, did.toString());
+        assertEquals(3, did.stream().filter(d -> d.equals("stop saving")).count(), did.toString());
     }
 
     @Test
