@@ -286,6 +286,15 @@ public final class Sharing {
         settings.online(world, on);
     }
 
+    /** Whether the host was told where to find Friends, which happens once. */
+    public boolean tipSeen() {
+        return settings.tipSeen();
+    }
+
+    public void sawTip() {
+        settings.sawTip();
+    }
+
     private Overlobby core() {
         if (core == null) {
             core = factory.apply(setup);

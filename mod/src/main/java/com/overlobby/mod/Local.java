@@ -33,6 +33,7 @@ public final class Local {
     private static volatile boolean used;
     private static volatile boolean signedInBefore;
     private static volatile boolean neverAsked;
+    private static volatile boolean usedBefore;
 
     private Local() {}
 
@@ -109,7 +110,8 @@ public final class Local {
             Path worlds = Folders.perUser().resolve("worlds");
             signedInBefore = Files.exists(worlds.resolve("account"));
             // A folder from a version before shared worlds: it has a key, and nothing says whether it is signed in.
-            neverAsked = !Files.isDirectory(worlds) && Files.exists(Folders.perUser().resolve("identity"));
+            usedBefore = Files.exists(Folders.perUser().resolve("identity"));
+            neverAsked = !Files.isDirectory(worlds) && usedBefore;
             used = signedInBefore || Files.exists(worlds.resolve("worlds.json"));
         });
     }
@@ -133,6 +135,11 @@ public final class Local {
      */
     public static boolean neverAsked() {
         return neverAsked;
+    }
+
+    /** Whether this computer had gone online or signed in with the mod before this game started. */
+    public static boolean usedBefore() {
+        return usedBefore;
     }
 
     /**

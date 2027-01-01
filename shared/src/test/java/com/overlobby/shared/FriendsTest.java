@@ -169,4 +169,16 @@ class FriendsTest {
         Settings last = new Settings(file, Runnable::run, false);
         assertFalse(last.online("/saves/Our base 1"));
     }
+
+    @Test
+    void theTipIsSeenOnce(@TempDir Path folder) {
+        Path file = folder.resolve("settings.properties");
+        Settings settings = new Settings(file, Runnable::run, false);
+        assertFalse(settings.tipSeen());
+        settings.sawTip();
+        settings.ask(true);
+        Settings again = new Settings(file, Runnable::run, false);
+        assertTrue(again.tipSeen());
+        assertTrue(again.ask());
+    }
 }

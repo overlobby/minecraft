@@ -22,6 +22,7 @@ public final class Settings {
     private final boolean server;
     private volatile boolean ask;
     private volatile boolean enabled = true;
+    private volatile boolean tipSeen;
     private volatile String location = "";
     /** Worlds that go online as they are opened, the oldest first. */
     private final Set<String> online = new LinkedHashSet<>();
@@ -41,6 +42,7 @@ public final class Settings {
         ask = Boolean.parseBoolean(saved.getProperty("ask", "false").trim());
         enabled = Boolean.parseBoolean(saved.getProperty("enabled", "true").trim());
         location = saved.getProperty("location", "").trim();
+        tipSeen = Boolean.parseBoolean(saved.getProperty("tip_seen", "false").trim());
         for (String one : saved.getProperty("online", "").trim().split(" ")) if (!one.isEmpty()) remember(online, one);
         if (server && Files.notExists(file)) save();
     }
@@ -65,6 +67,17 @@ public final class Settings {
 
     public void location(String site) {
         location = site;
+        save();
+    }
+
+    /** Whether the host was told where to find Friends, which happens once. */
+    public boolean tipSeen() {
+        return tipSeen;
+    }
+
+    public void sawTip() {
+        if (tipSeen) return;
+        tipSeen = true;
         save();
     }
 
@@ -95,7 +108,7 @@ public final class Settings {
                         "enabled=" + enabled,
                         "# Empty: the best one. Or one that \"/overlobby location\" shows.",
                         "location=" + location)
-                : List.of("ask=" + ask, "online=" + String.join(" ", online));
+                : List.of("ask=" + ask, "online=" + String.join(" ", online), "tip_seen=" + tipSeen);
         disk.execute(() -> {
             try {
                 Path next = file.resolveSibling(file.getFileName() + ".new");
