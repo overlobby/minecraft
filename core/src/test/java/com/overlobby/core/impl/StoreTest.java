@@ -125,6 +125,45 @@ class StoreTest {
         l.close();
     }
 
+    /** The mark stays when a game is killed, and says where its crash reports are. */
+    @Test
+    void aGameThatDidNotCloseIsNoticedOnce() throws Exception {
+        Path mark = dir.resolve("home/running");
+        assertEquals(LastRun.CLOSED, lastRun(mark));
+        assertEquals(LastRun.CLOSED, lastRun(mark), "the last one closed");
+        Path game = Files.createDirectories(dir.resolve("game"));
+        Path reports = Files.createDirectories(game.resolve("crash-reports"));
+        Path old = Files.writeString(reports.resolve("crash-old-client.txt"), "x\n\tat com.overlobby.mod.Gate.a(Gate.java:1)\n");
+        Files.setLastModifiedTime(old, FileTime.fromMillis(System.currentTimeMillis() - 60_000));
+        Files.writeString(mark, game.toString());
+        assertEquals(LastRun.KILLED, lastRun(mark), "that report is of an earlier game");
+        assertEquals(LastRun.CLOSED, lastRun(mark));
+
+        Files.writeString(mark, game.toString());
+        String list = "\nA detailed walkthrough of the error, its code path and all known details is as follows:\n\tat com.overlobby.mod.Gate.a(Gate.java:1)\n";
+        Path report = reports.resolve("crash-new-client.txt");
+        Files.writeString(report, "java.lang.Error: com.overlobby.x\n\tat net.minecraft.A.b(A.java:1)\n" + list);
+        assertEquals(LastRun.CRASHED, lastRun(mark));
+        Files.writeString(mark, game.toString());
+        Files.writeString(report, "java.lang.Error\n\tat net.minecraft.A.handler$zza000$overlobby$closing(A.java:1)\n" + list);
+        assertEquals(LastRun.CRASHED_IN_MOD, lastRun(mark));
+        Files.delete(report);
+        Files.writeString(mark, game.toString());
+        Files.writeString(game.resolve("hs_err_pid12.log"), "#");
+        assertEquals(LastRun.CRASHED, lastRun(mark));
+        // Nonsense in it still means that the game did not close.
+        Files.write(mark, new byte[] {0, 1, 2});
+        assertEquals(LastRun.KILLED, lastRun(mark));
+    }
+
+    private int lastRun(Path mark) throws Exception {
+        Store.GameLock l = store().lockGame();
+        assertTrue(Files.exists(mark));
+        l.close();
+        assertFalse(Files.exists(mark));
+        return l.lastRun;
+    }
+
     @Test
     void whatIsRememberedComesBackAndNonsenseDoesNot() throws Exception {
         Store.Remembered r = new Store.Remembered("fra", "a.example.net", List.of(List.of(1, 2), List.of(3)),

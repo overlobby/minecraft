@@ -57,6 +57,7 @@ are ignored. The first frame comes from the PoP.
 | 0x16 | COME | PoP | u16 id of another PoP, which has players for this mod (2.1) |
 | 0x17 | SETTINGS | PoP | u8 count, then each: u8 number, u32 value (2.2); sent after WELCOME and whenever one changes |
 | 0x18 | LEFT | mod | 16 id of an OPEN or JOIN, u8 how far, str8 name of a text: why the connection of a player ended, see below |
+| 0x19 | LAST_RUN | mod | u8 how: the last game that was online did not close, see below |
 
 AUTH: 32 public key, u8 role (1 in use, 2 backup, 3 visit), u64 epoch, u8 kind (1 world, 2
 server), str8 mod version, str8 game (its profile, `minecraft-java`), str8 version of the
@@ -87,6 +88,11 @@ The name is that of the game's text the connection ended with, such as
 `multiplayer.disconnect.incompatible`, at most 64 of `A-Z a-z 0-9 . _ -`; the mod's own answers start
 with `overlobby.`. It is empty for any other text. The text itself is never sent, as it can say who
 somebody is.
+
+LAST_RUN is only for counting as well. The mod sends it once, after the first WELCOME of a run, if the last
+game that was online with this key went without closing: 1 no more is known (it was killed, or the computer
+went off), 2 there is a crash report, 3 the error in it passed through the mod's own code. Nothing of the
+report is sent.
 
 - A side that has sent nothing for 1 second sends PING, and the mod at least every 2
   seconds. 5 seconds (2.2) without any frame: the connection is dead. PING to PONG is the

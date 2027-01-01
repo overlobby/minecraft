@@ -18,6 +18,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
@@ -494,5 +495,20 @@ class JoinTest extends WholeCore {
         assertTrue(told.size() <= 20, "at most ten a second: " + told.size());
         assertTrue(told.stream().allMatch(f -> f.body().length == 1 && f.body()[0] == 6));
         assertEquals(1, pop.last().state);
+    }
+
+    @Test
+    void theFirstLocationHearsThatTheLastGameDidNotClose() throws Exception {
+        net("fra");
+        net.sharedBefore();
+        Files.createDirectories(folder.resolve("home"));
+        Files.writeString(folder.resolve("home/running"), folder.toString());
+        core = open();
+        await(core, 10, "open", s -> s.phase() == Phase.OPEN);
+        pop = net.pops.get(0);
+        until(5, "told", () -> pop.frames.stream().anyMatch(f -> f.type() == 0x19));
+        FakePop.Frame told = pop.frames.stream().filter(f -> f.type() == 0x19).findFirst().get();
+        assertEquals(1, told.body().length);
+        assertEquals(LastRun.KILLED, told.body()[0]);
     }
 }

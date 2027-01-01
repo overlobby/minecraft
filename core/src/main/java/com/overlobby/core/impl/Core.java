@@ -98,6 +98,7 @@ public final class Core implements Overlobby {
     private Loop.Timer letGo;
     private Loop.Timer listTimer;
     private Loop.Timer lockTimer;
+    private boolean toldLastRun;
     private boolean refreshing;
     private long lostNext;
     /** 0: not asked since a location could last be reached. */
@@ -674,6 +675,10 @@ public final class Core implements Overlobby {
                 save();
             }
         }, remembered.tuning(), remembered.site(), remembered.last());
+        if (!toldLastRun && lock != null) {
+            toldLastRun = true;
+            sharing.lastRun(lock.lastRun);
+        }
         listTimer = loop.after(LIST_FIRST, this::refreshList);
     }
 

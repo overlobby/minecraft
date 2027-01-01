@@ -155,6 +155,8 @@ Nothing until you go online or sign in. A world goes online when you press **Go 
 - Which of the things above run next to your game, so that we give them a port.
 - When a player drops out before they have played for 30 seconds: how far they got, and why, as the
   name of the game's own text.
+- When your game was online and didn't close properly: that it was killed or crashed, and whether the crash was in
+  this mod. Not the crash report.
 - Signed in: the id of the Minecraft account your game uses, each time it asks for your shared
   worlds, so that the worlds you can host know you when you're in them.
 - When a world has co-hosts: its name and size, its files as the game saves them (the players'
@@ -180,8 +182,8 @@ goes to either otherwise.
 | The mod on a server | `overlobby` and `config/overlobby.properties` in the server's folder |
 
 In there: the key (`identity`), your address and the locations used last, the list of our
-locations, who you let in and blocked (`players.txt`), your settings, and which worlds go online
-by themselves. Whoever has `identity` has your address, so keep it to yourself.
+locations, who you let in and blocked (`players.txt`), your settings, which worlds go online
+by themselves, and, while you're online, `running` with the folder of your game. Whoever has `identity` has your address, so keep it to yourself.
 
 Worlds with co-hosts add these:
 

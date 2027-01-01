@@ -55,6 +55,7 @@ final class Link implements NetConn.Listener {
     private static final int COME = 0x16;
     private static final int SETTINGS = 0x17;
     private static final int LEFT = 0x18;
+    private static final int LAST_RUN = 0x19;
 
     // The role in AUTH.
     private static final int IN_USE = 1;
@@ -304,6 +305,11 @@ final class Link implements NetConn.Listener {
     /** @param text a name of at most 64 letters, or empty */
     void left(byte[] id, int at, String text) {
         if (up()) send(LEFT, new Bytes.Out().bytes(id).u8(at).str8(text));
+    }
+
+    /** @param how one of {@link LastRun}'s */
+    void lastRun(int how) {
+        if (up()) send(LAST_RUN, new Bytes.Out().u8(how));
     }
 
     /** This link hosts that shared world, with the gate's permission (PROTOCOL 12). */

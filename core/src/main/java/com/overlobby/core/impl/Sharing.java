@@ -106,6 +106,7 @@ final class Sharing implements Links.Out {
 
     private int gamePort;
     private boolean open;
+    private int lastRun;
     private boolean ended;
     private long lastUp = started;
     private String newest = "";
@@ -154,6 +155,11 @@ final class Sharing implements Links.Out {
         before.forEach((what, local) -> {
             if (local.udp() != null && !local.equals(now.get(what))) relay.moved(what);
         });
+    }
+
+    /** For the first location reached: how the last game ended. */
+    void lastRun(int how) {
+        lastRun = how;
     }
 
     /**
@@ -760,6 +766,8 @@ final class Sharing implements Links.Out {
             // Before STATE, so that a host that is loading counts as there.
             host();
             link.state(open);
+            if (lastRun != LastRun.CLOSED) link.lastRun(lastRun);
+            lastRun = LastRun.CLOSED;
             tick();
         }
 

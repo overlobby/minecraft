@@ -123,10 +123,13 @@ final class Store {
     final class GameLock implements AutoCloseable {
         private final FileChannel channel;
         private final Path path;
+        /** How the last game that held it ended, one of {@link LastRun}'s. */
+        final int lastRun;
 
-        private GameLock(FileChannel channel, Path path) {
+        private GameLock(FileChannel channel, Path path, int lastRun) {
             this.channel = channel;
             this.path = path;
+            this.lastRun = lastRun;
         }
 
         @Override
@@ -134,6 +137,7 @@ final class Store {
             synchronized (HELD_HERE) {
                 // Closed twice, it must not free what somebody else took meanwhile.
                 if (!taken.remove(this)) return;
+                LastRun.closed(files);
                 Loop.close(channel);
                 HELD_HERE.remove(path);
             }
@@ -159,7 +163,7 @@ final class Store {
             try {
                 if (c.tryLock() != null) {
                     HELD_HERE.add(path);
-                    GameLock l = new GameLock(c, path);
+                    GameLock l = new GameLock(c, path, lastRun());
                     taken.add(l);
                     return l;
                 }
@@ -171,6 +175,15 @@ final class Store {
             }
             c.close();
             return null;
+        }
+    }
+
+    private int lastRun() {
+        try {
+            return LastRun.begin(files, Path.of(""));
+        } catch (IOException e) {
+            // Only for counting.
+            return LastRun.CLOSED;
         }
     }
 
