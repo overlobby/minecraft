@@ -401,7 +401,8 @@ class Test:
         friend = Player(self, "mossy_kay", "vanilla", 94, self.join(port))
         self.enters(host, "in without asking")
         host.click("mossy_kay")
-        host.on_screen("Commands: ON")
+        # The kick took their commands away.
+        host.on_screen("Commands: OFF")
         host.click("Block")
         wait("blocked", lambda: "mossy_kay" not in host.ask("players"), 20)
         host.click("Settings")
