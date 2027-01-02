@@ -438,6 +438,9 @@ final class WorldRequests {
                     w.run(n, n.machine.notRewound(now()));
                 } else {
                     n.last = st;
+                    // What was refused is the world as it was before.
+                    if (n.blockedCode.equals("too_large")) n.blockedUntil = 0;
+                    n.clock.rewound();
                     w.run(n, n.machine.rewound(st.lock(), keep, now()));
                 }
             });

@@ -443,6 +443,8 @@ final class LockMachine {
     /** Before the lock is ours: what is needed for a claim, and when. */
     private void decide(WorldState.State s, long now) {
         WorldState.Lock lock = s.lock();
+        // The owner goes on from the copy here, and nothing whole is stored: it is claimed as having none of it.
+        if (acceptOlder && nothingWhole(lock)) copyHead = "";
         if (lock.heldBy(key)) decideOurs(s, lock);
         else if (lock.holder() != null) decideHeld(s, lock, now);
         else decideFree(s, lock, now);
@@ -461,6 +463,10 @@ final class LockMachine {
             else claim(lock, target);
             return;
         }
+        if (!unsent && newestElsewhere(lock)) {
+            filesDeleted(s, lock.lastHost());
+            return;
+        }
         String target = have(lock);
         if (!unsent && !target.equals(copyHead)) {
             prepare(target);
@@ -476,7 +482,7 @@ final class LockMachine {
             filesDeleted(s, lock.lastHost());
             return;
         }
-        if (unsent && lock.deleted() == null) {
+        if (unsent && lock.deleted() == null && lock.whole() != null) {
             // Somebody else holds it, so held it since this computer saved: what it did not send stays as
             // a world of its own, never laid over theirs, whatever their whole is (PROTOCOL 10.4).
             prepare(whole(lock));
@@ -500,7 +506,8 @@ final class LockMachine {
         }
         // Only a computer that is up to date gets the lock: first the copy, then the statement.
         String target = takeOverAt(lock);
-        if (!target.equals(copyHead)) {
+        // With nothing whole stored there is no copy to fetch: the statement decides first whether they are gone.
+        if (!target.equals(copyHead) && !nothingWhole(lock)) {
             statement = null;
             prepare(target);
             return;
@@ -534,6 +541,10 @@ final class LockMachine {
             String target = afterDeletion(lock);
             if (target == null) filesDeleted(s, lock.lastHost());
             else claim(lock, target);
+            return;
+        }
+        if (newestElsewhere(lock)) {
+            filesDeleted(s, lock.lastHost());
             return;
         }
         String target = have(lock);
@@ -603,6 +614,21 @@ final class LockMachine {
         return acceptOlder ? copyHead : null;
     }
 
+    /** An upload was never finished: a first one, or one after our copy's files were deleted. */
+    private static boolean nothingWhole(WorldState.Lock lock) {
+        return lock.deleted() == null && lock.whole() == null;
+    }
+
+    /**
+     * Nothing whole is stored, and what there is of it is not from here: the newest version is on the computer
+     * whose upload was cut off. The copy here is never emptied for that, nor is that upload dropped, unless the
+     * owner says to go on from the copy here.
+     */
+    private boolean newestElsewhere(WorldState.Lock lock) {
+        if (!nothingWhole(lock) || acceptOlder) return false;
+        return !have(lock).equals(copyHead) || copyHead.isEmpty() && lock.head() != null;
+    }
+
     private static String deletedHead(WorldState.Lock lock) {
         return lock.deleted().pack() == null ? "" : lock.deleted().pack();
     }
@@ -660,7 +686,7 @@ final class LockMachine {
         // The host is gone: from here on this is a takeover, whatever started it.
         mode = Mode.GONE;
         WorldState.Lock lock = last.lock();
-        if (lock.deleted() != null && afterDeletion(lock) == null) {
+        if (lock.deleted() != null && afterDeletion(lock) == null || newestElsewhere(lock)) {
             filesDeleted(last, lock.lastHost());
             return done();
         }
@@ -722,6 +748,8 @@ final class LockMachine {
         this.permission = permission;
         ownTerm = Math.max(ownTerm, term);
         statement = null;
+        // What is stored, if anything, is not the copy here.
+        boolean fromHere = acceptOlder || lock.deleted() != null;
         acceptLoss = acceptOlder = false;
         held = new Held(lock.head() == null ? "" : lock.head());
         out.add(new Host(permission, term));
@@ -746,7 +774,7 @@ final class LockMachine {
         } else {
             // A first upload takes long: the world opens, and its first save is the whole world. So it is
             // after our copy's files were deleted: this computer uploads it again (PROTOCOL 10.2).
-            saveAfterOpen = unsent || lock.deleted() != null;
+            saveAfterOpen = unsent || fromHere;
             unsent = false;
             if (lock.whole() == null || lock.deleted() != null) open(now);
             else openAtMark(false, now);
@@ -884,12 +912,6 @@ final class LockMachine {
                     // Whether the lock is still ours decides whether what was not sent goes again, and whether
                     // players get in after a while away: asked again.
                     waitThen(at, () -> read(at));
-                } else if (held.openAfterPrepare) {
-                    // The lock is ours, but the copy could not be brought to it: give it back.
-                    held.openAfterPrepare = false;
-                    out.add(new Unhost());
-                    out.add(new Release(rev, term, false, null));
-                    end(Worlds.Ended.FAILED, "");
                 }
             }
             // It can't reach the gate: it stays closed until it can.
@@ -897,6 +919,17 @@ final class LockMachine {
             case LEAVING -> membersRead(now);
             default -> {}
         }
+        return done();
+    }
+
+    /** The copy could not be brought to the pack asked for. */
+    List<Step> prepareFailed(long now) {
+        if (phase != Phase.LOADING || !held.openAfterPrepare) return failed(now);
+        // The lock is ours, but nothing prepares the copy again: it is given back, also after a while away.
+        held.openAfterPrepare = false;
+        out.add(new Unhost());
+        out.add(new Release(rev, term, false, null));
+        end(Worlds.Ended.FAILED, "");
         return done();
     }
 

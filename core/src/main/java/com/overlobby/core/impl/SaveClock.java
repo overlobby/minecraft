@@ -70,6 +70,13 @@ final class SaveClock {
         if (limit > 0) this.limit = limit;
     }
 
+    /** The world is another one than the last save read: that it was too large says nothing any more. */
+    void rewound() {
+        if (!reason.equals("too_large")) return;
+        failing = false;
+        reason = "";
+    }
+
     /**
      * How long a forced save stopped the game: its own save and the flush before the scan. Forced saves are
      * spaced out while that takes long, and come back as it gets quick; the upload after does not count, as

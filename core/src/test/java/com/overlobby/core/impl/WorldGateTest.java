@@ -954,6 +954,8 @@ class WorldGateTest {
         ben.copy();
         Files.write(anna.world.resolve("data/big.dat"), new byte[200_000]);
         assertEquals("", anna.save().code());
+        // Its holder said it is smaller than it is.
+        w.lines.get(1).put("size", 1L);
         WorldState.State s = ben.state();
         long limit = ben.saver.sent().size() + 100_000;
         IOException e = assertThrows(IOException.class, () -> ben.fetch.bringTo(ben.world, ben.saver.sent(), s.lock().whole(), s, limit, (d, t) -> {}, x -> {}));
@@ -1011,6 +1013,34 @@ class WorldGateTest {
         assertEquals(s.lock().size(), s.copyLimit());
         ben.fetch.bringTo(ben.world, ben.saver.sent(), s.lock().whole(), s, s.copyLimit(), (done, total) -> {}, x -> {});
         assertEquals(WorldFilesTest.contents(anna.world), WorldFilesTest.contents(ben.world));
+    }
+
+    @Test
+    void aSaveFromBeforeTheLimitFellCanBeRewoundTo() throws Exception {
+        WorldFilesTest.world(anna.world);
+        Path big = anna.world.resolve("data/big.dat");
+        Files.write(big, new byte[50_000]);
+        anna.claim(Map.of());
+        anna.save();
+        ben.copy();
+        Map<String, String> before = WorldFilesTest.contents(ben.world);
+        Files.delete(big);
+        anna.save();
+        WorldState.State s = ben.state();
+        // The lock's size is the trimmed world's; the line of the save rewound to says its own.
+        w.sizeLimit = s.lock().size();
+        s = ben.state();
+        assertTrue(s.copyLimit() < 50_000);
+        ben.fetch.bringTo(ben.world, new Manifest(), pack(1), s, s.copyLimit(), (done, total) -> {}, x -> {});
+        assertEquals(before, WorldFilesTest.contents(ben.world));
+    }
+
+    @Test
+    void nothingIsEverPutInPlaceOfAWorld() throws Exception {
+        WorldFilesTest.world(ben.world);
+        Map<String, String> before = WorldFilesTest.contents(ben.world);
+        assertThrows(java.io.IOException.class, () -> ben.fetch.bringTo(ben.world, new Manifest(), null, null, 0, (done, total) -> {}, x -> {}));
+        assertEquals(before, WorldFilesTest.contents(ben.world));
     }
 
     @Test

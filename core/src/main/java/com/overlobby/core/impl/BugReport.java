@@ -28,6 +28,8 @@ final class BugReport {
     private static final Pattern HOME = Pattern.compile("(?i)([\\\\/](?:users|home)[\\\\/])[^\\\\/\r\n\"':;]+");
     /** As Java writes the address of a connection. */
     private static final Pattern ADDRESS = Pattern.compile("/(?:\\d{1,3}(?:\\.\\d{1,3}){3}|\\[?[0-9a-fA-F]{0,4}(?::[0-9a-fA-F]{0,4}){2,7}(?:%\\w+)?\\]?)(?::\\d+)?(?![\\w.])");
+    /** A player's account, in the names of their files. */
+    private static final Pattern PLAYER = Pattern.compile("(?i)\\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\\b");
     /** A launcher's sign-in, should another mod have put the command line into the report. */
     private static final Pattern TOKEN = Pattern.compile("(?i)(token[\"']?[ =:,]+)\\S+|eyJ[\\w-]{10,}[\\w.-]*");
 
@@ -73,6 +75,7 @@ final class BugReport {
         if (home.length() > 3) s = s.replace(home, "~");
         s = HOME.matcher(s).replaceAll("$1~");
         s = ADDRESS.matcher(s).replaceAll("/address");
+        s = PLAYER.matcher(s).replaceAll("player");
         s = TOKEN.matcher(s).replaceAll("$1...");
         // JSON makes six bytes of each of these.
         return s.replaceAll("[\\x00-\\x08\\x0B-\\x1F\\x7F]", "");

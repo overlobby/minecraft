@@ -537,6 +537,7 @@ public final class FakeGate implements AutoCloseable {
                 line.put("at", now);
                 line.put("flags", Map.of("base", base, "continues", continues));
                 line.put("by", me.member);
+                line.put("size", size);
                 w.lines.add(line);
                 lock.put("head", pack);
                 if (!continues) lock.put("whole", pack);

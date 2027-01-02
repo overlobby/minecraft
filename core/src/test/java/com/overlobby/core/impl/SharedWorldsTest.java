@@ -290,7 +290,10 @@ class SharedWorldsTest extends WholeCore {
     private record Started(Overlobby core, Worlds worlds, Game game, byte[] key, Path world, Worlds.ModList mods) {}
 
     private Started start(FakeGate.World w, boolean addMember) throws Exception {
-        Overlobby core = net.core();
+        return start(w, addMember, net.core());
+    }
+
+    private Started start(FakeGate.World w, boolean addMember, Overlobby core) throws Exception {
         Worlds worlds = core.worlds();
         Game game = new Game(EnumSet.allOf(WorldHooks.Hook.class));
         worlds.hooks(game);
@@ -2042,6 +2045,14 @@ class SharedWorldsTest extends WholeCore {
     void aLostHostIsTakenOverWithAStatement() throws Exception {
         FakeGate.World w = setUp();
         FakePop pop = net.pops.get(0);
+        // Anna hosted it on a computer of her own.
+        Started a = start(w, true, net.core(folder.resolve("annas")));
+        a.worlds().host(ID, a.world(), a.mods());
+        until(20, "hosted", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING);
+        a.worlds().saved();
+        until(20, "saved", () -> w.lines.size() == 1 && a.worlds().status().save().savedAt() > 0);
+        a.core().close();
+        w.members.clear();
         Started b = benPlaying(w, null, UUID.randomUUID());
         // Anna's game is gone: the lock names her, since long ago, and the location last saw her 10 s ago.
         w.set("since", gate.now() - 100);
@@ -2054,6 +2065,7 @@ class SharedWorldsTest extends WholeCore {
         assertEquals("m2", w.holder());
         assertTrue(pop.goneRequests.get() >= 1);
         assertEquals(2L, w.num("term"));
+        assertEquals("raids", Files.readString(folder.resolve("saves/Anna's world/data/raids.dat")));
     }
 
     @Test
@@ -2255,6 +2267,40 @@ class SharedWorldsTest extends WholeCore {
         assertEquals("raids", Files.readString(b.world().resolve("data/raids.dat")));
         assertTrue(keptCopy(b.world()), "the only place it is");
         until(10, "reported", () -> results(w).equals(List.of("r1 done")));
+    }
+
+    @Test
+    void aWorldThatFitsAfterARewindIsSavedAgainAtOnce() throws Exception {
+        FakeGate.World w = setUp();
+        Started a = start(w, true);
+        Started b = playedOnSinceTheMark(w, a);
+        Files.write(b.world().resolve("data/big.dat"), new byte[200_000]);
+        w.sizeLimit = 100_000;
+        b.worlds().host(ID, b.world(), b.mods());
+        until(20, "hosting again", () -> b.worlds().status().phase() == Worlds.Phase.HOSTING);
+        assertTrue(keptCopy(b.world()));
+        assertEquals("", b.worlds().status().save().reason());
+        int before = w.lines.size();
+        Files.writeString(b.world().resolve("data/raids.dat"), "after the rewind");
+        b.worlds().saved();
+        until(20, "saved", () -> w.lines.size() == before + 1);
+    }
+
+    @Test
+    void aWorldNeverUploadedWholeIsNotOpenedWithoutIt() throws Exception {
+        FakeGate.World w = setUp();
+        w.add("m2", new byte[32], "Ben", "trusted", 1);
+        w.set("head", FakeGate.seq16(1) + "-" + FakeGate.seq16(1));
+        w.set("next_seq", 2L);
+        w.set("last_host", java.util.Map.of("member", "m2", "key", b64(new byte[32]), "name", "Ben"));
+        Started b = start(w, true);
+        Path notHere = folder.resolve("saves/Not here");
+        b.worlds().host(ID, notHere, b.mods());
+        until(20, "ended", () -> b.worlds().status().phase() == Worlds.Phase.ENDED);
+        assertEquals(Worlds.Ended.FILES_DELETED, b.worlds().status().ended());
+        assertEquals("Ben", b.worlds().status().hostName());
+        assertEquals(0, calls("POST /claim"));
+        assertFalse(Files.exists(notHere));
     }
 
     @Test

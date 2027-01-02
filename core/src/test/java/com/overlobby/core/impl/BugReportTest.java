@@ -60,8 +60,9 @@ class BugReportTest extends WholeCore {
     void namesAddressesAndTokensAreTakenOut() {
         String clean = BugReport.clean("C:\\Users\\Tom Smith\\mods\\a.jar /home/tom/x "
                 + "from /203.0.113.7:51234 and /[2001:db8:0:0:0:0:0:1]:25565 --accessToken abc.def eyJhbGciOiJIUzI1.NiJ9\u0000"
+                + " playerdata/069a79f4-44e9-4726-a5be-fca90e38aaf5.dat"
                 + " [Render thread/INFO] 1.20.1/47.4.32 a/b:12 sodium 1.2.3.4");
-        for (String gone : List.of("Tom", "tom", "203.0", "2001:db8", "abc.def", "eyJ", "\u0000")) assertFalse(clean.contains(gone), clean);
+        for (String gone : List.of("Tom", "tom", "203.0", "2001:db8", "abc.def", "069a79f4", "eyJ", "\u0000")) assertFalse(clean.contains(gone), clean);
         for (String kept : List.of("\\mods\\a.jar", "/x ", "[Render thread/INFO]", "1.20.1/47.4.32", "a/b:12", "1.2.3.4")) assertTrue(clean.contains(kept), clean);
     }
 }

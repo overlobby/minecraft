@@ -39,6 +39,8 @@ final class Hosts {
     private static long peopleAt;
     /** Players the owner asked to host, by the invite sent to them, until they are among who can host. */
     private static final Map<UUID, String> asked = new ConcurrentHashMap<>();
+    /** The world {@link #asked} is about: another one's are forgotten. */
+    private static volatile String askedOf = "";
     /** The invites in {@link #asked} that were sent, to send again to who comes back without having taken one. */
     private static final Map<UUID, Sent> sent = new HashMap<>();
     /**
@@ -123,7 +125,7 @@ final class Hosts {
             Local.worlds().people(id, a -> Ui.game().execute(() -> {
                 if (!id.equals(peopleOf) || !a.ok() || a.value() == null) return;
                 people = a.value();
-                for (Member m : a.value().members()) asked.keySet().removeAll(m.minecraft());
+                if (id.equals(askedOf)) for (Member m : a.value().members()) asked.keySet().removeAll(m.minecraft());
             }));
         }
         return people;
@@ -134,9 +136,15 @@ final class Hosts {
         peopleAt = 0;
     }
 
+    /** As last read, null for any world but the one hosted now. */
+    private static People known() {
+        World w = SharedScreens.hosted();
+        return w != null && w.id().equals(peopleOf) ? people : null;
+    }
+
     /** The member whose Minecraft account this is, or null. */
     static Member memberOf(UUID player) {
-        People p = people;
+        People p = known();
         if (p == null) return null;
         for (Member m : p.members()) if (player != null && m.minecraft().contains(player)) return m;
         return null;
@@ -150,7 +158,7 @@ final class Hosts {
 
     /** The member with this id, or null. */
     static Member member(String id) {
-        People p = people;
+        People p = known();
         if (p == null) return null;
         for (Member m : p.members()) if (m.member().equals(id)) return m;
         return null;
@@ -193,7 +201,8 @@ final class Hosts {
 
     static CanHost canHost(UUID player) {
         if (memberOf(player) != null) return CanHost.ON;
-        return player != null && asked.containsKey(player) ? CanHost.ASKED : CanHost.OFF;
+        World w = SharedScreens.hosted();
+        return player != null && w != null && w.id().equals(askedOf) && asked.containsKey(player) ? CanHost.ASKED : CanHost.OFF;
     }
 
     /**
@@ -203,6 +212,12 @@ final class Hosts {
     static void letHost(UUID player, boolean on, Consumer<String> problem) {
         World w = SharedScreens.hosted();
         if (w == null) return;
+        String world = w.id();
+        if (!world.equals(askedOf)) {
+            asked.clear();
+            sent.clear();
+            askedOf = world;
+        }
         Worlds worlds = Local.worlds();
         if (!on) {
             String invite = asked.remove(player);
@@ -220,7 +235,7 @@ final class Hosts {
         asked.put(player, INVITING);
         String owner = Words.clean(Ui.game().getUser().getName(), 64);
         worlds.invite(w.id(), player, a -> Ui.game().execute(() -> {
-            boolean wanted = INVITING.equals(asked.get(player));
+            boolean wanted = world.equals(askedOf) && INVITING.equals(asked.get(player));
             // Taken back before it was sent to them.
             if (!wanted) return;
             if (!a.ok() || a.value() == null) {

@@ -108,6 +108,11 @@ abstract class Page extends Screen {
         }));
     }
 
+    /** In the action of a button with somebody's name on it: what a bug report says was pressed instead. */
+    static void pressedAs(String what) {
+        pressed = what;
+    }
+
     final Button button(int x, int y, int width, String text, Runnable action) {
         return button(x, y, width, text, "", action);
     }

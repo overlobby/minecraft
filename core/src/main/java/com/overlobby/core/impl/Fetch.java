@@ -134,16 +134,17 @@ final class Fetch {
         List<WorldState.Line> packs = new ArrayList<>();
         String at = target;
         long seq = Long.MAX_VALUE;
+        long size = lines.containsKey(target) ? lines.get(target).size() : 0;
         while (true) {
-            if (!stopAt.isEmpty() && at.equals(stopAt)) return new Chain(packs, Chain.AT_COPY, null);
-            if (summary != null && at.equals(summary.pack())) return new Chain(packs, Chain.AT_SUMMARY, summary);
+            if (!stopAt.isEmpty() && at.equals(stopAt)) return new Chain(packs, Chain.AT_COPY, null, size);
+            if (summary != null && at.equals(summary.pack())) return new Chain(packs, Chain.AT_SUMMARY, summary, size);
             WorldState.Line l = lines.get(at);
             if (l == null || l.seq() >= seq) return null;
             Kept k = kept.get(l.seq());
-            if (k != null) return new Chain(packs, Chain.AT_SUMMARY, new WorldState.Pointer(l.seq(), l.pack(), k.length(), k.sha()));
+            if (k != null) return new Chain(packs, Chain.AT_SUMMARY, new WorldState.Pointer(l.seq(), l.pack(), k.length(), k.sha()), size);
             seq = l.seq();
             packs.add(l);
-            if (l.base()) return new Chain(packs, Chain.AT_BASE, null);
+            if (l.base()) return new Chain(packs, Chain.AT_BASE, null, size);
             if (l.prev() == null) return null;
             at = l.prev();
         }
@@ -152,8 +153,9 @@ final class Fetch {
     /**
      * @param newestFirst the packs to read; {@code end} what lies before the oldest
      * @param summary     with {@link #AT_SUMMARY}: the summary to read
+     * @param size        the world's at the target, as its index line says; 0 or less unknown
      */
-    record Chain(List<WorldState.Line> newestFirst, int end, WorldState.Pointer summary) {
+    record Chain(List<WorldState.Line> newestFirst, int end, WorldState.Pointer summary, long size) {
         static final int AT_COPY = 0;
         static final int AT_SUMMARY = 1;
         static final int AT_BASE = 2;
@@ -223,17 +225,27 @@ final class Fetch {
         void at(Manifest m) throws IOException;
     }
 
+    private static boolean holdsAnything(Path folder) throws IOException {
+        if (!Files.isDirectory(folder)) return false;
+        try (var d = Files.newDirectoryStream(folder)) {
+            for (Path p : d) if (!p.getFileName().toString().equals("session.lock")) return true;
+            return false;
+        }
+    }
+
     /**
      * Brings {@code folder} to {@code target} (null: an empty world). The folder must hold nothing that
      * was not sent: the caller keeps such a part elsewhere first. {@code m} is not changed: the manifest
      * of the copy is returned, and given to {@code patched} after each pack while the copy is patched.
      *
-     * @param sizeLimit the world's, 0 unknown
+     * @param sizeLimit the world's, 0 unknown; the target's own size counts when that is larger, as a save
+     *                  from before the limit fell can be rewound to (PROTOCOL 14.2, 8)
      */
     Manifest bringTo(Path folder, Manifest m, String target, WorldState.State state, long sizeLimit, Progress progress, Patched patched)
             throws IOException, Bytes.Malformed {
         if (target == null) {
-            Copier.deleteAll(folder);
+            // Never over a world: the caller kept it elsewhere, or there is none.
+            if (holdsAnything(folder)) throw new IOException("the folder is not empty");
             Files.createDirectories(folder);
             Files.deleteIfExists(work.resolve(PATCHING));
             return new Manifest();
@@ -243,6 +255,7 @@ final class Fetch {
         long haveSeq = cut || m.head.isEmpty() || !Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS) ? 0 : Fields.seqOf(m.head);
         Chain c = plan(target, state, haveSeq > 0 ? m.head : "", haveSeq);
         if (c == null) throw new NoWay();
+        if (sizeLimit > 0) sizeLimit = Math.max(sizeLimit, Math.min(c.size, MAX_WORLD));
         Files.createDirectories(work);
         if (c.end == Chain.AT_COPY) {
             try {

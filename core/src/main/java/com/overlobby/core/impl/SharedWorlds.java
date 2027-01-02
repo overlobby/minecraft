@@ -334,7 +334,14 @@ final class SharedWorlds implements Worlds {
                 if (Files.isSymbolicLink(n.folder) && !Files.exists(n.folder)) throw new IOException("the folder is a link to nowhere");
                 // The saves' stand-in for a world that is not here yet, which could not be taken away.
                 boolean standIn = Files.exists(n.folder.resolve(STAND_IN), LinkOption.NOFOLLOW_LINKS);
-                if (standIn && st.lock().whole() == null) throw new IOException("nothing to put in the stand-in's place");
+                boolean modsFit = check == null || check.same();
+                if (modsFit && st.lock().whole() == null && (st.lock().deleted() == null || st.lock().deleted().pack() == null) && !n.openHere
+                        && (standIn || !holdsWorld(n.folder))) {
+                    // Its first upload was not finished, and the world is not here: only its computer can go on.
+                    String newest = whoHasIt(st);
+                    onControl(() -> end(n, Ended.FILES_DELETED, newest));
+                    return;
+                }
                 if (!standIn) Copier.tidy(n.folder);
                 // A point that landed though its answer was lost: the lock says so, and the pack counts as sent.
                 saver.settle(st.lock());
@@ -399,6 +406,14 @@ final class SharedWorlds implements Worlds {
                 onControl(() -> end(n, Ended.FAILED, ""));
             }
         });
+    }
+
+    /** Who can go on with an upload that was not finished; "" for this member, at another computer. */
+    private static String whoHasIt(WorldState.State st) {
+        WorldState.Who h = st.lock().lastHost() != null ? st.lock().lastHost() : st.lock().holder();
+        if (h != null) return h.member().equals(st.you().member()) ? "" : st.nameOf(h);
+        for (WorldState.Member m : st.members()) if (m.role().equals("owner") && !m.member().equals(st.you().member())) return m.name();
+        return "";
     }
 
     /** When the game last wrote the world in this folder (its level.dat), Unix seconds; 0: there is none. */
@@ -669,7 +684,7 @@ final class SharedWorlds implements Worlds {
                 c.log.warn("The world could not be brought up to date (" + e.getClass().getSimpleName() + ").");
                 onControl(() -> {
                     n.progress = Progress.NONE;
-                    if (s == n && n.machine != null) run(n, n.machine.failed(now()));
+                    if (s == n && n.machine != null) run(n, n.machine.prepareFailed(now()));
                 });
             }
         });

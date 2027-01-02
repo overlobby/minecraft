@@ -103,6 +103,7 @@ final class HostingPage extends Page {
 
     /** Waits for the last host: this game joins the world once it is open again, wherever. */
     private void waitFor() {
+        pressedAs("wait for the last host");
         Status s = SharedScreens.status();
         World w = SharedScreens.world(s.world());
         String host = s.question() == null ? "" : s.question().lastHost();

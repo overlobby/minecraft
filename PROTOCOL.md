@@ -384,7 +384,8 @@ is taken as still so.
 - Changing the mod list or the game version: the API refuses it with `conflict` while
   someone holds the lock, and writes a `mods` mark first (13.3). Not when the asking computer
   holds it and no location has it hosting: its game was killed, and its next claim takes the
-  new list (10.2).
+  new list (10.2). Nor when another computer holds it, no location has it hosting, and the lock
+  has not changed for 15 minutes.
 - Codes besides those above: `not_found` (404), `forbidden` (403: not allowed for this
   role), `conflict` (409), `invite_used` and `invite_expired` (410), `limit_reached` (403),
   `too_large` (413), at `POST /worlds` `email_not_verified` (403: the account's email is not
@@ -762,6 +763,10 @@ What the mod does:
   another copy there: the owner, if this computer has a copy, is asked whether to go on
   from it, shown when the game last saved it, and then claims with `accept_older`; anyone
   else is told "Ben has the latest version. Ask them to open the world once."
+- **Cut off.** With `whole` and `deleted` both null, an upload was never finished: a first
+  one, or one after the files were deleted. Only the computer it came from goes on with it;
+  for any other it is as with `deleted` set, and the owner who goes on from a copy here
+  claims with `have` null. A copy is never emptied to match the lock.
 - **Asking.** `accept_loss` only after the member pressed "Continue" on a screen that
   shows `saved_at`. `lost_s` under 300 s from another member who didn't finish is
   told, not asked ("Anna's game ended without saving the last minute or so").
@@ -1207,8 +1212,8 @@ one rule. The same rules hold for a world downloaded from the website as a zip.
    or other reparse point, read without following links. A file is written to a new name
    in its folder and then moved over the old one.
 8. Sizes are checked before writing: an entry against 13.1, a summary against 13.4, a copy
-   against the world's size limit, or the lock's `size` if that is larger (a limit that
-   fell), and the free disk.
+   against the world's size limit, or the lock's `size` or that of the target's index line if
+   one is larger (a limit that fell), and the free disk.
 
 `dimension` follows the same rules, and the `region`, `entities` and `poi` folders and the
 names `r.<x>.<z>.mca` and `c.<x>.<z>.mcc` are made from the numbers.

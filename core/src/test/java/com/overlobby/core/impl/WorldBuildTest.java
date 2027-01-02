@@ -153,6 +153,8 @@ class WorldBuildTest {
         Files.write(annaWorld.resolve("data/big.dat"), new byte[200_000]);
         save();
         long summaryLength = summarize(1);
+        // Its holder said it is smaller than it is.
+        w.lines.get(0).put("size", 1L);
         WorldState.State s = state();
         long size = saver.sent().size();
         IOException e = assertThrows(IOException.class, () -> fetch.bringTo(benWorld, new Manifest(), s.lock().whole(), s, size - 1, (d, t) -> {}, x -> {}));

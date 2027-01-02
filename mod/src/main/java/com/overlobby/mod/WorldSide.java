@@ -451,6 +451,7 @@ public final class WorldSide {
 
     /** Out of the world. A shared world that is hosted keeps it: they ask again at every host. */
     public void remove(Person person) {
+        mayUseCommands.remove(person.id());
         sharing.door().remove(person);
         kick(person.id(), "join.removed");
     }

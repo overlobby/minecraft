@@ -275,6 +275,7 @@ final class RewindPage extends Page {
             int x = width / 2 - (inRow * w + (inRow - 1) * 10) / 2 + (i % per) * (w + 10);
             String name = Words.clean(p.name(), 32);
             button(x, y + 16 + (i / per) * ROW, w, fit(name, w - 8), () -> {
+                pressedAs("a player");
                 Local.worlds().restorePlayer(p.id(), m.seq(), RewindPage::told);
                 Ui.show(null);
             });

@@ -882,6 +882,75 @@ class LockMachineTest {
         assertEquals(new LockMachine.End(Worlds.Ended.FILES_DELETED, "Ben"), find(s, LockMachine.End.class));
     }
 
+    /** Our copy's files were deleted, and Ben's upload of his was cut off after its first pack. */
+    private static WorldState.State uploadCutOff(Object... more) {
+        Object[] lock = {"head", P3, "whole", null, "finished", false};
+        Object[] all = java.util.Arrays.copyOf(lock, lock.length + more.length);
+        System.arraycopy(more, 0, all, lock.length, more.length);
+        return state(all);
+    }
+
+    @Test
+    void anUploadCutOffHalfwayNeverEmptiesAnotherCopy() {
+        // A co-host opens the world: told who has the newest.
+        LockMachine cleo = new LockMachine("keyC", "m3", false);
+        cleo.copySavedAt(1_799_000_000L);
+        cleo.start(LockMachine.Mode.HOST, P2, false, 0, 0, now, wall);
+        List<LockMachine.Step> s = cleo.state(uploadCutOff(), now);
+        assertEquals(List.of(LockMachine.End.class), kinds(s));
+        assertEquals(new LockMachine.End(Worlds.Ended.FILES_DELETED, "Ben"), find(s, LockMachine.End.class));
+
+        // Nor does one without a copy drop what Ben sent.
+        LockMachine none = new LockMachine("keyC", "m3", false);
+        none.start(LockMachine.Mode.HOST, "", false, 0, 0, now, wall);
+        assertEquals(List.of(LockMachine.End.class), kinds(none.state(uploadCutOff(), now)));
+
+        // A takeover from Ben, whose game is gone: also with play of its own that was not sent.
+        for (boolean unsent : List.of(false, true)) {
+            LockMachine gone = new LockMachine("keyC", "m3", false);
+            gone.start(LockMachine.Mode.GONE, P2, unsent, 0, 0, now, wall);
+            s = gone.state(uploadCutOff("holder", who("m2", "keyB", "Ben"), "term", 4.0), now);
+            assertEquals(List.of(LockMachine.FetchStatement.class), kinds(s));
+            s = gone.statement(new byte[107], now);
+            assertEquals(List.of(LockMachine.End.class), kinds(s));
+        }
+
+        // Ben goes on where it stopped.
+        LockMachine ben = new LockMachine("keyB", "m2", false);
+        ben.start(LockMachine.Mode.HOST, P3, true, 1, 0, now, wall);
+        assertEquals(P3, find(ben.state(uploadCutOff(), now), LockMachine.Claim.class).have());
+
+        // The owner may go on from the copy here, which is uploaded whole.
+        LockMachine anna = machine();
+        anna.copySavedAt(1_799_000_000L);
+        anna.start(LockMachine.Mode.HOST, P2, false, 0, 0, now, wall);
+        assertEquals("OLDER", find(anna.state(uploadCutOff(), now), LockMachine.Ask.class).question().kind());
+        anna.answer(true, now);
+        s = anna.state(uploadCutOff(), now);
+        assertFalse(has(s, LockMachine.Prepare.class));
+        assertNull(find(s, LockMachine.Claim.class).have());
+        s = anna.claimed(WorldState.Lock.read(lock("holder", mine(), "head", null, "whole", null)), PERMISSION, now);
+        assertTrue(has(s, LockMachine.Open.class));
+        assertTrue(has(anna.loaded(true, now), LockMachine.Save.class));
+    }
+
+    @Test
+    void aDownloadThatFailsAfterAWhileAwayGivesTheLockBack() {
+        LockMachine m = machine();
+        m.start(LockMachine.Mode.HOST, P1, false, 1, 0, now, wall);
+        m.links(true, now, wall);
+        m.state(rewindAsked(), now);
+        m.claimed(WorldState.Lock.read(lock("holder", mine())), PERMISSION, now);
+        m.rewound(WorldState.Lock.read(lock("holder", mine(), "rev", 9.0, "whole", P3)), false, now);
+        m.links(false, now, wall);
+        assertTrue(has(m.poll(now + 45_000, wall + 45_000), LockMachine.Read.class));
+        // The read fails first: that is no failed download.
+        assertFalse(has(m.failed(now + 50_000), LockMachine.End.class));
+        List<LockMachine.Step> s = m.prepareFailed(now + 60_000);
+        assertEquals(List.of(LockMachine.Unhost.class, LockMachine.Release.class, LockMachine.End.class), kinds(s));
+        assertEquals(Worlds.Ended.FAILED, find(s, LockMachine.End.class).why());
+    }
+
     @Test
     void theOwnerGoesOnFromAnOlderCopyUnderAGoneHolder() {
         LockMachine m = machine();

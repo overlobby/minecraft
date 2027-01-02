@@ -43,7 +43,7 @@ final class WorldState {
                     Fields.yes(m, "finished"), Fields.number(m, "lost_s"), Fields.pack(m, "head"), Fields.pack(m, "whole"), nextSeq,
                     Fields.number(m, "saved_at"), Fields.number(m, "synced_at"), who(Fields.map(m, "last_host")),
                     Fields.text(m, "mods_hash", 64), Fields.text(m, "game_version", 64), Math.max(0, Fields.number(m, "size")),
-                    deleted == null ? null : new Line(0, 0, Fields.pack(deleted, "head"), null, 0, null, false, Fields.number(deleted, "at"), false, false, ""),
+                    deleted == null ? null : new Line(0, 0, Fields.pack(deleted, "head"), null, 0, null, false, Fields.number(deleted, "at"), false, false, "", 0),
                     List.copyOf(recent));
         }
     }
@@ -55,9 +55,9 @@ final class WorldState {
         return new Who(member, Fields.text(m, "key", 64), Fields.shown(m, "name", 64));
     }
 
-    /** A line of the index (13.2). */
+    /** A line of the index (13.2). {@code size}: the world's after that save; -1 or 0 unknown. */
     record Line(long seq, long term, String pack, String prev, long length, byte[] sha, boolean checked, long at,
-            boolean base, boolean continues, String by) {
+            boolean base, boolean continues, String by, long size) {
         static Line read(Map<?, ?> m) {
             String pack = Fields.pack(m, "pack");
             long seq = Fields.number(m, "seq");
@@ -68,7 +68,8 @@ final class WorldState {
             if (Fields.has(m, "prev") && prev == null) return null;
             Map<?, ?> flags = Fields.map(m, "flags");
             return new Line(seq, Fields.number(m, "term"), pack, prev, length, sha, Fields.yes(m, "checked"),
-                    Fields.number(m, "at"), Fields.yes(flags, "base"), Fields.yes(flags, "continues"), Fields.text(m, "by", 64));
+                    Fields.number(m, "at"), Fields.yes(flags, "base"), Fields.yes(flags, "continues"), Fields.text(m, "by", 64),
+                    Fields.number(m, "size"));
         }
     }
 
