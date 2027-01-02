@@ -521,10 +521,13 @@ public final class FakePop implements AutoCloseable {
             w.writeBytes(newSession());
             send(0x03, w.toByteArray());
             settings();
-            send(0x08, games);
+            byte[] told = games;
+            send(0x08, told);
             this.key = a.key;
             List<Control> kind = role == 3 ? visits : controls;
             kind.add(this);
+            // A test that changed them in between did not find this one.
+            if (games != told) send(0x08, games);
             for (Control c : kind) if (c != this && c.key.equals(a.key)) c.replaced();
             while (true) {
                 f = read(in);
