@@ -2203,4 +2203,154 @@ class SharedWorldsTest extends WholeCore {
         assertNull(Messages.mods("x".repeat(Messages.MAX_MODS + 1)));
         assertNotNull(Messages.mods("x".repeat(Messages.MAX_MODS)));
     }
+
+    /** Anna's world is stored with a mark at it, then played on without that being sent, and the game is gone. */
+    private Started playedOnSinceTheMark(FakeGate.World w, Started a) throws Exception {
+        a.worlds().host(ID, a.world(), a.mods());
+        until(20, "hosting", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING);
+        a.worlds().saved();
+        until(20, "saved", () -> w.lines.size() == 1 && a.worlds().status().save().savedAt() > 0);
+        w.request("r1", "rollback", java.util.Map.of("mark", w.mark("hour")));
+        Files.writeString(a.world().resolve("data/raids.dat"), "not sent");
+        a.core().close();
+        a.game().open = false;
+        return start(w, false);
+    }
+
+    private static List<Object> results(FakeGate.World w) {
+        return w.done.stream().map(d -> (Object) (d.get("request") + " " + d.get("result"))).toList();
+    }
+
+    @Test
+    void aRewindAskedWhileTheWorldWasClosedComesBeforeItOpens() throws Exception {
+        FakeGate.World w = setUp();
+        Started b = playedOnSinceTheMark(w, start(w, true));
+        b.worlds().host(ID, b.world(), b.mods());
+        until(20, "hosting again", () -> b.worlds().status().phase() == Worlds.Phase.HOSTING);
+        assertEquals("raids", Files.readString(b.world().resolve("data/raids.dat")));
+        assertEquals(2, w.lines.size(), "what was not sent went up first, to undo it");
+        assertEquals(1, calls("POST /rollback"));
+        until(10, "reported", () -> results(w).equals(List.of("r1 done")));
+        assertEquals(1, b.game().did.stream().filter(d -> d.equals("open")).count(), b.game().did.toString());
+        assertFalse(keptCopy(b.world()));
+        // What is played now is unsent again: a game killed here sends it first.
+        Files.writeString(b.world().resolve("data/raids.dat"), "after the rewind");
+        b.core().close();
+        b.game().open = false;
+        Started c = start(w, false);
+        c.worlds().host(ID, c.world(), c.mods());
+        until(20, "hosting a third time", () -> c.worlds().status().phase() == Worlds.Phase.HOSTING);
+        assertEquals(3, w.lines.size());
+        assertEquals("after the rewind", Files.readString(c.world().resolve("data/raids.dat")));
+        assertFalse(keptCopy(c.world()));
+    }
+
+    @Test
+    void aRewindBeforeOpeningKeepsWhatCouldNotGoUp() throws Exception {
+        FakeGate.World w = setUp();
+        Started b = playedOnSinceTheMark(w, start(w, true));
+        w.ceiling = 1;
+        b.worlds().host(ID, b.world(), b.mods());
+        until(20, "hosting again", () -> b.worlds().status().phase() == Worlds.Phase.HOSTING);
+        assertEquals("raids", Files.readString(b.world().resolve("data/raids.dat")));
+        assertTrue(keptCopy(b.world()), "the only place it is");
+        until(10, "reported", () -> results(w).equals(List.of("r1 done")));
+    }
+
+    @Test
+    void aRewindWhoseReportGotLostIsNotDoneTwice() throws Exception {
+        FakeGate.World w = setUp();
+        Started a = start(w, true);
+        gate.failDone.set(1);
+        Started b = playedOnSinceTheMark(w, a);
+        ((SharedWorlds) b.worlds()).retryFirst = 60_000;
+        b.worlds().host(ID, b.world(), b.mods());
+        until(20, "hosting again", () -> b.worlds().status().phase() == Worlds.Phase.HOSTING);
+        until(10, "the report lost", () -> gate.failDone.get() == 0);
+        Files.writeString(b.world().resolve("data/raids.dat"), "after the rewind");
+        b.worlds().saved();
+        until(20, "saved", () -> w.lines.size() == 3 && b.worlds().status().save().savedAt() > 0);
+        b.core().close();
+        b.game().open = false;
+        Started c = start(w, false);
+        c.worlds().host(ID, c.world(), c.mods());
+        until(20, "hosting a third time", () -> c.worlds().status().phase() == Worlds.Phase.HOSTING);
+        assertEquals("after the rewind", Files.readString(c.world().resolve("data/raids.dat")));
+        assertEquals(1, calls("POST /rollback"));
+        until(10, "reported", () -> results(w).equals(List.of("r1 done")));
+    }
+
+    @Test
+    void aClaimThatWorkedAfterItWasCancelledIsNobodyElses() throws Exception {
+        FakeGate.World w = setUp();
+        Started a = start(w, true);
+        a.worlds().host(ID, a.world(), a.mods());
+        until(20, "hosting", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING);
+        a.worlds().saved();
+        until(20, "saved", () -> w.lines.size() == 1 && a.worlds().status().save().savedAt() > 0);
+        Files.writeString(a.world().resolve("data/raids.dat"), "not sent");
+        a.core().close();
+        a.game().open = false;
+        w.set("holder", null);
+        w.set("finished", false);
+        w.set("lost_s", 10L);
+
+        Started b = start(w, false);
+        gate.afterClaim = () -> {
+            gate.afterClaim = null;
+            b.worlds().cancel();
+            try {
+                until(10, "cancelled", () -> b.worlds().status().phase() == Worlds.Phase.ENDED);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        };
+        b.worlds().host(ID, b.world(), b.mods());
+        until(20, "given back", () -> b.worlds().status().phase() == Worlds.Phase.ENDED && w.holder() == null && w.num("term") == 2);
+        w.set("lost_s", 10L);
+        b.worlds().host(ID, b.world(), b.mods());
+        until(20, "hosting again", () -> b.worlds().status().phase() == Worlds.Phase.HOSTING);
+        assertEquals(2, w.lines.size(), "what was played went up");
+        assertEquals("not sent", Files.readString(b.world().resolve("data/raids.dat")));
+        assertFalse(keptCopy(b.world()));
+    }
+
+    @Test
+    void aFileOfTheWorldThatCantBeReadDoesNotEndItsSaves() throws Exception {
+        FakeGate.World w = setUp();
+        Started a = start(w, true);
+        Files.createDirectories(a.world().resolve("config"));
+        Path config = Files.writeString(a.world().resolve("config/mod.toml"), "stored");
+        a.worlds().host(ID, a.world(), a.mods());
+        until(20, "hosting", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING);
+        a.worlds().saved();
+        until(20, "saved", () -> w.lines.size() == 1 && a.worlds().status().save().savedAt() > 0);
+        Files.writeString(config, "changed");
+        Files.writeString(a.world().resolve("data/raids.dat"), "later");
+        Files.setPosixFilePermissions(config, Set.of());
+        Path region = a.world().resolve("region/r.0.0.mca");
+        try {
+            if (Files.isReadable(config)) return;
+            a.worlds().saved();
+            until(20, "saved without it", () -> w.lines.size() == 2 && !a.worlds().status().save().failing());
+            until(10, "told", () -> a.worlds().status().leftOut().get(0).equals("config/mod.toml (can't be read)"));
+            // One the world needs is a save that fails, by name.
+            Files.setLastModifiedTime(region, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis()));
+            Files.setPosixFilePermissions(region, Set.of());
+            a.worlds().saved();
+            until(20, "says so", () -> a.worlds().status().save().reason().equals("unreadable"));
+            assertEquals("region/r.0.0.mca (can't be read)", a.worlds().status().leftOut().get(1));
+            Files.setPosixFilePermissions(region, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            a.worlds().quit();
+            until(20, "ended", () -> a.worlds().status().phase() == Worlds.Phase.ENDED && w.holder() == null);
+            assertEquals(Boolean.TRUE, w.lock.get("finished"));
+            a.game().open = false;
+            a.worlds().host(ID, a.world(), a.mods());
+            until(20, "hosting again", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING);
+            assertFalse(keptCopy(a.world()), "still our copy");
+        } finally {
+            Files.setPosixFilePermissions(config, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            Files.setPosixFilePermissions(region, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        }
+    }
 }

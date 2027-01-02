@@ -17,6 +17,8 @@ import java.util.Set;
 final class LockMachine {
     static final long GONE_AFTER = 45_000;
     static final long FROZEN_AFTER = 30_000;
+    /** A clock that runs four times a second and says more than this since the last time: the computer slept. */
+    static final long ASLEEP = 5_000;
     static final long ORDER_STEP = 5_000;
     static final long READ_EVERY = 60_000;
     static final long HAND_OVER_READ = 2_000;
@@ -86,6 +88,12 @@ final class LockMachine {
 
     record Claim(long rev, String have, byte[] gone, boolean acceptLoss, boolean acceptOlder) implements Step {}
 
+    /**
+     * The website asked to rewind the world, and it is not open yet: rewind it first. {@code keep}: the folder
+     * holds play that could not go up. Answer with {@link #rewound}, {@link #notRewound} or {@link #rewindFailed}.
+     */
+    record Rewind(boolean keep) implements Step {}
+
     /** HOST on every link, with this permission. */
     record Host(byte[] permission, long term) implements Step {}
 
@@ -154,7 +162,7 @@ final class LockMachine {
     private long statementSince = Long.MIN_VALUE;
     private int badStatements;
     private boolean releaseFailed;
-    /** A read on its way when the release gave up: its answer may be from before the last try. */
+    /** A read on its way when the release gave up, or from before the computer slept: its answer may be old. */
     private boolean staleRead;
     private boolean toldYours;
 
@@ -162,6 +170,9 @@ final class LockMachine {
     private boolean reading;
     private long lastTick;
     private boolean ticking;
+    /** When {@link #awake} was last told the time; MIN_VALUE: not since the start. */
+    private long lastAwake = Long.MIN_VALUE;
+    private long lastAwakeWall;
     private boolean linksUp;
     private long downSince;
     private long downSinceWall;
@@ -225,6 +236,8 @@ final class LockMachine {
         boolean saveAfterRead;
         /** The copy had to be brought to {@link #claimedHead} before the world opens. */
         boolean openAfterPrepare;
+        /** The website's rewind was looked for: only once, before the world opens. */
+        boolean rewindAsked;
         /** No link for 45 s while the world loads: it opens away, and nobody gets in until a read says it is ours. */
         boolean awayWhileLoading;
 
@@ -321,6 +334,7 @@ final class LockMachine {
         held = new Held("");
         openSince = Long.MIN_VALUE;
         lastTick = now;
+        lastAwake = Long.MIN_VALUE;
         // Counted as down from the start, until the first link comes up.
         if (!linksUp) {
             downSince = now;
@@ -329,6 +343,11 @@ final class LockMachine {
         to(Phase.READING);
         read(now);
         return done();
+    }
+
+    /** The highest term this computer claimed, as remembered now: a claim of an earlier session may have worked since. */
+    void ownTerm(long term) {
+        ownTerm = Math.max(ownTerm, term);
     }
 
     /** Members before this one in the owner's order who are in the world now. */
@@ -347,7 +366,7 @@ final class LockMachine {
         reading = false;
         if (staleRead) {
             staleRead = false;
-            if (phase == Phase.HANDING_OVER) {
+            if (phase == Phase.HANDING_OVER || phase == Phase.AWAY || phase == Phase.LOADING) {
                 read(now);
                 return done();
             }
@@ -628,7 +647,7 @@ final class LockMachine {
         copyHead = head == null ? "" : head;
         if (phase == Phase.LOADING && held.openAfterPrepare) {
             held.openAfterPrepare = false;
-            open(now);
+            openAtMark(false, now);
         } else if (phase == Phase.PREPARING) {
             to(Phase.READING);
             read(now);
@@ -729,7 +748,8 @@ final class LockMachine {
             // after our copy's files were deleted: this computer uploads it again (PROTOCOL 10.2).
             saveAfterOpen = unsent || lock.deleted() != null;
             unsent = false;
-            open(now);
+            if (lock.whole() == null || lock.deleted() != null) open(now);
+            else openAtMark(false, now);
         }
         lastTick = now;
     }
@@ -887,6 +907,48 @@ final class LockMachine {
         out.add(new Open());
     }
 
+    /**
+     * Opens the world, or first rewinds it when the website asked for that: the host's game need not open a world
+     * that it closes again at once, or that it can't open (PROTOCOL 13.8).
+     *
+     * @param keep the folder holds play that did not go up, or not all of it
+     */
+    private void openAtMark(boolean keep, long now) {
+        boolean asked = last != null && last.requests().stream().anyMatch(q -> q.kind().equals("rollback"));
+        if (!asked || held.rewindAsked) {
+            open(now);
+            return;
+        }
+        held.rewindAsked = true;
+        out.add(new Rewind(keep));
+    }
+
+    /** The gate rewound the world to this lock: the copy follows, and then it opens. {@code keep} as in {@link Rewind}. */
+    List<Step> rewound(WorldState.Lock lock, boolean keep, long now) {
+        if (phase != Phase.LOADING) return done();
+        lock(lock);
+        saveAfterOpen = false;
+        held.openAfterPrepare = true;
+        if (keep) out.add(new Keep());
+        out.add(new Prepare(lock.whole()));
+        return done();
+    }
+
+    /** Nothing to rewind to, or no longer: the world opens as it is. */
+    List<Step> notRewound(long now) {
+        if (phase == Phase.LOADING) open(now);
+        return done();
+    }
+
+    /** The gate did not rewind it, and may yet be asked: opened now, the world would go on past what was asked for. */
+    List<Step> rewindFailed() {
+        if (phase != Phase.LOADING) return done();
+        out.add(new Unhost());
+        out.add(new Release(rev, term, false, null));
+        end(Worlds.Ended.FAILED, "");
+        return done();
+    }
+
     /** The world stood still for a hand-over that did not happen: it goes on, and ticks are watched again. */
     private void resume(long now) {
         out.add(new Resume());
@@ -1016,7 +1078,8 @@ final class LockMachine {
     }
 
     void ticked(long now) {
-        lastTick = now;
+        // One told late never takes back what was counted since (awake).
+        lastTick = Math.max(lastTick, now);
         ticking = true;
     }
 
@@ -1187,14 +1250,14 @@ final class LockMachine {
         }
         // Somebody else may have it now.
         boolean taken = code.equals("not_holder") || code.equals("conflict");
-        if (phase == Phase.LOADING) savedWhileLoading(code, taken, now);
+        if (phase == Phase.LOADING) savedWhileLoading(code, taken, complete, now);
         else if (phase == Phase.LEAVING) savedWhileLeaving(code, taken, now);
         else if (taken) away(now);
         return done();
     }
 
     /** What was not sent went first, before the world opens (PROTOCOL 10.4, coming back). */
-    private void savedWhileLoading(String code, boolean taken, long now) {
+    private void savedWhileLoading(String code, boolean taken, boolean complete, long now) {
         if (taken) {
             // Read first: still ours, and what was not sent goes again; else it closes and is kept.
             held.saveAfterRead = true;
@@ -1202,7 +1265,7 @@ final class LockMachine {
             return;
         }
         if (code.isEmpty()) {
-            open(now);
+            openAtMark(!complete, now);
             return;
         }
         if (code.equals("not_at_head") || code.equals("wrong_pack")) {
@@ -1219,7 +1282,7 @@ final class LockMachine {
         // it is, behind, and later saves send it (PROTOCOL 10.3).
         unsent = false;
         saveAfterOpen = true;
-        open(now);
+        openAtMark(true, now);
     }
 
     /** The last save of "Save and quit": once it went, the lock is handed over or given up. */
@@ -1448,6 +1511,33 @@ final class LockMachine {
     }
 
     // Time.
+
+    /**
+     * Before every {@link #poll}. The computer may have slept since the last one, and a monotonic clock that
+     * runs on meanwhile (Windows) makes that look like a game that stands still: the time asleep is not
+     * counted. After 45 s the others may have taken the world over: the door closes until the gate says the
+     * lock is still ours (PROTOCOL 10.4).
+     */
+    List<Step> awake(long now, long wall) {
+        long gap = lastAwake == Long.MIN_VALUE ? 0 : now - lastAwake;
+        long wallGap = lastAwake == Long.MIN_VALUE ? 0 : wall - lastAwakeWall;
+        lastAwake = now;
+        lastAwakeWall = wall;
+        if (gap >= ASLEEP) {
+            lastTick = Math.min(now, lastTick + gap);
+            askedSince = Math.min(now, askedSince + gap);
+            if (openSince != Long.MIN_VALUE) openSince = Math.min(now, openSince + gap);
+            if (held.stoppingSince != Long.MIN_VALUE) held.stoppingSince = Math.min(now, held.stoppingSince + gap);
+        }
+        if (Math.max(gap, wallGap) < GONE_AFTER || phase != Phase.HOSTING && phase != Phase.LOADING) return done();
+        // The locations dropped this link: HOST goes again once the gate says the lock is still ours.
+        held.hostedAt = false;
+        held.hostAgain = true;
+        if (phase == Phase.LOADING) held.awayWhileLoading = true;
+        if (reading) staleRead = true;
+        away(now);
+        return done();
+    }
 
     List<Step> poll(long now, long wall) {
         if (whenWaited != null && now >= waitUntil) {

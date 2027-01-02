@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -584,5 +585,175 @@ class WorldFilesTest {
         c.remove(List.of("DATA/X/Z"));
         c.add("data/x");
         assertThrows(Bytes.Malformed.class, () -> c.add("Data/X"));
+    }
+
+    private Scanner.Result settled(Path world, Manifest from, boolean settled, List<Pack.Entry> put) throws IOException {
+        return Scanner.scan(world, from, LEVEL, System.currentTimeMillis() / 1000, 0, settled, (e, d) -> {
+            put.add(e);
+            return 9;
+        });
+    }
+
+    /** The place of a chunk says something else than the length it starts with. */
+    private static void damage(Path region, int index) throws IOException {
+        try (RandomAccessFile f = new RandomAccessFile(region.toFile(), "rw")) {
+            f.seek(index * 4L);
+            int at = f.readInt() >>> 8;
+            // Newer than what was read, as after a crash while the game wrote it.
+            f.seek(Regions.SECTOR + index * 4L);
+            f.writeInt((int) (System.currentTimeMillis() / 1000) - 100);
+            f.seek((long) at * Regions.SECTOR);
+            f.writeInt(0x7fffffff);
+        }
+    }
+
+    @Test
+    void aDamagedChunkStaysStoredAndTheSaveIsWhole() throws Exception {
+        Path a = dir.resolve("a");
+        world(a);
+        Manifest sent = scan(a, new Manifest(), "1.pack").result.next();
+        Path region = a.resolve("region/r.0.0.mca");
+        damage(region, 1);
+        Files.writeString(a.resolve("data/raids.dat"), "later");
+        List<Pack.Entry> put = new ArrayList<>();
+        assertFalse(settled(a, sent, false, put).complete(), "the game may be writing it");
+        put.clear();
+        Scanner.Result r = settled(a, sent, true, put);
+        assertTrue(r.complete());
+        assertFalse(r.unread());
+        assertEquals(List.of("data/raids.dat"), put.stream().map(Pack.Entry::path).toList(), "nothing gone");
+        assertEquals("region/r.0.0.mca (damaged chunks: 1)", r.leftOut().get(0));
+        Pack.ChunkKey key = new Pack.ChunkKey(1, "", 0, 0, 1);
+        assertTrue(java.util.Arrays.equals(sent.chunks.get(key).sha(), r.next().chunks.get(key).sha()));
+        put.clear();
+        r.next().readAt -= 5;
+        assertTrue(settled(a, r.next(), false, put).complete(), "not met again until the game writes it");
+        assertTrue(Copier.matches(a, r.next(), LEVEL));
+
+        // Cut short inside a chunk, and never stored: left out.
+        try (RandomAccessFile f = new RandomAccessFile(region.toFile(), "rw")) {
+            f.setLength(Regions.TABLE + 2);
+        }
+        put.clear();
+        r = settled(a, new Manifest(), true, put);
+        assertTrue(r.complete());
+        assertTrue(put.stream().noneMatch(e -> e.key() != null && e.key().regionPath().equals("region/r.0.0.mca")));
+    }
+
+    @Test
+    void anEmptiedRegionFileDeletesNothing() throws Exception {
+        Path a = dir.resolve("a");
+        world(a);
+        Manifest sent = scan(a, new Manifest(), "1.pack").result.next();
+        Files.write(a.resolve("region/r.0.0.mca"), new byte[0]);
+        for (boolean settled : new boolean[] {false, true}) {
+            List<Pack.Entry> put = new ArrayList<>();
+            Scanner.Result r = settled(a, sent, settled, put);
+            assertTrue(put.isEmpty(), put.toString());
+            assertEquals(settled, r.complete());
+            assertEquals(sent.chunks.size(), r.next().chunks.size());
+        }
+        // One the game is making holds nothing yet.
+        assertTrue(settled(a, new Manifest(), false, new ArrayList<>()).complete());
+    }
+
+    /** False where the system reads everything (root, Windows): nothing to test. */
+    private static boolean lock(Path p) throws IOException {
+        try {
+            Files.setPosixFilePermissions(p, Set.of());
+        } catch (UnsupportedOperationException e) {
+            return false;
+        }
+        return !Files.isReadable(p);
+    }
+
+    private static void unlock(Path p) throws IOException {
+        Files.setPosixFilePermissions(p, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+    }
+
+    @Test
+    void whatTheSystemWontReadStaysStored() throws Exception {
+        Path a = dir.resolve("a");
+        world(a);
+        Files.createDirectories(a.resolve("config/mod"));
+        Files.writeString(a.resolve("config/x.toml"), "stored");
+        Files.writeString(a.resolve("config/mod/y.toml"), "stored");
+        Manifest sent = scan(a, new Manifest(), "1.pack").result.next();
+        Files.writeString(a.resolve("config/x.toml"), "changed here");
+        Files.writeString(a.resolve("config/new.toml"), "new");
+        List<Path> locked = List.of(a.resolve("config/x.toml"), a.resolve("config/new.toml"), a.resolve("config/mod"));
+        for (Path p : locked) if (!lock(p)) return;
+        try {
+            List<Pack.Entry> put = new ArrayList<>();
+            Scanner.Result r = settled(a, sent, false, put);
+            assertTrue(put.isEmpty(), put.toString());
+            assertTrue(r.complete(), "the world is whole without them");
+            assertTrue(r.unread());
+            assertEquals(List.of("config/mod (can't be read)", "config/new.toml (can't be read)", "config/x.toml (can't be read)"), r.leftOut().subList(0, 3));
+            assertEquals(sent.files.keySet(), r.next().files.keySet());
+            assertTrue(Copier.matches(a, r.next(), LEVEL), "still our copy, or it would be moved aside");
+            // Built anew, the file that could not go up is not lost with the old folder.
+            Path built = dir.resolve("built");
+            Files.createDirectories(built.resolve("config"));
+            Files.writeString(built.resolve("config/x.toml"), "stored");
+            unlock(locked.get(2));
+            Copier.carry(a, built, p -> true);
+            unlock(built.resolve("config/x.toml"));
+            assertEquals("changed here", Files.readString(built.resolve("config/x.toml")));
+        } finally {
+            for (Path p : locked) if (Files.exists(p)) unlock(p);
+        }
+    }
+
+    @Test
+    void whatTheWorldNeedsAndTheSystemWontReadIsNoWholeSave() throws Exception {
+        Path a = dir.resolve("a");
+        world(a);
+        Manifest sent = scan(a, new Manifest(), "1.pack").result.next();
+        Files.writeString(a.resolve("data/raids.dat"), "later");
+        for (String needed : List.of("region/r.0.0.mca", "data", "DIM-1")) {
+            Path p = a.resolve(needed);
+            if (!lock(p)) return;
+            try {
+                List<Pack.Entry> put = new ArrayList<>();
+                Scanner.Result r = settled(a, sent, true, put);
+                assertFalse(r.complete(), needed);
+                assertTrue(r.unread());
+                assertTrue(put.stream().noneMatch(Pack.Entry::gone), put.toString());
+                assertEquals(sent.chunks.keySet(), r.next().chunks.keySet());
+                assertEquals(sent.files.keySet(), r.next().files.keySet());
+                assertThrows(Scanner.Unreadable.class, () -> settled(a, new Manifest(), false, new ArrayList<>()), "no world without it");
+            } finally {
+                unlock(p);
+            }
+        }
+        Path level = a.resolve("level.dat");
+        Files.writeString(level, "played");
+        lock(level);
+        try {
+            assertEquals("level.dat", assertThrows(Scanner.Unreadable.class, () -> settled(a, sent, false, new ArrayList<>())).getMessage());
+        } finally {
+            unlock(level);
+        }
+        // What goes wrong with the pack is no file left out.
+        assertFalse(assertThrows(IOException.class, () -> Scanner.scan(a, sent, LEVEL, System.currentTimeMillis() / 1000, 0, (e, d) -> {
+            throw new IOException("disk full");
+        })) instanceof Scanner.Unreadable);
+    }
+
+    /** A disk pulled out while it is read: what it no longer has is not deleted. */
+    @Test
+    void aWorldThatVanishesWhileItIsReadDeletesNothing() throws Exception {
+        Path a = dir.resolve("a");
+        world(a);
+        Manifest sent = scan(a, new Manifest(), "1.pack").result.next();
+        Files.writeString(a.resolve("level.dat"), "played");
+        List<Pack.Entry> put = new ArrayList<>();
+        assertThrows(Scanner.Unreadable.class, () -> Scanner.scan(a, sent, LEVEL, System.currentTimeMillis() / 1000, 0, (e, d) -> {
+            put.add(e);
+            Files.move(a, dir.resolve("gone"));
+            return 9;
+        }));
+        assertTrue(put.stream().noneMatch(Pack.Entry::gone), put.toString());
     }
 }

@@ -124,6 +124,12 @@ public final class WorldSide {
         if (world.wanted) world.share();
     }
 
+    /** Whether a world with co-hosts is hosted here: its players come in through the same port, so it stays open. */
+    public static boolean staysOpen(MinecraftServer server) {
+        WorldSide world = of(server);
+        return world != null && world.sharing.hostsWorld();
+    }
+
     /** The game is about to close the world to the local network. It may fail, or still let somebody in. */
     public static void unpublishing(MinecraftServer server) {
         WorldSide world = of(server);

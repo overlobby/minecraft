@@ -197,6 +197,12 @@ public final class SharedScreens {
             case "too_large" -> s.save().limit() > 0 ? Words.get("save.failing.too_large.limit", Words.size(s.save().limit()))
                     : Words.get("save.failing.too_large");
             case "offline", "budget", "disk" -> Words.get("save.failing." + reason);
+            case "unreadable" -> {
+                // The first is the one: "region/r.0.0.mca (can't be read)".
+                String file = s.leftOut().isEmpty() ? "" : s.leftOut().get(0);
+                int why = file.lastIndexOf(" (");
+                yield why <= 0 ? Words.get("save.failing") : Words.get("save.failing.unreadable", Words.clean(file.substring(0, why), 64));
+            }
             default -> Words.get("save.failing");
         };
     }

@@ -163,6 +163,8 @@ public final class FakeGate implements AutoCloseable {
         public volatile long sizeLimit = 1L << 30;
         /** {@code limits.measured} (13.6): the world's size at the newest summary. */
         public volatile long measured;
+        /** The holder said much less than was measured: what was measured counts (PROTOCOL 9.2). */
+        public volatile boolean understated;
         public volatile long ceiling = 10L << 30;
         public volatile long daily = 5L << 30;
         public volatile String modsHash = "";
@@ -485,7 +487,7 @@ public final class FakeGate implements AutoCloseable {
                 if (length < 1 || length > MAX_PACK || sha == null || !sha.matches("[0-9a-f]{64}")) throw new Refusal(400, "bad_request");
                 pointable(w, length);
                 // What point would refuse is refused before a link (PROTOCOL 9.2).
-                if (w.measured > w.sizeLimit) throw new Refusal(413, "too_large", Map.of("limit", w.sizeLimit));
+                if (w.understated && w.measured > w.sizeLimit) throw new Refusal(413, "too_large", Map.of("limit", w.sizeLimit));
                 String name = seq16((Long) lock.get("next_seq")) + "-" + seq16((Long) lock.get("term"));
                 byte[] old = w.objects.get("pack:" + name);
                 // One of this length (and hash) is stored already, from a try whose answer was lost: kept,
@@ -520,7 +522,7 @@ public final class FakeGate implements AutoCloseable {
                     throw new Refusal(409, "wrong_pack", Map.of("lock", copy(lock)));
                 }
                 long size = num(q, "size");
-                if (Math.max(size, w.measured) > w.sizeLimit) throw new Refusal(413, "too_large", Map.of("limit", w.sizeLimit));
+                if (size > w.sizeLimit || w.understated && w.measured > w.sizeLimit) throw new Refusal(413, "too_large", Map.of("limit", w.sizeLimit));
                 pointable(w, length);
                 if (!w.modsHash.equals(lock.get("mods_hash"))) throw new Refusal(409, "mods_differ", Map.of("mods_hash", w.modsHash, "game_version", w.gameVersion));
                 long now = now();
@@ -713,6 +715,12 @@ public final class FakeGate implements AutoCloseable {
             if (!atWhole && !atHead) throw new Refusal(409, "stale_copy", Map.of("lock", copy(lock)));
         }
         if (own) {
+            // A game killed, and the world's mods changed since (PROTOCOL 10.2).
+            if (!w.modsHash.equals(lock.get("mods_hash")) || !w.gameVersion.equals(lock.get("game_version"))) {
+                lock.put("mods_hash", w.modsHash);
+                lock.put("game_version", w.gameVersion);
+                changed(lock);
+            }
             a.put("lock", copy(lock));
             a.put("permission", Base64.getEncoder().encodeToString(permission(w, me, (Long) lock.get("term"))));
             return;

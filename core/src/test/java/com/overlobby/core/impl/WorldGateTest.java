@@ -121,8 +121,8 @@ class WorldGateTest {
 
         /** The save of a world that stands still, as at "Save and quit". */
         Saver.Result saveStill(Saver.Sent told) throws IOException {
-            Saver.Result r = SharedWorlds.saveStill(saver, lock, term, (from, repack, sink) -> Scanner.scan(world, from, WorldFilesTest.LEVEL,
-                    System.currentTimeMillis() / 1000, repack, sink), 0, told);
+            Saver.Result r = SharedWorlds.saveStill(saver, lock, term, settled -> (from, repack, sink) -> Scanner.scan(world, from, WorldFilesTest.LEVEL,
+                    System.currentTimeMillis() / 1000, repack, settled, sink), 0, told);
             if (r.lock() != null) lock = r.lock();
             return r;
         }
@@ -571,6 +571,7 @@ class WorldGateTest {
         // The API measured more than the host says since the link was given.
         w.sizeLimit = 10;
         w.measured = 11;
+        w.understated = true;
         Gate.Refused r = assertThrows(Gate.Refused.class, () -> anna.gate.post(ID, "/point", b));
         assertEquals("too_large", r.code);
         assertEquals(10, Fields.number(r.body, "limit"));
@@ -883,6 +884,7 @@ class WorldGateTest {
         WorldFilesTest.world(anna.world);
         anna.claim(Map.of());
         w.measured = 100;
+        w.understated = true;
         w.sizeLimit = 10;
         Saver.Result r = anna.save();
         assertEquals("too_large", r.code());
@@ -966,5 +968,65 @@ class WorldGateTest {
         Manifest m = ben.fetch.bringTo(ben.world, ben.saver.sent(), s.lock().whole(), s, limit + 200_000, (d, t) -> {}, x -> {});
         assertEquals(s.lock().whole(), m.head);
         assertTrue(Files.exists(ben.world.resolve("data/big.dat")));
+    }
+
+    @Test
+    void aDamagedChunkIsNoReasonToKeepTheWorldUnfinished() throws Exception {
+        SharedWorlds.settleMs = 50;
+        try {
+            WorldFilesTest.world(anna.world);
+            anna.claim(Map.of());
+            anna.save();
+            ben.copy();
+            change(anna.world, "one");
+            Path region = anna.world.resolve("region/r.0.0.mca");
+            try (java.nio.channels.FileChannel c = java.nio.channels.FileChannel.open(region, java.nio.file.StandardOpenOption.WRITE)) {
+                c.write(java.nio.ByteBuffer.allocate(8), 2L * Regions.SECTOR);
+            }
+            Saver.Result r = anna.saveStill((done, total) -> {});
+            assertEquals("", r.code());
+            assertTrue(r.complete());
+            assertTrue(r.leftOut().get(0).startsWith("region/r.0.0.mca (damaged"), r.leftOut().toString());
+
+            // Ben's own file is damaged as well: no patch goes over it, the copy is built anew.
+            Path bens = ben.world.resolve("region/r.0.0.mca");
+            try (java.nio.channels.FileChannel c = java.nio.channels.FileChannel.open(bens, java.nio.file.StandardOpenOption.WRITE)) {
+                c.write(java.nio.ByteBuffer.allocate(8), 2L * Regions.SECTOR);
+            }
+            ben.copy();
+            assertEquals("one", Files.readString(ben.world.resolve("data/raids.dat")));
+            assertTrue(WorldFilesTest.contents(ben.world).get("region/r.0.0.mca#0").endsWith("chunk 0"), "as last stored");
+        } finally {
+            SharedWorlds.settleMs = 5_000;
+        }
+    }
+
+    @Test
+    void aCopyOfAWorldOverALimitThatFellIsMade() throws Exception {
+        WorldFilesTest.world(anna.world);
+        anna.claim(Map.of());
+        anna.save();
+        w.sizeLimit = 10;
+        WorldState.State s = ben.state();
+        assertEquals(s.lock().size(), s.copyLimit());
+        ben.fetch.bringTo(ben.world, ben.saver.sent(), s.lock().whole(), s, s.copyLimit(), (done, total) -> {}, x -> {});
+        assertEquals(WorldFilesTest.contents(anna.world), WorldFilesTest.contents(ben.world));
+    }
+
+    @Test
+    void aWorldOverItsLimitOnTheWayIsBuiltInstead() throws Exception {
+        WorldFilesTest.world(anna.world);
+        anna.claim(Map.of());
+        anna.save();
+        ben.copy();
+        Path big = anna.world.resolve("data/big.dat");
+        Files.write(big, new byte[50_000]);
+        anna.save();
+        Files.delete(big);
+        anna.save();
+        WorldState.State s = ben.state();
+        Manifest m = ben.fetch.bringTo(ben.world, ben.saver.sent(), s.lock().whole(), s, s.lock().size(), (done, total) -> {}, x -> {});
+        assertEquals(pack(3), m.head);
+        assertEquals(WorldFilesTest.contents(anna.world), WorldFilesTest.contents(ben.world));
     }
 }

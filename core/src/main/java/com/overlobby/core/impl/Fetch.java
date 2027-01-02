@@ -58,6 +58,13 @@ final class Fetch {
         }
     }
 
+    /** The world is over its limit. */
+    static final class TooLarge extends IOException {
+        TooLarge() {
+            super("the world is larger than its limit");
+        }
+    }
+
     /** Free bytes on the disk of a folder. */
     interface Room {
         long usable(Path at) throws IOException;
@@ -240,8 +247,9 @@ final class Fetch {
         if (c.end == Chain.AT_COPY) {
             try {
                 return patch(folder, m, c, sizeLimit, progress, patched);
-            } catch (Missing e) {
-                // The way from the copy passed a kept summary whose packs before it are tidied: built from it.
+            } catch (Missing | Regions.Torn | TooLarge e) {
+                // The way from the copy passed a kept summary whose packs before it are tidied, a region file
+                // here is damaged, or the world was over its limit on the way: built from the summary.
                 c = plan(target, state, "", 0);
                 if (c == null) throw new NoWay();
             }
@@ -323,7 +331,7 @@ final class Fetch {
                         adds += e.length();
                     }
                 }
-                if (size > limit) throw new IOException("the world is larger than its limit");
+                if (size > limit) throw new TooLarge();
                 if (room.usable(folder) < adds + SPARE) throw new IOException("not enough free disk");
                 // Rule 5 of 14.2 over the copy as it will be, before anything of this pack is written.
                 List<String> gone = new ArrayList<>();
@@ -455,6 +463,7 @@ final class Fetch {
         // entries add is checked once it is read.
         roomFor(Math.min(packs, limit) + summaryLength, Math.min(packs, limit), together);
         Tally tally = new Tally(progress, packs + summaryLength);
+        long newest = 0;
         for (WorldState.Line l : c.newestFirst) {
             Path pack = download(l);
             try (FileChannel ch = FileChannel.open(pack, StandardOpenOption.READ)) {
@@ -466,6 +475,8 @@ final class Fetch {
                 }
                 for (Pack.Entry e : r.entries()) {
                     if (won.containsKey(e.id())) continue;
+                    // An older pack only adds to it: over the limit here, the world is over it.
+                    if (!e.gone() && (newest += e.length()) > limit) throw new TooLarge();
                     won.put(e.id(), e.gone() ? new Won(e, l.seq(), -1) : new Won(e, l.seq(), keep(blob, Pack.data(ch, e))));
                 }
             } finally {
@@ -490,7 +501,7 @@ final class Fetch {
             entries += e.length();
         }
         long size = size(won) + entries;
-        if (size > limit) throw new IOException("the world is larger than its limit");
+        if (size > limit) throw new TooLarge();
         roomFor(entries, size, together);
         tally.total += entries;
         tally.add(summaryLength);

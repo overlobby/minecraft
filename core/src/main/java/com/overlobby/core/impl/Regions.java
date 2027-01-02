@@ -34,7 +34,7 @@ final class Regions {
      */
     record Chunk(int compression, long time, byte[] data) {}
 
-    /** The table can't be read now: the game is writing it. Try again later. */
+    /** The table or a chunk makes no sense now: the game is writing it, or it is damaged. */
     static final class Torn extends IOException {
         Torn(String what) {
             super(what, null);
@@ -100,8 +100,11 @@ final class Regions {
     private static Chunk at(FileChannel c, Path folder, Pack.ChunkKey key, Slot s, boolean external) throws IOException {
         long size = c.size();
         if (s.offset < 2 || s.sectors == 0 || (long) (s.offset + s.sectors) * SECTOR > roundUp(size)) return null;
+        long at = (long) s.offset * SECTOR;
+        // A file cut short: nothing there to read, as for any chunk that makes no sense.
+        if (at + 5 > size) return null;
         ByteBuffer head = ByteBuffer.allocate(5);
-        Pack.readFully(c, head, (long) s.offset * SECTOR);
+        Pack.readFully(c, head, at);
         long length = head.getInt(0) & 0xffffffffL;
         int compression = head.get(4) & 0xff;
         if (length < 1 || length + 4 > (long) s.sectors * SECTOR || length - 1 > Pack.MAX_REGION_CHUNK) return null;
@@ -110,14 +113,15 @@ final class Regions {
             if (!external) return Files.isRegularFile(file) ? new Chunk(compression, s.time, null) : null;
             try (InputStream in = Files.newInputStream(file)) {
                 byte[] data = in.readNBytes(Pack.MAX_EXTERNAL + 1);
-                if (data.length > Pack.MAX_EXTERNAL) throw new IOException("a chunk file too large");
+                if (data.length > Pack.MAX_EXTERNAL) return null;
                 return new Chunk(compression, s.time, data);
             } catch (NoSuchFileException e) {
                 return null;
             }
         }
+        if (at + 4 + length > size) return null;
         ByteBuffer data = ByteBuffer.allocate((int) length - 1);
-        Pack.readFully(c, data, (long) s.offset * SECTOR + 5);
+        Pack.readFully(c, data, at + 5);
         return new Chunk(compression, s.time, data.array());
     }
 

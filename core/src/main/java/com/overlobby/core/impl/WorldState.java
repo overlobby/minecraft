@@ -129,6 +129,14 @@ final class WorldState {
                     Pointer.read(Fields.map(m, "summary")), Request.all(m), permission);
         }
 
+        /**
+         * How large a copy of the world may be, 0 unknown: its limit, or its size when that is over a limit
+         * that fell since (PROTOCOL 9.2).
+         */
+        long copyLimit() {
+            return sizeLimit <= 0 ? 0 : Math.max(sizeLimit, lock.size());
+        }
+
         /** The same state with the lock as an answer of the gate gave it since. */
         State withLock(Lock l) {
             return new State(now, id, game, address, name, worldState, deleteAt, you, members, forcedSaveS, sizeLimit, stored,

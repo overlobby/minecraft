@@ -101,7 +101,7 @@ public final class Sharing {
     }
 
     /** Whether a shared world is hosted here. {@link State#phase} is not about it. */
-    boolean hostsWorld() {
+    public boolean hostsWorld() {
         return hostedPort != 0;
     }
 

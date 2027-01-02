@@ -29,6 +29,8 @@ import java.util.function.UnaryOperator;
 final class WorldRequests {
     /** {@code /done} the same way, for about 7 minutes: a request ends 15 minutes after it was made. */
     static final int DONE_TRIES = 10;
+    /** A request this old, by the gate's clock, has ended whoever holds the lock (13.8). */
+    private static final long REQUEST_ENDS_S = 3600;
 
     private final WorldsContext c;
     private final WorldMemory memory;
@@ -59,7 +61,11 @@ final class WorldRequests {
                         w.run(n, n.machine.quit(q.to(), now()));
                     }
                 }
-                case "rollback" -> rollback(n, q.mark(), q.id(), null);
+                case "rollback" -> {
+                    // Done in an earlier session, whose report got lost.
+                    if (q.id().equals(memory.remembered(n.id).getProperty("rewound", ""))) done(n, q.id(), "done", null);
+                    else rollback(n, q.mark(), q.id(), null);
+                }
                 case "restore_player" -> {
                     UUID who;
                     try {
@@ -386,6 +392,120 @@ final class WorldRequests {
         });
     }
 
+    /** The gate's {@code /rollback} to this mark: the lock after it. */
+    private WorldState.Lock rolledBack(Gate g, String id, long rev, long term, Mark target) throws IOException {
+        try {
+            WorldState.Lock after = WorldState.Lock.read(Fields.map(g.post(id, "/rollback", Saver.body("rev", rev, "term", term, "mark", target.seq())), "lock"));
+            if (after == null) throw new IOException("answer");
+            return after;
+        } catch (Gate.Refused e) {
+            throw e;
+        } catch (IOException e) {
+            // The gate may have rolled back and the answer been lost: the lock says so (as for a point).
+            WorldState.State again = WorldState.State.read(g.get(id, ""));
+            WorldState.Lock l = again == null ? null : again.lock();
+            if (l == null || !l.heldBy(c.ownKey()) || l.term() != term || !target.pack().equals(l.whole())) throw e;
+            return l;
+        }
+    }
+
+    /**
+     * The website's rewind for a world that is not open here yet ({@link LockMachine.Rewind}): the gate rewinds
+     * it, and the copy follows before the game opens it. What was not sent went up before this, so the rewind
+     * can be undone; {@code keep} where it could not.
+     */
+    void rewindBeforeOpen(WorldSession n, boolean keep) {
+        n.busy = true;
+        long term = n.machine.term();
+        w.io.execute(() -> {
+            WorldState.State at = null;
+            boolean failed = false;
+            try {
+                at = rewind(n, term, keep);
+            } catch (Exception e) {
+                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                c.log.warn("A rollback did not work (" + e.getClass().getSimpleName() + ").");
+                failed = true;
+            }
+            WorldState.State st = at;
+            boolean broke = failed;
+            w.onControl(() -> {
+                n.busy = false;
+                if (w.session() != n || n.ended) return;
+                if (broke) {
+                    w.run(n, n.machine.rewindFailed());
+                } else if (st == null) {
+                    w.run(n, n.machine.notRewound(now()));
+                } else {
+                    n.last = st;
+                    w.run(n, n.machine.rewound(st.lock(), keep, now()));
+                }
+            });
+        });
+    }
+
+    /** The state after the gate rewound the world as the website asked last; null: there is nothing to rewind. On the files thread. */
+    private WorldState.State rewind(WorldSession n, long term, boolean keep) throws Exception {
+        Gate g = c.gate();
+        for (int tries = 0; ; tries++) {
+            if (n.ended) return null;
+            try {
+                WorldState.State st = WorldState.State.read(g.get(n.id, ""));
+                if (st == null) throw new IOException("answer");
+                WorldState.Lock lock = st.lock();
+                if (!lock.heldBy(c.ownKey()) || lock.term() != term) throw new IllegalStateException("the lock is not ours");
+                // One the API ends by itself (13.8) is none.
+                List<WorldState.Request> open = new ArrayList<>(st.requests().stream()
+                        .filter(q -> q.kind().equals("rollback") && st.now() - q.at() < REQUEST_ENDS_S).toList());
+                if (open.isEmpty()) return null;
+                WorldState.Request q = open.get(0);
+                for (WorldState.Request x : open) if (x.at() >= q.at()) q = x;
+                open.remove(q);
+                // What was asked before the last one would be undone by it.
+                for (WorldState.Request x : open) report(n, x.id(), "failed", null);
+                if (q.id().equals(memory.remembered(n.id).getProperty("rewound", ""))) {
+                    // Done in an earlier session, whose report got lost.
+                    report(n, q.id(), "done", null);
+                    return null;
+                }
+                long mark = q.mark();
+                Mark target = list.marks(n.id).stream().filter(x -> x.seq() == mark).findFirst().orElse(null);
+                WorldState.Lock after = lock;
+                try {
+                    if (target == null) throw new Gate.Refused(404, "no_mark", Map.of());
+                    // At the mark already: a rewind whose answer and report both got lost.
+                    if (!target.pack().equals(lock.whole()) || !target.pack().equals(lock.head())) after = rolledBack(g, n.id, lock.rev(), term, target);
+                } catch (Gate.Refused e) {
+                    if (!e.code.equals("no_mark")) throw e;
+                    report(n, q.id(), "refused", "no_mark");
+                    return null;
+                }
+                memory.rewound(n.id, q.id());
+                // All of it is stored: a game killed from here on has nothing to send.
+                if (!keep) memory.unmarkHosting(n.id, n.folder);
+                report(n, q.id(), "done", null);
+                try {
+                    WorldState.State now = WorldState.State.read(g.get(n.id, ""));
+                    if (now != null && now.lock().term() == term && now.lock().rev() >= after.rev()) return now;
+                } catch (IOException e) {
+                    // As the gate answered.
+                }
+                return st.withLock(after);
+            } catch (IOException e) {
+                boolean again = !(e instanceof Gate.Refused r) || SharedWorlds.again(r.code) || r.code.equals("conflict");
+                if (!again || tries >= 2) throw e;
+                Thread.sleep(2_000L << tries);
+            }
+        }
+    }
+
+    /** {@code /done} for a request that is not to be done again. Any thread. */
+    private void report(WorldSession n, String request, String result, String reason) {
+        w.onControl(() -> {
+            if (n.handled.add(request)) done(n, request, result, reason);
+        });
+    }
+
     /**
      * The whole world to a mark, as if its host pressed it: players wait, then it opens as at the mark. The
      * world stands still only once the files thread takes it up: a save on its way goes first, while the
@@ -425,7 +545,7 @@ final class WorldRequests {
                 WorldState.State now = WorldState.State.read(g.get(n.id, ""));
                 WorldState.Lock lock = now == null ? null : now.lock();
                 if (lock == null || !lock.heldBy(c.ownKey()) || lock.term() != term) throw new IOException("the lock is not ours");
-                Saver.Scan scan = (from, rp, sink) -> Scanner.scan(n.folder, from, h::withoutHostPlayer, wall() / 1000, rp, sink);
+                SharedWorlds.StillScan scan = settled -> (from, rp, sink) -> Scanner.scan(n.folder, from, h::withoutHostPlayer, wall() / 1000, rp, settled, sink);
                 Saver.Result r = SharedWorlds.saveStill(n.saver, lock, term, scan, repack, (done, total) -> {});
                 // Whatever comes of the rollback, the next save goes on from here.
                 w.onControl(() -> w.movedOn(n, r.lock()));
@@ -438,9 +558,7 @@ final class WorldRequests {
                 WorldState.Lock at = r.lock() != null ? r.lock() : lock;
                 WorldState.Lock after;
                 try {
-                    Map<?, ?> a = g.post(n.id, "/rollback", Saver.body("rev", at.rev(), "term", term, "mark", mark));
-                    after = WorldState.Lock.read(Fields.map(a, "lock"));
-                    if (after == null) throw new IOException("answer");
+                    after = rolledBack(g, n.id, at.rev(), term, target);
                 } catch (Gate.Refused e) {
                     if (e.code.equals("no_mark")) {
                         // Gone since it was listed (13.3): ended meanwhile.
@@ -448,16 +566,11 @@ final class WorldRequests {
                         result[1] = "no_mark";
                     }
                     throw e;
-                } catch (IOException e) {
-                    // The gate may have rolled back and the answer been lost: the lock says so (as for a point).
-                    WorldState.State again = WorldState.State.read(g.get(n.id, ""));
-                    WorldState.Lock l = again == null ? null : again.lock();
-                    if (l == null || !l.heldBy(c.ownKey()) || l.term() != term || !target.pack().equals(l.whole())) throw e;
-                    after = l;
                 }
                 // Done at the gate: reported now, so that a crash below never rolls back twice.
                 rolledBack = true;
                 result[0] = "done";
+                if (request != null) memory.rewound(n.id, request);
                 String req = request;
                 WorldState.Lock rolled = after;
                 CompletableFuture<Boolean> closed = new CompletableFuture<>();
@@ -478,7 +591,7 @@ final class WorldRequests {
                     try {
                         WorldState.State st = WorldState.State.read(g.get(n.id, ""));
                         if (st == null) throw new IOException("answer");
-                        m = n.fetch.bringTo(n.folder, n.saver.sent(), after.whole(), st, st.sizeLimit(), (d, t) -> {}, n.saver::downloaded);
+                        m = n.fetch.bringTo(n.folder, n.saver.sent(), after.whole(), st, st.copyLimit(), (d, t) -> {}, n.saver::downloaded);
                     } catch (IOException | Bytes.Malformed e) {
                         last = new IOException(e.getClass().getSimpleName());
                         Thread.sleep(2_000L << tries);

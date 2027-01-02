@@ -730,10 +730,11 @@ What the mod does:
   needs), has not opened the world 5 minutes after it was asked, or has not stopped it 2
   minutes after it began to stop it by its own way (the death screen, the window closed;
   no tick counts while it stops and saves): the mod sends UNHOST on each link and gives up
-  with `finished` false.
+  with `finished` false. Time the computer slept is not counted.
 - **Away.** A mod that had no link for 45 s, counted by the wall clock and by the
   computer's monotonic clock, whichever says more, lets no player in until `GET` says it
-  still holds the lock at its term. The same after HOSTING 1, 2 or 5 from any location, or
+  still holds the lock at its term. The same after its computer slept that long, and after HOSTING
+  1, 2 or 5 from any location, or
   4 from one that had answered 0 to this term, and then it sends HOST again (12); one
   dropped again before any location took it waits 5 s, doubling to 60, before that `GET`. It can't reach the gate: it stays closed. Someone
   else holds it: the world closes ("Ben is hosting now"), and what wasn't sent stays as a
@@ -741,11 +742,13 @@ What the mod does:
 - **Coming back.** A `point` of its own whose answer was lost counts first (10.3). If the
   lock's `whole`, or `head` with this member as `last_host`, is the mod's own newest
   pack, its holder is null or this key, and its `term` is not above the last this
-  computer claimed, the mod claims and uploads what it has first. Otherwise (somebody
+  computer claimed (a claim cancelled on its way that worked all the same counts), the mod
+  claims and uploads what it has first. Otherwise (somebody
   else held it since, even one who rolled back to this pack) its unsent part stays as a
   world of its own. If that upload is refused for now (size, budget, the gate
   unreachable), the mod opens the world as this computer has it and keeps trying, as a
-  host that is behind (10.3).
+  host that is behind (10.3). An open `rollback` is done after that upload and before the
+  world opens (13.8).
 - **On again.** Sharing turned on for the world open in the game: that folder counts as this
   computer's unsent save, as above. When it would have to be kept as a world of its own or
   brought up to date, the game has it open, so nothing is claimed and the mod says that
@@ -1117,6 +1120,12 @@ Written by the API, at most 16 open:
 | `let_in` (`player`) | takes the account off the removed and blocked |
 | `repack` (`before`) | uploads again, in its next saves, every chunk and file whose newest entry is in a pack with a lower seq, so that old packs can go. The API asks when the world takes over 3 times its size in storage |
 
+A mod that finds a `rollback` as it claims does the newest before it opens the world: what
+was not sent goes up first, then `/rollback`, then the copy is brought to the mark. What
+could not go up stays as a world of its own. Older ones are `failed`. If the gate can't be
+reached for it, the mod gives the lock up and leaves the request open. It remembers on its
+computer the last one it did, so that one whose report got lost is only reported again.
+
 The mod does each once and reports it with `POST /done`: `result` `done`, `refused` (the
 `reason`: `not_in_world`, `no_mark`, `busy`) or `failed`. `hand_over` is `done` only once
 its last upload was pointed at, reported just before the release that names `to`
@@ -1157,13 +1166,23 @@ These are never put in a pack, and the mod names each in a warning:
 3. A folder named, in any case, `DistantHorizons`, `voxy`, `bluemap`, `dynmap`,
    `xaero`, `XaeroWorldMap`, `XaeroWaypoints` or `journeymap`, at any depth: caches of map
    and far-terrain mods.
-4. A file over 64 MiB, and one that changed while it was read.
+4. A file over 64 MiB, one that changed while it was read, and one the system refuses to
+   read.
+5. A chunk that makes no sense, and a region file shorter than its table or empty where
+   chunks are stored. While the game runs it may be writing them, and the save is not
+   whole; in a world that stands still they are read again after 5 s, and what makes no
+   sense then is damaged, and the save is whole without it.
 
 `region`, `entities` and `poi` folders go as chunks (13.1), never as files.
 
 What is left out is not gone: a file stored before it was left out stays stored as it was,
 and a copy that is built anew (13.4) keeps the files that were only on its computer. A
-folder that lost its `level.dat` is not read for a pack.
+folder that lost its `level.dat`, also while it was read, is not read for a pack.
+
+A file or folder the system refuses to read is read again at each save. Without one the
+world needs (chunks, players, a `data` folder, a dimension) the save is not whole, so it is
+neither `finished` nor undone by a rollback; if nothing is stored of it, or it is
+`level.dat`, nothing is saved. Without any other (a mod's settings) it is whole.
 
 ### 14.2 Names from storage
 
@@ -1188,7 +1207,8 @@ one rule. The same rules hold for a world downloaded from the website as a zip.
    or other reparse point, read without following links. A file is written to a new name
    in its folder and then moved over the old one.
 8. Sizes are checked before writing: an entry against 13.1, a summary against 13.4, a copy
-   against the world's size limit and the free disk.
+   against the world's size limit, or the lock's `size` if that is larger (a limit that
+   fell), and the free disk.
 
 `dimension` follows the same rules, and the `region`, `entities` and `poi` folders and the
 names `r.<x>.<z>.mca` and `c.<x>.<z>.mcc` are made from the numbers.

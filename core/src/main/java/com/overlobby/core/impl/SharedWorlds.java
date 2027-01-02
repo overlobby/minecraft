@@ -499,6 +499,7 @@ final class SharedWorlds implements Worlds {
             claim(n, claim);
         } else if (step instanceof LockMachine.Host h) {
             // The lock is ours: from here on the session closes the world before it touches the folder.
+            n.wasOpenHere |= n.openHere;
             n.openHere = false;
             memory.markHosting(n.id, n.folder);
             // Whoever claims after this term held it since (PROTOCOL 10.4, coming back).
@@ -510,7 +511,13 @@ final class SharedWorlds implements Worlds {
         } else if (step instanceof LockMachine.Open) {
             // The game leaves the world it played in for the one opened here.
             n.fromPlaying = false;
+            // A folder kept aside took the mark with it: what is played from now on is unsent, in this one.
+            memory.markHosting(n.id, n.folder);
             open(n);
+        } else if (step instanceof LockMachine.Rewind r) {
+            // The game has it open: rewound as any open world, once it is hosted.
+            if (n.wasOpenHere) run(n, m.notRewound(now()));
+            else requests.rewindBeforeOpen(n, r.keep());
         } else if (step instanceof LockMachine.Door d) {
             c.links.door(d.open(), n.port);
         } else if (step instanceof LockMachine.Opened o) {
@@ -623,6 +630,7 @@ final class SharedWorlds implements Worlds {
                     n.clock.every(st.forcedSaveS());
                     if (st.sizeLimit() != n.blockedLimit && n.blockedCode.equals("too_large")) n.blockedUntil = 0;
                     n.machine.found(n.next());
+                    if (n.machine.cancellable()) n.machine.ownTerm(WorldMemory.termOf(memory.remembered(n.id)));
                     run(n, n.machine.state(st, now()));
                     requests.handle(n, st.requests());
                 });
@@ -644,7 +652,7 @@ final class SharedWorlds implements Worlds {
     private void prepare(WorldSession n, String pack) {
         n.phase = Phase.PREPARING;
         WorldState.State st = n.last;
-        long limit = st == null ? 0 : st.sizeLimit();
+        long limit = st == null ? 0 : st.copyLimit();
         io.execute(() -> {
             try {
                 if (n.keepFailed) throw new IOException("what was not sent is still in the folder");
@@ -750,6 +758,7 @@ final class SharedWorlds implements Worlds {
                         if (n.last != null) n.last = n.last.withLock(lock);
                         run(n, n.machine.claimed(lock, permission, now()));
                     } else if (!lock.free()) {
+                        memory.claimed(n.id, n.folder, lock.term());
                         // Quit or cancelled while the claim was on its way: nobody waits for this game.
                         c.work.execute(() -> giveBack(n, lock));
                     }
@@ -1031,9 +1040,9 @@ final class SharedWorlds implements Worlds {
                     // its scan: what an earlier save left to send goes up before that, maybe for hours.
                     if (last) stop.run();
                     WorldState.Lock at = withRev(lock, rev);
-                    Saver.Scan scan = (from, rp, sink) -> {
+                    StillScan scan = settled -> (from, rp, sink) -> {
                         if (!last) stop.run();
-                        Scanner.Result x = Scanner.scan(n.folder, from, h::withoutHostPlayer, wall() / 1000, rp, sink);
+                        Scanner.Result x = Scanner.scan(n.folder, from, h::withoutHostPlayer, wall() / 1000, rp, settled, sink);
                         scanned[0] = true;
                         if (resume[0]) {
                             resume[0] = false;
@@ -1051,10 +1060,10 @@ final class SharedWorlds implements Worlds {
                         n.progress = new Progress(done, total);
                         publish();
                     });
-                    r = last ? saveStill(n.saver, at, term, scan, repack, sent) : n.saver.save(at, term, scan, repack, sent);
+                    r = last ? saveStill(n.saver, at, term, scan, repack, sent) : n.saver.save(at, term, scan.of(false), repack, sent);
                 }
             } catch (IOException | RuntimeException e) {
-                r = e instanceof Gate.Refused g ? Saver.Result.refused(g) : Saver.Result.failed("offline", Map.of());
+                r = Saver.Result.of(e);
             } finally {
                 if (resume[0]) {
                     try {
@@ -1093,12 +1102,41 @@ final class SharedWorlds implements Worlds {
         }
     }
 
-    /** A save of a world that stands still: once more if something could not be read the first time. On {@link #io}. */
-    static Saver.Result saveStill(Saver saver, WorldState.Lock at, long term, Saver.Scan scan, long repack, Saver.Sent sent)
+    /** How a save of a world that stands still reads it; {@code settled} as {@link Scanner#scan} takes it. */
+    interface StillScan {
+        Saver.Scan of(boolean settled);
+    }
+
+    /** Before a world that stands still is read again: by then nothing is half written. Shorter only in tests. */
+    static volatile long settleMs = 5_000;
+    /** The same for a file the system would not let us read: a virus scanner or a backup is done with it by then. */
+    static volatile long unreadMs = 2_000;
+
+    /**
+     * A save of a world that stands still: once more, a little later, if something could not be read the first
+     * time. What still makes no sense then is damaged, and the save is whole without it. On {@link #io}.
+     */
+    static Saver.Result saveStill(Saver saver, WorldState.Lock at, long term, StillScan scan, long repack, Saver.Sent sent)
             throws IOException {
-        Saver.Result r = saver.save(at, term, scan, repack, sent);
-        if (!r.code().isEmpty() || r.complete()) return r;
-        return saver.andAgain(r, r.lock() != null ? r.lock() : at, term, scan, repack, sent);
+        Saver.Result r;
+        try {
+            r = saver.save(at, term, scan.of(false), repack, sent);
+        } catch (Scanner.Unreadable e) {
+            pause(unreadMs);
+            return saver.save(at, term, scan.of(false), repack, sent);
+        }
+        if (!r.code().isEmpty() || r.complete() && !r.unread()) return r;
+        pause(r.complete() ? unreadMs : settleMs);
+        return saver.andAgain(r, r.lock() != null ? r.lock() : at, term, scan.of(!r.complete()), repack, sent);
+    }
+
+    private static void pause(long ms) throws IOException {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("closing");
+        }
     }
 
     /**
@@ -1126,7 +1164,9 @@ final class SharedWorlds implements Worlds {
         n.progress = Progress.NONE;
         if (!r.code().isEmpty()) movedOn(n, r.lock());
         long limit = n.last == null ? 0 : n.last.sizeLimit();
-        n.clock.ended(r.code(), now(), wall(), r.size(), limit);
+        // Saved, but for a file the world needs: to the host that is a save that does not work.
+        boolean missing = r.code().isEmpty() && r.unread() && !r.complete();
+        n.clock.ended(missing ? "unreadable" : r.code(), now(), wall(), r.size(), limit);
         if (gameTook >= 0) n.clock.gameTook(gameTook);
         switch (r.code()) {
             // Refused until something changes: the day's budget, a limit, the ceiling (PROTOCOL 9.3).
@@ -1148,7 +1188,7 @@ final class SharedWorlds implements Worlds {
             if (r.changed() > 0) head(n, n.saver.sent().head);
             // Done only by a save that scanned with it, whole: one that began before the request came
             // repacked nothing.
-            if (!n.repackRequest.isEmpty() && n.repackRequest.equals(repacked) && r.complete()) {
+            if (!n.repackRequest.isEmpty() && n.repackRequest.equals(repacked) && r.complete() && !r.unread()) {
                 requests.done(n, n.repackRequest, "done", null);
                 n.repackRequest = "";
                 n.repack = 0;
@@ -1246,8 +1286,11 @@ final class SharedWorlds implements Worlds {
             return;
         }
         LockMachine m = n.machine;
-        run(n, m.links(c.links.up(), now(), wall()));
-        run(n, m.poll(now(), wall()));
+        long now = now();
+        long wall = wall();
+        run(n, m.awake(now, wall));
+        run(n, m.links(c.links.up(), now, wall));
+        run(n, m.poll(now, wall));
         // One forced save at a time: one the game has not answered is the frozen game's sign, not a reason to ask again.
         if (m.phase() == LockMachine.Phase.HOSTING && n.clock.due(now()) && !n.busy && !m.askingGame()) {
             n.clock.gameSaved(now());
@@ -1464,7 +1507,7 @@ final class SharedWorlds implements Worlds {
                     if (rebuild) from.head = "";
                     Manifest m;
                     try {
-                        m = n.fetch.bringTo(n.folder, from, whole, st, st.sizeLimit(), (d, t) -> {}, n.saver::downloaded);
+                        m = n.fetch.bringTo(n.folder, from, whole, st, st.copyLimit(), (d, t) -> {}, n.saver::downloaded);
                     } catch (IOException | Bytes.Malformed e) {
                         broke = broken(e);
                         throw e;

@@ -88,6 +88,22 @@ final class WorldMemory {
         }
     }
 
+    /**
+     * A claim of this term worked though its session had ended: nobody held the world since what is unsent in
+     * {@code folder}. Not when the mark is another folder's: that one is older than the term.
+     */
+    void claimed(String id, Path folder, long term) {
+        synchronized (memoryLock) {
+            Properties kept = remembered(id);
+            if (hostingIn(kept, folder) && term > termOf(kept)) rememberNow(id, Map.of("term", String.valueOf(term)));
+        }
+    }
+
+    /** The website's rewind this computer did last, by its request: never done twice, though its report got lost. */
+    void rewound(String id, String request) {
+        remember(id, "rewound", request);
+    }
+
     /** Whether the mark is this folder's. Paths compare as the system does (Windows: whatever the case). */
     static boolean hostingIn(Properties kept, Path folder) {
         if (!Boolean.parseBoolean(kept.getProperty("hosting", "false"))) return false;

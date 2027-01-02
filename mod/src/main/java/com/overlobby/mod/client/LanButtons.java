@@ -4,7 +4,16 @@ import com.overlobby.mod.Game;
 import com.overlobby.mod.WorldSide;
 import com.overlobby.shared.Words;
 import java.lang.ref.WeakReference;
+//? if >=26.2 {
+import net.minecraft.client.gui.components.AbstractWidget;
+//?}
 import net.minecraft.client.gui.components.Button;
+//? if >=26.3 {
+import net.minecraft.client.gui.components.PopupScreen;
+//?}
+//? if >=26.2 {
+import net.minecraft.client.gui.components.Tooltip;
+//?}
 import net.minecraft.client.gui.screens.Screen;
 
 /** The two switches on the game's Open to LAN screen. */
@@ -54,7 +63,8 @@ public final class LanButtons {
     /** The world was open already, so only our switch has changed. */
     public static void apply() {
         WorldSide world = WorldSide.current();
-        if (world == null) return;
+        // With co-hosts there was nothing of ours to choose on this screen.
+        if (world == null || world.sharing().hostsWorld()) return;
         // Also when the screen has closed the world to the network by now.
         if (!world.wanted()) OnlineAgain.stop(world);
         if (!world.isPublished()) return;
@@ -68,9 +78,27 @@ public final class LanButtons {
         }
     }
 
+    /** The game was asked to close a world with co-hosts to the network. Any thread. */
+    public static void refused() {
+        Ui.game().execute(() -> Ui.chat(Game.text(Words.get("lan.cohosts"))));
+    }
+
+    //? if >=26.2 {
+    /** What the screen shows and can't change while the world has co-hosts. */
+    public static void lock(AbstractWidget widget) {
+        if (widget == null) return;
+        widget.active = false;
+        widget.setTooltip(Tooltip.create(Game.text(Words.get("lan.cohosts"))));
+    }
+    //?}
+
     /** The switch counts for the screen it was pressed on, not for a later "/publish". */
     static void forget(WorldSide world) {
         Screen shown = Ui.shown();
+        //? if >=26.3 {
+        // A question of that screen, over it.
+        if (shown instanceof PopupScreen) return;
+        //?}
         if (shown != null && shown != last.get()) {
             last = new WeakReference<>(null);
             world.want(false);

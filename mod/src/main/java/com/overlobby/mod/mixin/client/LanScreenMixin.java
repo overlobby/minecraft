@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import com.overlobby.mod.Game;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.layouts.LinearLayout;
 import net.minecraft.client.gui.screens.WorldOptionsScreen;
 import net.minecraft.client.server.IntegratedServer;
@@ -23,6 +24,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /*import com.overlobby.mod.Game;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.layouts.LayoutElement;
 import net.minecraft.client.gui.layouts.LinearLayout;
 import net.minecraft.client.gui.screens.MultiplayerOptionsScreen;
@@ -40,6 +42,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(WorldOptionsScreen.class)
 abstract class LanScreenMixin extends Screen {
     @Shadow private MultiplayerScope wantedMultiplayerScope;
+    @Shadow private EditBox portEdit;
     @Unique private Button overlobby$friends;
     @Unique private CycleButton<Boolean> overlobby$lan;
     @Unique private boolean overlobby$built;
@@ -62,19 +65,24 @@ abstract class LanScreenMixin extends Screen {
         LanButtons.opened(world, this);
         overlobby$built = false;
         LinearLayout row = content.addChild(LinearLayout.horizontal().spacing(8));
-        overlobby$friends = row.addChild(LanButtons.friends(world, 0, 0, LanButtons.FRIENDS, () -> {
-            if (world.wanted()) overlobby$openToLan(server);
-            updateApplyChangesActiveState();
-        }));
+        overlobby$friends = null;
+        if (!world.sharing().hostsWorld()) {
+            overlobby$friends = row.addChild(LanButtons.friends(world, 0, 0, LanButtons.FRIENDS, () -> {
+                if (world.wanted()) overlobby$openToLan(server);
+                updateApplyChangesActiveState();
+            }));
+        }
         row.addChild(LanButtons.ask(world, 0, 0, LanButtons.ASK));
     }
 
     @Inject(method = "multiplayerOptions", at = @At("TAIL"), require = 0)
     private void overlobby$lanReady(LinearLayout content, IntegratedServer server, CallbackInfo info) {
         WorldSide world = WorldSide.current();
-        if (world == null || overlobby$friends == null) return;
-        overlobby$built = true;
+        if (world == null) return;
         overlobby$lan = overlobby$find(content);
+        if (world.sharing().hostsWorld()) LanButtons.lock(overlobby$lan);
+        if (overlobby$friends == null) return;
+        overlobby$built = true;
         if (world.wanted()) overlobby$openToLan(server);
     }
 
@@ -115,7 +123,14 @@ abstract class LanScreenMixin extends Screen {
     @Inject(method = "updatePortControlsState", at = @At("TAIL"), require = 0)
     private void overlobby$lanOff(CallbackInfo info) {
         WorldSide world = WorldSide.current();
-        if (world == null || !overlobby$built || wantedMultiplayerScope == MultiplayerScope.LAN) return;
+        if (world == null) return;
+        if (world.sharing().hostsWorld()) {
+            // Its players come in through this port.
+            if (portEdit != null) portEdit.setEditable(false);
+            LanButtons.lock(portEdit);
+            return;
+        }
+        if (!overlobby$built || overlobby$friends == null || wantedMultiplayerScope == MultiplayerScope.LAN) return;
         world.want(false);
         overlobby$friends.setMessage(Game.text(LanButtons.friendsText(world)));
     }
@@ -123,7 +138,8 @@ abstract class LanScreenMixin extends Screen {
     @Inject(method = "hasSettingsChanges", at = @At("RETURN"), cancellable = true, require = 0)
     private void overlobby$changed(CallbackInfoReturnable<Boolean> info) {
         WorldSide world = WorldSide.current();
-        if (world != null && world.wanted() != world.sharing().isShared()) info.setReturnValue(true);
+        if (world == null || world.sharing().hostsWorld()) return;
+        if (world.wanted() != world.sharing().isShared()) info.setReturnValue(true);
     }
 
     @Inject(method = "applyChanges", at = @At("TAIL"), require = 0)
@@ -136,6 +152,7 @@ abstract class LanScreenMixin extends Screen {
 @Mixin(MultiplayerOptionsScreen.class)
 abstract class LanScreenMixin extends Screen {
     @Shadow private MultiplayerScope wantedMultiplayerScope;
+    @Shadow private EditBox portEdit;
     @Unique private LinearLayout overlobby$content;
     @Unique private Button overlobby$friends;
     @Unique private CycleButton<Boolean> overlobby$lan;
@@ -162,12 +179,14 @@ abstract class LanScreenMixin extends Screen {
         overlobby$content = content;
         overlobby$friends = null;
         LinearLayout row = content.addChild(LinearLayout.horizontal().spacing(8));
-        Button friends = row.addChild(LanButtons.friends(world, 0, 0, LanButtons.FRIENDS, () -> {
-            if (world.wanted()) overlobby$openToLan();
-            updateApplyChangesActiveState();
-        }));
+        overlobby$first = null;
+        if (!world.sharing().hostsWorld()) {
+            overlobby$first = row.addChild(LanButtons.friends(world, 0, 0, LanButtons.FRIENDS, () -> {
+                if (world.wanted()) overlobby$openToLan();
+                updateApplyChangesActiveState();
+            }));
+        }
         row.addChild(LanButtons.ask(world, 0, 0, LanButtons.ASK));
-        overlobby$first = friends;
         return added;
     }
 
@@ -176,9 +195,11 @@ abstract class LanScreenMixin extends Screen {
     @Inject(method = "init", at = @At("TAIL"), require = 0)
     private void overlobby$ready(CallbackInfo info) {
         WorldSide world = WorldSide.current();
-        if (world == null || overlobby$first == null) return;
-        overlobby$friends = overlobby$first;
+        if (world == null || overlobby$content == null) return;
         overlobby$lan = overlobby$find(overlobby$content);
+        if (world.sharing().hostsWorld()) LanButtons.lock(overlobby$lan);
+        if (overlobby$first == null) return;
+        overlobby$friends = overlobby$first;
         if (world.wanted()) overlobby$openToLan();
         updateApplyChangesActiveState();
     }
@@ -212,7 +233,14 @@ abstract class LanScreenMixin extends Screen {
     @Inject(method = "updatePortControlsState", at = @At("TAIL"), require = 0)
     private void overlobby$lanOff(CallbackInfo info) {
         WorldSide world = WorldSide.current();
-        if (world == null || overlobby$friends == null || wantedMultiplayerScope == MultiplayerScope.LAN) return;
+        if (world == null) return;
+        if (world.sharing().hostsWorld()) {
+            // Its players come in through this port.
+            if (portEdit != null) portEdit.setEditable(false);
+            LanButtons.lock(portEdit);
+            return;
+        }
+        if (overlobby$friends == null || wantedMultiplayerScope == MultiplayerScope.LAN) return;
         world.want(false);
         overlobby$friends.setMessage(Game.text(LanButtons.friendsText(world)));
     }
@@ -220,7 +248,8 @@ abstract class LanScreenMixin extends Screen {
     @Inject(method = "hasSettingsChanges", at = @At("RETURN"), cancellable = true, require = 0)
     private void overlobby$changed(CallbackInfoReturnable<Boolean> info) {
         WorldSide world = WorldSide.current();
-        if (world != null && world.wanted() != world.sharing().isShared()) info.setReturnValue(true);
+        if (world == null || world.sharing().hostsWorld()) return;
+        if (world.wanted() != world.sharing().isShared()) info.setReturnValue(true);
     }
 
     // What "Apply Changes" does. It has no method of its own in this version.

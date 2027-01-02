@@ -1175,4 +1175,103 @@ class LockMachineTest {
         m.hosting(0, false, now + 20_000);
         assertTrue(has(m.hosting(5, false, now + 30_000), LockMachine.Read.class));
     }
+
+    @Test
+    void aComputerThatSleptIsNoFrozenGame() {
+        LockMachine m = hosting();
+        m.awake(now, wall);
+        m.ticked(now);
+        // Ten minutes asleep, on a clock that ran on; the last tick before it is told late.
+        long at = now + 600_000;
+        List<LockMachine.Step> s = m.awake(at, wall + 600_000);
+        assertFalse(find(s, LockMachine.Door.class).open());
+        assertTrue(has(s, LockMachine.Read.class));
+        assertEquals(LockMachine.Phase.AWAY, m.phase());
+        m.ticked(now + 100);
+        assertFalse(has(m.poll(at, wall + 600_000), LockMachine.End.class));
+        s = m.state(state("holder", mine(), "term", 2.0, "rev", 9.0), at + 500);
+        assertEquals(2, find(s, LockMachine.Host.class).term());
+        assertFalse(m.doorOpen(), "until a location has it again");
+        assertTrue(find(m.hosting(0, false, at + 600), LockMachine.Door.class).open());
+        // And from then on it can freeze.
+        assertEquals(Worlds.Ended.FROZEN, find(m.poll(at + 30_000, wall + 630_000), LockMachine.End.class).why());
+    }
+
+    @Test
+    void aShortSleepChangesNothing() {
+        LockMachine m = hosting();
+        m.awake(now, wall);
+        m.ticked(now);
+        assertEquals(List.of(), m.awake(now + 35_000, wall + 35_000));
+        assertEquals(List.of(), m.poll(now + 35_000, wall + 35_000));
+        assertEquals(LockMachine.Phase.HOSTING, m.phase());
+        long at = now + 35_000;
+        for (int i = 250; i < 30_000; i += 250) {
+            m.awake(at + i, wall + 35_000 + i);
+            assertFalse(has(m.poll(at + i, wall + 35_000 + i), LockMachine.End.class));
+        }
+        m.awake(at + 30_000, wall + 65_000);
+        assertEquals(Worlds.Ended.FROZEN, find(m.poll(at + 30_000, wall + 65_000), LockMachine.End.class).why());
+    }
+
+    @Test
+    void aReadFromBeforeTheSleepIsNotTaken() {
+        LockMachine m = hosting();
+        m.awake(now, wall);
+        // The minute's read is on its way as the computer sleeps, on a clock that stands still meanwhile.
+        m.ticked(now + LockMachine.READ_EVERY);
+        assertTrue(has(m.poll(now + LockMachine.READ_EVERY, wall), LockMachine.Read.class));
+        List<LockMachine.Step> s = m.awake(now + 1_000, wall + 3_600_000);
+        assertFalse(has(s, LockMachine.Read.class), "one is on its way");
+        s = m.state(state("holder", mine(), "term", 2.0, "rev", 9.0), now + 61_000);
+        assertEquals(List.of(LockMachine.Read.class), kinds(s), "asked again");
+        s = m.state(state("holder", who("m2", "keyB", "Ben"), "term", 3.0), now + 62_000);
+        assertEquals(Worlds.Ended.HOSTED_ELSEWHERE, find(s, LockMachine.End.class).why());
+    }
+
+    @Test
+    void aClaimOfAnEarlierSessionThatWorkedIsNobodyElses() {
+        for (boolean known : new boolean[] {true, false}) {
+            LockMachine m = machine();
+            m.start(LockMachine.Mode.HOST, P1, true, 1, 0, now, wall);
+            if (known) m.ownTerm(2);
+            List<LockMachine.Step> s = m.state(state("term", 2.0, "finished", false, "last_host", mine()), now);
+            assertEquals(!known, has(s, LockMachine.Keep.class));
+            assertEquals(known, has(s, LockMachine.Claim.class));
+        }
+    }
+
+    private static WorldState.State rewindAsked() {
+        WorldState.State s = state("last_host", mine());
+        return new WorldState.State(s.now(), s.id(), s.game(), s.address(), s.name(), s.worldState(), s.deleteAt(), s.you(), s.members(), s.forcedSaveS(),
+                s.sizeLimit(), s.stored(), s.modsHash(), s.gameVersion(), s.lock(), s.summary(),
+                List.of(new WorldState.Request("r1", "rollback", "m1", s.now(), 1, "", "", -1)), s.permission());
+    }
+
+    @Test
+    void aRewindAskedWhileTheWorldWasClosedGoesBeforeItOpens() {
+        for (String code : List.of("", "too_large")) {
+            LockMachine m = machine();
+            m.start(LockMachine.Mode.HOST, P1, true, 1, 0, now, wall);
+            m.state(rewindAsked(), now);
+            List<LockMachine.Step> s = m.claimed(WorldState.Lock.read(lock("holder", mine())), PERMISSION, now);
+            assertFalse(has(s, LockMachine.Rewind.class), "what was not sent goes first");
+            s = m.saved(code, null, true, now);
+            assertFalse(has(s, LockMachine.Open.class));
+            boolean keep = find(s, LockMachine.Rewind.class).keep();
+            assertEquals(!code.isEmpty(), keep);
+            s = m.rewound(WorldState.Lock.read(lock("holder", mine(), "rev", 9.0, "whole", P3)), keep, now);
+            assertEquals(keep ? List.of(LockMachine.Keep.class, LockMachine.Prepare.class) : List.of(LockMachine.Prepare.class), kinds(s));
+            assertEquals(P3, find(s, LockMachine.Prepare.class).pack());
+            assertEquals(List.of(LockMachine.Open.class), kinds(m.prepared(P3, now)), "once");
+            assertFalse(has(m.loaded(true, now), LockMachine.Save.class), "nothing of before the rewind is left to send");
+        }
+        LockMachine m = machine();
+        m.start(LockMachine.Mode.HOST, P1, false, 1, 0, now, wall);
+        m.state(rewindAsked(), now);
+        assertTrue(has(m.claimed(WorldState.Lock.read(lock("holder", mine())), PERMISSION, now), LockMachine.Rewind.class));
+        List<LockMachine.Step> s = m.rewindFailed();
+        assertFalse(find(s, LockMachine.Release.class).finished());
+        assertEquals(Worlds.Ended.FAILED, find(s, LockMachine.End.class).why());
+    }
 }

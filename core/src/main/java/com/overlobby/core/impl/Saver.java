@@ -36,12 +36,25 @@ final class Saver {
     /**
      * What a save came to: {@code code} empty when it reached the gate; {@code not_at_head} when this
      * copy is not what the lock points at, so a save of it would lay a change over the wrong world.
-     * {@code complete} false: something could not be read, and is read at the next save. {@code size}:
+     * {@code complete} false: something the world needs could not be read, and is read at the next save.
+     * {@code unread}: the system refused to read something, needed or not. {@code size}:
      * the world's size as sent, 0 unknown. {@code lock}: as this save left it, also when it failed after a
      * part of it was pointed at: the next save goes on from there.
      */
     record Result(String code, WorldState.Lock lock, List<WorldState.Request> requests, int changed, List<String> leftOut,
-            Map<?, ?> body, boolean complete, long size) {
+            Map<?, ?> body, boolean complete, long size, boolean unread) {
+        Result(String code, WorldState.Lock lock, List<WorldState.Request> requests, int changed, List<String> leftOut,
+                Map<?, ?> body, boolean complete, long size) {
+            this(code, lock, requests, changed, leftOut, body, complete, size, false);
+        }
+
+        /** What a save that threw came to. */
+        static Result of(Exception e) {
+            if (e instanceof Gate.Refused g) return refused(g);
+            if (e instanceof Scanner.Unreadable u) return new Result("unreadable", null, List.of(), 0, List.of(u.getMessage() + " (can't be read)"), Map.of(), false, 0, true);
+            return failed("offline", Map.of());
+        }
+
         static Result failed(String code, Map<?, ?> body) {
             return new Result(code, null, List.of(), 0, List.of(), body, true, 0);
         }
@@ -142,6 +155,7 @@ final class Saver {
         int changed = 0;
         List<String> leftOut = List.of();
         boolean complete = true;
+        boolean unread = false;
         settle(at);
         String head = at.head() == null ? "" : at.head();
         if (!pending.isEmpty()) {
@@ -172,15 +186,16 @@ final class Saver {
             changed = r.changed();
             leftOut = r.leftOut();
             complete = r.complete();
+            unread = r.unread();
             if (packer.made.isEmpty()) {
                 // Nothing changed: the manifest still learns where things are on this disk.
                 r.next().head = sent.head;
                 sent = r.next();
                 sent.save(dir.resolve("sent.manifest"));
-                if (at.syncedAt() >= 0 && gate.now() - at.syncedAt() < SYNC_AFTER_S) return new Result("", at, List.of(), 0, leftOut, Map.of(), complete, sent.size());
+                if (at.syncedAt() >= 0 && gate.now() - at.syncedAt() < SYNC_AFTER_S) return new Result("", at, List.of(), 0, leftOut, Map.of(), complete, sent.size(), unread);
                 try {
                     Map<?, ?> a = gate.post(world, "/synced", body("rev", at.rev(), "term", term, "head", at.head()));
-                    return new Result("", WorldState.Lock.read(Fields.map(a, "lock")), WorldState.Request.all(a), 0, leftOut, a, complete, sent.size());
+                    return new Result("", WorldState.Lock.read(Fields.map(a, "lock")), WorldState.Request.all(a), 0, leftOut, a, complete, sent.size(), unread);
                 } catch (Gate.Refused e) {
                     return new Result(e.code, null, List.of(), 0, leftOut, e.body, complete, 0);
                 }
@@ -262,7 +277,7 @@ final class Saver {
             }
             told.sent(done, total);
         }
-        Result r = new Result("", at, requests, changed, leftOut, Map.of(), complete, sent.size());
+        Result r = new Result("", at, requests, changed, leftOut, Map.of(), complete, sent.size(), unread);
         if (!older) return r;
         // Those packs were made at an earlier save: what changed since goes too, or this is no whole save.
         long before = done;
@@ -278,10 +293,10 @@ final class Saver {
         try {
             r = save(at, term, scan, repack, told);
         } catch (IOException | RuntimeException e) {
-            r = Result.failed(e instanceof Gate.Refused g ? g.code : "offline", e instanceof Gate.Refused g ? g.body : Map.of());
+            r = Result.of(e);
         }
         return new Result(r.code, r.lock != null ? r.lock : at, r.requests.isEmpty() ? first.requests : r.requests, first.changed + r.changed,
-                r.leftOut.isEmpty() ? first.leftOut : r.leftOut, r.body, r.code.isEmpty() && r.complete, r.size);
+                r.leftOut.isEmpty() ? first.leftOut : r.leftOut, r.body, r.code.isEmpty() && r.complete, r.size, r.unread);
     }
 
     /**

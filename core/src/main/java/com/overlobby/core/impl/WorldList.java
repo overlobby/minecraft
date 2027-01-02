@@ -22,6 +22,7 @@ import com.overlobby.core.Worlds.World;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -443,7 +444,12 @@ final class WorldList {
                     continue;
                 }
                 if (Copier.isRealFolder(a)) {
-                    if (Names.leftOut(path + "/x") == null) n += uploadSize(p, path, depth + 1);
+                    if (Names.leftOut(path + "/x") != null) continue;
+                    try {
+                        n += uploadSize(p, path, depth + 1);
+                    } catch (IOException | DirectoryIteratorException e) {
+                        // Unreadable: counted as nothing.
+                    }
                 } else if (a.isRegularFile() && Names.leftOut(path) == null) {
                     n += a.size();
                 }

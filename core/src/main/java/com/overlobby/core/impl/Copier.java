@@ -221,6 +221,8 @@ final class Copier {
             }
             for (Map.Entry<String, Manifest.FileState> f : m.files.entrySet()) {
                 Manifest.FileState want = f.getValue();
+                // The system refused to read it at the last save (Scanner): what is listed is older, and stays so.
+                if (want.modified() == Scanner.NOT_READ) continue;
                 Path file = world;
                 for (String s : f.getKey().split("/")) file = file.resolve(s);
                 BasicFileAttributes a = Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
@@ -240,9 +242,9 @@ final class Copier {
 
     /**
      * Moves what is never uploaded (PROTOCOL 14.1) from a world's old folder into the one built in its place,
-     * where the place is free: nobody else has it. A file left out only for its size also takes the place of
-     * the stored one that {@code over} gives up. Chunk files and the game's lock file stay behind, as do links
-     * and files over the limit whose place is taken.
+     * where the place is free: nobody else has it. A file left out only for its size, or because it can't be
+     * read, also takes the place of the stored one that {@code over} gives up. Chunk files and the game's lock
+     * file stay behind, as do links and files over the limit whose place is taken.
      *
      * @param over null: every place taken counts as not moved
      * @return false if something could not be moved: it is still in {@code old}
@@ -270,13 +272,22 @@ final class Copier {
                     move(p, world, path, false);
                 } else if (!chunks(rel, name)) {
                     if (!Names.mayGo(path)) all &= move(p, world, path, false);
-                    else if (a.size() > Pack.MAX_FILE) all &= move(p, world, path, over != null && over.test(path)) || over != null;
+                    else if (a.size() > Pack.MAX_FILE || !opens(p)) all &= move(p, world, path, over != null && over.test(path)) || over != null;
                 }
             } catch (IOException e) {
                 all = false;
             }
         }
         return all;
+    }
+
+    /** Whether the system lets this file be read: one it does not was never uploaded as it is now. */
+    private static boolean opens(Path p) {
+        try (FileChannel c = FileChannel.open(p, StandardOpenOption.READ)) {
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /** Whether it is a file of chunks, which go one by one and not as a file; not in a dimension that is left out. */

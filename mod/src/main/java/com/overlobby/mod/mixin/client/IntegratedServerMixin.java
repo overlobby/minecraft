@@ -1,6 +1,9 @@
 package com.overlobby.mod.mixin.client;
 
 import com.overlobby.mod.WorldSide;
+//? if >=26.2 {
+import com.overlobby.mod.client.LanButtons;
+//?}
 import java.util.function.BooleanSupplier;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.server.MinecraftServer;
@@ -36,8 +39,13 @@ abstract class IntegratedServerMixin {
         if (info.getReturnValue()) WorldSide.published(overlobby$self());
     }
 
-    @Inject(method = "unpublishServer", at = @At("HEAD"), require = 0)
+    @Inject(method = "unpublishServer", at = @At("HEAD"), cancellable = true, require = 0)
     private void overlobby$unpublishing(CallbackInfoReturnable<Boolean> info) {
+        if (WorldSide.staysOpen(overlobby$self())) {
+            LanButtons.refused();
+            info.setReturnValue(false);
+            return;
+        }
         WorldSide.unpublishing(overlobby$self());
     }
 

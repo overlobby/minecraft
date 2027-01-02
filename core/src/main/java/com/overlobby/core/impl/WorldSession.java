@@ -42,6 +42,8 @@ final class WorldSession {
      * move it aside or write over it.
      */
     boolean openHere;
+    /** The game had the world open when the lock became ours ({@link #openHere}). */
+    boolean wasOpenHere;
     /** Its number in {@link SharedWorlds}'s count of claims, from its first claim that worked; 0: none yet. */
     long begin;
     /** Written on the worlds' thread; read by {@link SharedWorlds#ticked} on the game's thread. */
