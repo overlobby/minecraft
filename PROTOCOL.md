@@ -378,7 +378,9 @@ is taken as still so.
   Signing in on another computer adds its key within 10 seconds; with 2 already, the one
   used longest ago goes, never the one that holds the lock.
 - Changing the mod list or the game version: the API refuses it with `conflict` while
-  someone holds the lock, and writes a `mods` mark first (13.3).
+  someone holds the lock, and writes a `mods` mark first (13.3). Not when the asking computer
+  holds it and no location has it hosting: its game was killed, and its next claim takes the
+  new list (10.2).
 - Codes besides those above: `not_found` (404), `forbidden` (403: not allowed for this
   role), `conflict` (409), `invite_used` and `invite_expired` (410), `limit_reached` (403),
   `too_large` (413), at `POST /worlds` `email_not_verified` (403: the account's email is not
@@ -524,7 +526,7 @@ length, the checksum and "only if absent") besides `host`; the mod sends them as
 and adds no other header that the link signs. At most 8, names `[a-z0-9-]{1,64}`, values at most 256
 printable ASCII characters, or the mod refuses the link. `expires_in` is 600 seconds. Before
 it gives a link, the gate refuses what `point` would refuse for the term, the world's
-state, the mod list, the size (`measured` over `size`: `too_large`), the ceiling (stored
+state, the mod list, the size (`measured` over `size` of a save that was understated, 13.6: `too_large`), the ceiling (stored
 + `length` over `ceiling`: `ceiling`) and the day's bytes (`day_bytes` + `length` over
 `daily`: `budget`).
 
@@ -608,7 +610,7 @@ written only if storage still has none. A time that never happened is 0.
 | `saved_at` | of the last point |
 | `synced_at` | of the last claim, point, `synced` or rollback |
 | `last_host` | `{member, key, name}`: who pointed or synced last |
-| `mods_hash`, `game_version` | the world's when the holder claimed |
+| `mods_hash`, `game_version` | the world's when the holder last claimed |
 | `size` | the world's size, as the holder said at the last point |
 | `day`, `day_bytes`, `day_claims` | UTC date `YYYY-MM-DD`, and the bytes pointed at and claims made that day |
 | `pointed` | bytes of all packs ever pointed at; `stored` counts from it |
@@ -627,7 +629,7 @@ that came twice changes it once.
 
 Every change also sets `rev` + 1. A claim is checked in this order: membership, `rev`,
 `world.state` `shared`, `mods_hash` and `game_version` equal to the world's (13.6),
-`day_claims` under 48 (not for a claim of one's own, which changes nothing, so the holder
+`day_claims` under 48 (not for a claim of one's own, which takes the lock from nobody, so the holder
 gets its permission again after the day's 48th claim), `deleted`, `have`, the holder,
 behind (10.4).
 
@@ -635,8 +637,8 @@ behind (10.4).
 |---|---|---|
 | Claim when free | `holder` null; `reserved` null, past, or for the asker | `holder` the asker, `term` + 1, `since` and `synced_at` now, `opened` false, `reserved` null, `finished` false, `lost_s` as found (10.4), `mods_hash` and `game_version` the world's, `day_claims` + 1; `head` = `whole` unless `have` is `head` (below) |
 | Claim with a statement | `holder` another key; `gone` good for this `term` (11.2) | as above, `head` = `whole` |
-| Claim of one's own | `holder` is the asker's key | nothing; the answer has the permission again |
-| Upload and point | holder; `pack` is the name of `next_seq` and `term`; `prev` is `head`; `base` if `head` is null; the object stored as `point` says (9.2); the larger of `size` and `measured` (13.6) ≤ limit; stored + `length` ≤ ceiling; `day_bytes` + `length` ≤ daily; the lock's `mods_hash` and `game_version` still the world's | `head` the pack, `whole` too unless `continues`, `next_seq` + 1, `saved_at` and `synced_at` now, `size`, `day_bytes`, `pointed`, `last_host`, `deleted` null, the line into `recent` |
+| Claim of one's own | `holder` is the asker's key | `mods_hash` and `game_version` the world's, if the owner changed them since; else nothing, `rev` neither. The answer has the permission again |
+| Upload and point | holder; `pack` is the name of `next_seq` and `term`; `prev` is `head`; `base` if `head` is null; the object stored as `point` says (9.2); `size` ≤ limit, and `measured` too when the save at `whole` was understated (13.6); stored + `length` ≤ ceiling; `day_bytes` + `length` ≤ daily; the lock's `mods_hash` and `game_version` still the world's | `head` the pack, `whole` too unless `continues`, `next_seq` + 1, `saved_at` and `synced_at` now, `size`, `day_bytes`, `pointed`, `last_host`, `deleted` null, the line into `recent` |
 | Synced | holder; `head` is the lock's | `synced_at` now, `last_host` |
 | Opened | holder | `opened` true |
 | Give up | holder | `holder` null, `opened` false, `finished`, `lost_s` 0 if finished, else now − `synced_at`. `head` stays |
@@ -955,12 +957,13 @@ A trailer entry is a u8 kind and its fields:
 Written by the gate when it points at a pack. A line:
 
 ```
-{"seq","term","pack","prev","length","sha256","checked","at","flags","by"}
+{"seq","term","pack","prev","length","sha256","checked","at","flags","by","size"}
 ```
 
 `sha256` is what storage reported for the stored object, with `checked` true; where
 storage reports none, the one the holder gave, with `checked` false. `prev` is null for
-none. `flags` is `{base, continues}` as in `point`, `by` the member. The newest lines are
+none. `flags` is `{base, continues}` as in `point`, `by` the member, `size` as in `point`
+(older lines have none). The newest lines are
 the lock's `recent`; older ones are in segments that never change, each of the lines with
 `seq` from 64 × k + 1 to 64 × (k + 1), and come from `GET /index`. A copy checks every pack
 it downloads against its line.
@@ -1050,7 +1053,10 @@ Written by the API. The gate reads it with every request.
   hosts. `keys`: X25519 keys of the person's computers, at most 2. `minecraft`: their
   Minecraft accounts, as their mods last said, at most 2.
 - `limits.ceiling` is 5 × `size`, `daily` the bytes that may be pointed at in a UTC day,
-  `measured` the world's size at the newest summary. `stored` (9.2) is what the API last
+  `measured` the world's size at the newest summary. A save is understated when that is over
+  1% more than the `size` its holder gave at the point (13.2); the API says so next to
+  `stored`. So a world that is over a limit that fell may be saved once it is smaller, and a
+  holder that gives a false size may not. `stored` (9.2) is what the API last
   counted in storage, plus the lock's `pointed` since that count.
 - `delete_at`: when our copy is deleted unless somebody plays the world before: as many days
   after the lock's `synced_at` as the owner's plan keeps a world nobody plays, and for a world
