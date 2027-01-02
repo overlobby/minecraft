@@ -62,8 +62,8 @@ A server sees each player's real address, Bedrock players included, so bans by a
 
 ## The Friends screen
 
-It shows your address and who is playing. **Copy invite** copies a link and the address, to paste in any chat;
-**Copy address** only the address. Click a head or a name for the rest: Co-host, Kick,
+The logo beside your world's name is green while friends can join. **Copy invite** copies a link and the address,
+to paste in any chat; click the address to copy only that. Click a head or a name for the rest: Co-host, Kick,
 Block and commands. **Settings** has Ask to join, Location, Add a co-host, Rewind, who is blocked, and Go offline.
 **Post in Discord** tells a channel you choose when your world is open.
 
@@ -86,7 +86,7 @@ even cheat. Friends who only join never need this.
 It is for a world from **Singleplayer**, not a server. The world is online and you have an account: with the
 first co-host the mod asks, and signs you in if needed. We then keep a copy of the world, so co-hosts can open
 it, and you can rewind it. Its address stays the same, and works whoever hosts. Friends already in the world
-stay in. Co-hosts have a side of their own on the Friends screen from then on.
+stay in. Co-hosts have a key on the Friends screen from then on, also when they are away.
 
 Co-hosts are free. How large the world may be, how many worlds can have them and how long we keep one
 that nobody plays depend on your [plan](https://overlobby.com/pricing).
@@ -107,8 +107,8 @@ that nobody plays depend on your [plan](https://overlobby.com/pricing).
 - Your waypoints in Xaero's Minimap come along, whoever hosts. The parts of its world map you have
   seen don't: that map is one for when you host and one for when you join.
 - **Rewind** takes the world, or one player, back to an earlier save. "Before a rewind" undoes one.
-- The Friends screen shows how large the world is and how large it may be. At the limit, saving stops;
-  the mod says so from 80% on.
+- **Settings** shows how large the world is and how large it may be. At the limit, saving stops;
+  the Friends screen says so from 80% on.
 - **Free up space**, offered from then on to the owner while they host: takes out land that players only passed by.
   Minecraft makes it again when somebody goes back. Land where somebody spent a minute stays, and so does
   what players left behind, such as a chest or a pet, with the land around it. So does land that the

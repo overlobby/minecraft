@@ -52,7 +52,6 @@ record Draw(GuiGraphicsExtractor to, Font font) {
     }
 
     /** The game's own pictures, as its resource packs have them. */
-    static final String DOOR = "textures/item/oak_door.png";
     //? if >=1.21 {
     static final String KEY = "textures/item/trial_key.png";
     //?} else {
@@ -127,7 +126,11 @@ record Draw(GuiGraphicsExtractor to, Font font) {
 
     /** Our logo in the game's own pixels: overlobby.png would blur at this size. */
     void logo(int x, int y) {
-        int tile = 0xFFD4FF3D;
+        logo(x, y, Ui.LIME);
+    }
+
+    /** The same in another colour: {@code tile} says how the world is doing. */
+    void logo(int x, int y, int tile) {
         int mark = 0xFF07060D;
         box(x + 1, y, LOGO - 2, LOGO, tile);
         box(x, y + 1, 1, LOGO - 2, tile);
@@ -155,17 +158,38 @@ record Draw(GuiGraphicsExtractor to, Font font) {
         "....#.#....",
     };
 
+    private static final String[] CHAT_ROWS = {
+        ".########..",
+        "##########.",
+        "##########.",
+        "##.##.##.#.",
+        "##########.",
+        "##########.",
+        ".########..",
+        "..##.......",
+        "..#........",
+    };
+
     /** A bug, with the shadow that the game's text has. */
     void bug(int x, int y, int color) {
-        pixels(x + 1, y + 1, 0xFF000000 | (color & 0xFCFCFC) >> 2);
-        pixels(x, y, color);
+        pixels(BUG_ROWS, x, y, color);
     }
 
-    private void pixels(int x, int y, int color) {
-        for (int row = 0; row < BUG_ROWS.length; row++) {
+    /** A speech bubble, as large as {@link #bug}. */
+    void chat(int x, int y, int color) {
+        pixels(CHAT_ROWS, x, y + 1, color);
+    }
+
+    private void pixels(String[] rows, int x, int y, int color) {
+        flat(rows, x + 1, y + 1, 0xFF000000 | (color & 0xFCFCFC) >> 2);
+        flat(rows, x, y, color);
+    }
+
+    private void flat(String[] rows, int x, int y, int color) {
+        for (int row = 0; row < rows.length; row++) {
             for (int i = 0; i < BUG; i++) {
                 int from = i;
-                while (i < BUG && BUG_ROWS[row].charAt(i) == '#') i++;
+                while (i < BUG && rows[row].charAt(i) == '#') i++;
                 if (i > from) box(x + from, y + row, i - from, 1, color);
             }
         }

@@ -5,12 +5,9 @@ import com.overlobby.core.Overlobby.Phase;
 import com.overlobby.core.Overlobby.State;
 import com.overlobby.core.Worlds;
 import com.overlobby.core.Worlds.People;
-import com.overlobby.core.Worlds.Role;
-import com.overlobby.core.Worlds.Save;
-import com.overlobby.core.Worlds.World;
 import com.overlobby.mod.Local;
-import com.overlobby.mod.WorldSaving;
 import com.overlobby.mod.Mod;
+import com.overlobby.mod.WorldSaving;
 import com.overlobby.mod.WorldSide;
 import com.overlobby.mod.WorldSide.Guest;
 import com.overlobby.shared.Door.Missed;
@@ -26,6 +23,7 @@ import com.overlobby.shared.SaveLines;
 import com.overlobby.shared.Tries;
 import com.overlobby.shared.Words;
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -36,30 +34,25 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 
 /**
- * Pause menu, Friends: who joins, and the address to send them. Once the world has co-hosts, they are on the
- * right, with the link that makes one. Until then nothing here speaks of them: a new host has one thing to
- * send, not two. Above it all whether friends can join, and what is wrong.
+ * Pause menu, Friends: who is here, and the invite to send. The logo beside the world's name says that friends
+ * can join; words come under it only when there is more to say. Who can open the world without this computer
+ * has a key.
  */
 final class FriendsPage extends Page {
-    private static final URI WEBSITE = URI.create("https://overlobby.com/?utm_source=minecraft-mod");
     static final URI DISCORD = URI.create("https://overlobby.com/chat");
-    private static final int INSIDE = 0xA0101018;
-    private static final int JOIN_FRAME = 0xFF808080;
     private static final int POINTED = 0x40FFFFFF;
-    private static final int DIM = 0xFF6E6E78;
+    /** Over the head of somebody who is not here. */
+    private static final int AWAY = 0x80101018;
+    /** The logo while friends can't join. */
+    private static final int OFF = 0xFF8A8A8A;
     private static final int HEAD_SPOT = 50;
-    private static final int TRACK = 0xFF33333D;
-    /** Lines of a box that the world's size takes. */
-    private static final int SIZE_LINES = 3;
 
-    /** How long "Address copied" stays after going online, in ticks: longer, as nobody pressed for it. */
-    private static final int ONLINE_TICKS = 100;
+    /** How long "Copied" stays after going online, in ticks: longer, as nobody pressed for it. */
+    private static final int ONLINE_TICKS = 60;
 
     private int copiedTicks;
     /** "Go online" was pressed on this page, which copies the address once there is one. */
     private boolean copyOnceOpen;
-    /** That is what was copied last. */
-    private boolean copiedAsOpened;
     /** It was the invite, not the address. */
     private boolean copiedInvite;
     /** Why letting a friend open the world did not work. */
@@ -71,9 +64,6 @@ final class FriendsPage extends Page {
     /** Who has Let in and Block, from the top, and since when; null: not shown yet. */
     private List<UUID> rows;
     private long rowsSince;
-    private int joinPage;
-    private int sharePage;
-    private int titleY;
 
     FriendsPage(WorldSide world, Screen back) {
         super(world, back, worldName(world));
@@ -90,30 +80,34 @@ final class FriendsPage extends Page {
         this.problem = problem;
     }
 
-    private Friends friends() {
+    /** Who plays here now, then who can open the world and is away. */
+    private List<Friend> friends() {
         People p = ShareSwitch.on(world) ? Hosts.people() : null;
-        return Hosts.friends(world, p);
+        Friends all = Hosts.friends(world, p);
+        return Stream.concat(all.join().stream(), all.share().stream().filter(f -> !f.me())).toList();
     }
 
-    /** Shared, but who can open it is not read yet: some of the players may be among them. */
+    /** Shared, but who can open it is not read yet. */
     private boolean loading() {
         return SharedScreens.hosted() != null && ShareSwitch.on(world) && Hosts.people() == null;
     }
 
-    /** The world has co-hosts, or is about to: they get their own box. */
-    private boolean coHosts() {
-        return ShareSwitch.on(world) || ShareSwitch.waitsForEmail();
+    private void copy(int ticks) {
+        copied(address(), ticks, false);
     }
 
-    private boolean mayShare() {
-        return !loading() && ShareSwitch.mayShare(world);
+    private void copied(String text, int ticks, boolean invite) {
+        Ui.copy(text);
+        copiedTicks = ticks;
+        copiedInvite = invite;
     }
 
     @Override
     Object contents() {
-        return Arrays.asList(friends(), waiting(), loading(), mayShare(), coHosts(), onlyOwner(),
-                world.sharing().isShared(), open(), address(), invite(), copiedInvite, guestRow(), guestLine(), copiedTicks > 0, asked(), world.tries().last(),
-                missed(), comesBack, unexplained() ? state().text() : "", ShareSwitch.waitsForEmail(), sizeShown(), SaveLines.nearlyFull(save()), CleanUpPage.can(SharedScreens.hosted()));
+        SharedScreens.Line state = state();
+        return Arrays.asList(friends(), waiting(), loading(), world.sharing().isShared(), open(), address(), invite(), copiedInvite, guestLine(),
+                ended(), copiedTicks > 0, asked(), world.tries().last(), missed(), comesBack, state.wrong() ? state.text() : state.text().isEmpty(),
+                ShareSwitch.waitsForEmail(), nearlyFull(), CleanUpPage.can(SharedScreens.hosted()));
     }
 
     private List<Person> waiting() {
@@ -136,7 +130,6 @@ final class FriendsPage extends Page {
         if (copyOnceOpen && open() && !address().isEmpty()) {
             copyOnceOpen = false;
             copy(ONLINE_TICKS);
-            copiedAsOpened = true;
         }
         super.tick();
     }
@@ -148,33 +141,21 @@ final class FriendsPage extends Page {
         copyOnceOpen = false;
     }
 
-    private void copy(int ticks) {
-        copied(address(), ticks, false);
-    }
-
-    private void copied(String text, int ticks, boolean invite) {
-        Ui.copy(text);
-        copiedTicks = ticks;
-        copiedAsOpened = false;
-        copiedInvite = invite;
-    }
-
+    /** Drawn with the logo. */
     @Override
     int titleY() {
-        return titleY;
+        return -1;
     }
 
+    /** How long a guest's address lasts; empty when it has no end, as a shared world's. */
     private String guestLine() {
+        if (!world.sharing().gameOnline() || ShareSwitch.on(world)) return "";
         return Words.daysLeft(world.state(), System.currentTimeMillis() / 1000);
     }
 
+    /** A guest's address is over, and signing in brings it back. */
     private boolean ended() {
-        return world.state().phase() == Phase.SIGN_IN;
-    }
-
-    /** A guest's address ends, and signing in keeps it; a shared world's never ends. */
-    private boolean guestRow() {
-        return world.sharing().gameOnline() && !ShareSwitch.on(world) && (ended() || !guestLine().isEmpty());
+        return world.sharing().gameOnline() && !ShareSwitch.on(world) && world.state().phase() == Phase.SIGN_IN;
     }
 
     /**
@@ -202,7 +183,11 @@ final class FriendsPage extends Page {
                 && state.extra(Overlobby.VOICE).filter(one -> !one.working()).isPresent();
     }
 
-    /** The one line above the boxes: the worst thing there is to say, else that friends can join. */
+    private boolean nearlyFull() {
+        return sizeShown() && SaveLines.nearlyFull(save());
+    }
+
+    /** What is said under the world's name: the worst thing there is to say; empty when the logo says it all. */
     private SharedScreens.Line state() {
         if (!world.refusal().isEmpty()) return new SharedScreens.Line(world.refusal(), true);
         if (!problem.isEmpty()) return new SharedScreens.Line(problem, true);
@@ -210,197 +195,176 @@ final class FriendsPage extends Page {
         SharedScreens.Line saved = SharedScreens.saveLine();
         if (on && SaveLines.full(save())) return new SharedScreens.Line(Words.get("save.full"), true);
         if ((on || ShareSwitch.failedToTurnOn()) && saved.wrong()) return saved;
-        if (sizeShown() && SaveLines.nearlyFull(save())) return new SharedScreens.Line(Words.get("save.almost_full"), true);
-        String text = on ? Words.get(open() ? "status.open" : "status.closed")
-                : open() && copiedAsOpened && copiedTicks > 0 ? Words.get("status.open.copied") : Words.status(world.state());
-        boolean voice = voiceFails();
-        // With others in the box there is no room for it there.
-        if (!voice && !comesBack.isEmpty() && open() && !(friends().join().isEmpty() && waiting().isEmpty() && missed().isEmpty())) {
-            return new SharedScreens.Line(Words.get("friends.come_back", comesBack), false);
+        if (nearlyFull()) return new SharedScreens.Line(Words.get("save.almost_full"), true);
+        if (voiceFails()) return new SharedScreens.Line(Words.get("friends.voice"), true);
+        if (!comesBack.isEmpty() && open()) return new SharedScreens.Line(Words.get("friends.come_back", comesBack), false);
+        if (on) return open() ? saved : new SharedScreens.Line(Words.get("status.closed") + " · " + saved.text(), false);
+        Phase phase = world.state().phase();
+        // "Go online" says it.
+        if (phase == Phase.OPEN || phase == Phase.CLOSED && !world.sharing().isShared()) return new SharedScreens.Line("", false);
+        return new SharedScreens.Line(Words.status(world.state()), phase == Phase.PROBLEM || phase == Phase.SIGN_IN);
+    }
+
+    private record Text(String text, int color) {}
+
+    /** What is said under the state: what sharing still needs, or what to do while nobody is here. */
+    private List<Text> notes(boolean nobody, int room) {
+        List<Text> all = new ArrayList<>();
+        if (ShareSwitch.waitsForEmail()) {
+            // It goes on by itself, and friends can join meanwhile.
+            note(all, Words.get("share.email.title"), Ui.WHITE, room);
+            note(all, Words.get("share.email.line"), Ui.GREY, room);
+        } else if (nobody && loading()) {
+            note(all, Words.get("shared.loading"), Ui.GREY, room);
+        } else if (nobody && open() && comesBack.isEmpty()) {
+            Tries.Try failed = world.tries().last();
+            if (failed != null) {
+                note(all, Words.get("tried.both", failed.title(), failed.line(Mod.gameVersion())), Ui.AMBER, room);
+            } else if (invite().isEmpty()) {
+                // The invite says how to join; an address alone doesn't.
+                note(all, Words.get("friends.send") + " " + Words.get("friends.send.how", Mod.gameVersion()), Ui.GREY, room);
+            }
         }
-        if (voice) text += " · " + Words.get("friends.voice");
-        else if (on) text += " · " + saved.text();
-        return new SharedScreens.Line(text, voice || !on && (world.state().phase() == Phase.PROBLEM || ended()));
+        return all;
     }
 
-    /** The line above the boxes says that something is wrong, and not why. */
-    private boolean unexplained() {
-        SharedScreens.Line line = state();
-        return line.wrong() && Report.unexplained(line.text());
-    }
-
-    /** Whose world it is, for somebody else who hosts it: only they share it. Empty for the owner. */
-    private static String onlyOwner() {
-        World w = SharedScreens.hosted();
-        return w == null || w.role() == Role.OWNER ? "" : Words.get("share.only_owner", Words.clean(w.owner(), 32));
+    private void note(List<Text> to, String text, int color, int room) {
+        for (String line : Ui.wrap(font, text, room)) to.add(new Text(line, color));
     }
 
     @Override
     void build(int left) {
-        FriendsLayout at = FriendsLayout.of(width, height, guestRow(), coHosts());
-        titleY = at.join().y() - 24;
-        int stateY = titleY + 12;
-        // Drawn anew each time: "Saved 20 seconds ago" goes on without new buttons.
-        boolean unexplained = unexplained();
-        int link = unexplained ? 6 + reportWidth() : 0;
-        if (unexplained) {
-            String text = fit(state().text(), width - 24 - link);
-            report((width - font.width(text) - 11 - link) / 2 + 11 + font.width(text) + 6, stateY, state().text());
-        }
-        draw(draw -> {
-            SharedScreens.Line line = state();
-            String text = fit(line.text(), width - 24 - link);
-            int x = (width - font.width(text) - 11 - link) / 2;
-            draw.box(x, stateY, 7, 7, line.wrong() ? Ui.AMBER : open() ? Ui.LIME : Ui.GREY);
-            draw.text(text, x + 11, stateY, line.wrong() ? Ui.AMBER : Ui.GREY);
-        });
-        Friends friends = friends();
+        int room = Math.min(WIDTH, width - 24);
+        List<Friend> playing = friends();
         List<Person> waiting = waiting();
-        join(at.join(), friends.join(), waiting, missed());
-        if (at.share() != null) share(at.share(), friends.share().stream().filter(f -> !f.me()).toList());
-        if (guestRow()) guest(at.row());
-        // The buttons stand beside it only on a low screen.
-        corner(at.bottom() + 20 > height - Draw.LOGO - 6 ? width / 2 - 101 : width);
-        int half = 98;
-        button(width / 2 - half - 3, at.bottom(), half, Words.get("friends.settings"), () -> Ui.show(new SettingsPage(world, this)));
-        button(width / 2 + 3, at.bottom(), half, Words.get("friends.done"), this::onClose);
-    }
-
-    /** Whose screen this is, where to find us, and where to report a bug. {@code end}: where the buttons beside it start. */
-    private void corner(int end) {
-        String website = Words.get("friends.website");
-        String discord = Words.get("friends.discord");
-        String bug = Words.get("report.button");
-        int y = height - Draw.LOGO - 6;
-        int first = 6 + Draw.LOGO + 5;
-        int room = end - 3 - first - Draw.BUG;
-        int site = font.width(website) + 9;
-        int chat = font.width(discord) + 9;
-        int words = 4 + font.width(bug);
-        // The game's own window, 427 wide, has no room for all: the logo is the website's link there.
-        boolean all = site + chat + words <= room;
-        boolean showSite = all || site + chat <= room;
-        boolean showChat = showSite || chat <= room;
-        int line = first + site - 5;
-        Spot home = addRenderableWidget(new Spot(6, y, (showSite ? line - 4 : 6 + Draw.LOGO) - 6, Draw.LOGO,
-                Words.get("friends.website.hint"), font, () -> Ui.browse(WEBSITE)));
-        home.hint();
-        draw(draw -> {
-            draw.logo(6, y);
-            if (!showSite) return;
-            pointed(draw, website, first, y + 2, home);
-            draw.box(line, y + 2, 1, 8, DIM);
-        });
-        int second = showSite ? first + site : first;
-        int third = showChat ? second + chat : second;
-        if (showChat) {
-            Spot talk = addRenderableWidget(new Spot(second, y, chat - 9, Draw.LOGO, Words.get("friends.discord.hint"), font, () -> Ui.browse(DISCORD)));
-            talk.hint();
-            draw(draw -> {
-                pointed(draw, discord, second, y + 2, talk);
-                draw.box(third - 5, y + 2, 1, 8, DIM);
-            });
-        }
-        Spot report = addRenderableWidget(new Spot(third, y, Draw.BUG + (all ? words : 0), Draw.LOGO, Words.get("report.title"), font,
-                () -> Ui.show(new ReportPage(this, "FriendsPage", false, null))));
-        report.hint();
-        draw(draw -> {
-            draw.bug(third, y, report.pointed() ? Ui.WHITE : Ui.GREY);
-            if (all) pointed(draw, bug, third + Draw.BUG + 4, y + 2, report);
-        });
-    }
-
-    private static void pointed(Draw draw, String text, int x, int y, Spot spot) {
-        link(draw, text, x, y, spot.pointed() ? Ui.WHITE : Ui.GREY);
-    }
-
-    /** The longer line where there is room. */
-    private String longest(String line, int room) {
-        String text = Words.get(line);
-        return font.width(text) <= room ? text : fit(Words.get(line + ".short"), room);
-    }
-
-    private void header(Box box, String picture, String title, int count, String line, int color, int frame) {
-        String text = count == 0 ? Words.get(title) : Words.get(title + ".count", count);
-        int x = box.x() + (box.narrow() ? 38 : 48);
-        String under = longest(line, box.right() - 4 - x);
-        behind(draw -> {
-            draw.box(box.x(), box.y(), box.width(), box.height(), INSIDE);
-            draw.frame(box.x(), box.y(), box.width(), box.height(), frame);
-        });
-        draw(draw -> {
-            draw.picture(picture, box.x() + (box.narrow() ? 4 : 10), box.y() + 3, 32);
-            draw.text(text, x, box.y() + 9, color);
-            draw.text(under, x, box.y() + 21, Ui.GREY);
-        });
-    }
-
-    private void join(Box box, List<Friend> playing, List<Person> waiting, List<Missed> missed) {
-        int all = playing.size() + waiting.size() + missed.size();
-        header(box, Draw.DOOR, "join.title", all, ShareSwitch.on(world) ? "join.line.shared" : "join.line", Ui.WHITE, JOIN_FRAME);
+        List<Missed> missed = missed();
+        boolean nobody = playing.isEmpty() && waiting.isEmpty() && missed.isEmpty();
+        SharedScreens.Line state = state();
+        int stateLines = state.text().isEmpty() ? 0 : state.wrong() ? wrongLines(state.text(), room) : Ui.wrap(font, state.text(), room).size();
+        List<Text> notes = notes(nobody, room);
+        boolean email = ShareSwitch.waitsForEmail();
         String address = world.sharing().isShared() ? Words.clean(address(), 253) : "";
-        List<String> read = lines(address, box.width() - 8);
-        Box people = box.people(read.size());
-        int height = FriendsLayout.waitingHeight(people);
+        List<String> read = lines(address, room);
+        String guest = guestLine();
+        String keep = Words.get("friends.keep");
+        boolean oneRow = font.width(guest) + font.width("  ") + font.width(keep) <= width - 24;
+        FriendsLayout at = FriendsLayout.of(width, height, stateLines + notes.size() + (email ? 1 : 0),
+                FriendsLayout.wanted(waiting.size() + Math.min(missed.size(), playing.isEmpty() ? missed.size() : 2), playing.size()),
+                nearlyFull(), read.size(), guest.isEmpty() ? 0 : oneRow ? 1 : 2);
+
+        name(at.title());
+        int y = state(at.lines(), state, stateLines, room);
+        for (Text one : notes) {
+            int lineY = y;
+            draw(draw -> draw.centered(one.text(), width / 2, lineY, one.color()));
+            y += LINE;
+        }
+        if (email) link(width / 2 - font.width(Words.get("cancel")) / 2, y, Words.get("cancel"), ShareSwitch::stopWaiting);
+        people(at.people(), playing, waiting, missed);
+        int x = width / 2 - FriendsLayout.WIDTH / 2;
+        if (nearlyFull()) size(x, at.size(), FriendsLayout.WIDTH);
+        mainButton(x, at.button(), address);
+        address(at.address(), address, read);
+        if (!guest.isEmpty()) guest(at.guest(), guest, keep, oneRow);
+        int half = FriendsLayout.WIDTH / 2 - 2;
+        button(x, at.bottom(), half, fit(Words.get("friends.settings"), half - 8), () -> Ui.show(new SettingsPage(world, this)));
+        button(x + half + 4, at.bottom(), half, fit(Words.get("friends.done"), half - 8), this::onClose);
+        corner();
+    }
+
+    /** The world's name, and the logo in the colour of how it is doing. */
+    private void name(int y) {
+        int logo = Draw.LOGO + 5;
+        String name = fit(title.getString(), width - 20 - logo);
+        int x = (width - font.width(name) - logo) / 2;
+        // Only for its words: nothing is pressed here.
+        Spot spot = addRenderableWidget(new Spot(x, y - 2, logo + font.width(name), Draw.LOGO, Words.get(open() ? "status.open" : "status.closed"), font, () -> {}));
+        spot.hint();
+        spot.active = false;
+        draw(draw -> {
+            draw.logo(x, y - 2, state().wrong() ? Ui.AMBER : open() ? Ui.LIME : OFF);
+            draw.text(name, x + logo, y, Ui.WHITE);
+        });
+    }
+
+    /** Returns the y below it. */
+    private int state(int y, SharedScreens.Line state, int lines, int room) {
+        if (lines == 0) return y;
+        if (state.wrong()) {
+            wrong(y, state.text(), room);
+        } else if (lines > 1) {
+            lines(y, state.text(), Ui.GREY, room);
+        } else {
+            // Read anew each time: "Saved 20 seconds ago" goes on without new buttons.
+            draw(draw -> draw.centered(fit(state().text(), width - 24), width / 2, y, Ui.GREY));
+        }
+        return y + lines * LINE;
+    }
+
+    /** Where to find us, and where to report a bug: their names show when pointed at. */
+    private void corner() {
+        int y = height - Draw.BUG - 7;
+        Spot chat = addRenderableWidget(new Spot(6, y - 2, Draw.BUG + 3, Draw.BUG + 4, Words.get("friends.discord.hint"), font, () -> Ui.browse(DISCORD)));
+        chat.hint();
+        int x = 6 + Draw.BUG + 7;
+        Spot bug = addRenderableWidget(new Spot(x - 2, y - 2, Draw.BUG + 4, Draw.BUG + 4, Words.get("report.title"), font,
+                () -> Ui.show(new ReportPage(this, "FriendsPage", false, null))));
+        bug.hint();
+        draw(draw -> {
+            draw.chat(6, y, chat.pointed() ? Ui.WHITE : Ui.GREY);
+            draw.bug(x, y, bug.pointed() ? Ui.WHITE : Ui.GREY);
+        });
+    }
+
+    private void people(Box people, List<Friend> playing, List<Person> waiting, List<Missed> missed) {
         int shown = FriendsLayout.waitingShown(people, waiting.size());
-        for (int i = 0; i < shown; i++) waits(waiting.get(i), people.x(), people.y() + i * height, people);
+        for (int i = 0; i < shown; i++) waits(waiting.get(i), people.y() + i * FriendsLayout.ROW);
         int more = FriendsLayout.missedShown(people, shown, missed.size(), playing.size());
         List<UUID> now = Stream.concat(waiting.stream().limit(shown), missed.stream().limit(more).map(Missed::person)).map(Person::id).toList();
         if (rows != null && !rows.isEmpty() && !now.equals(rows)) rowsSince = System.currentTimeMillis();
         rows = now;
-        for (int i = 0; i < more; i++) missed(missed.get(i), people.x(), people.y() + (shown + i) * height, people);
-        crowd(people.below((shown + more) * height), playing, true);
-        if (all == 0 && open() && !comesBack.isEmpty()) {
-            middle(box, people, Ui.wrap(font, Words.get("friends.come_back", comesBack), people.width()), Ui.WHITE);
-        } else if (all == 0 && open()) {
-            Tries.Try failed = world.tries().last();
-            boolean invite = !invite().isEmpty();
-            String send = failed != null ? failed.line(Mod.gameVersion()) : Words.get(invite ? "friends.send.invite" : "friends.send");
-            String full = failed != null ? Words.get("tried.both", failed.title(), send)
-                    : invite ? send : send + " " + Words.get("friends.send.how", Mod.gameVersion());
-            int color = failed == null ? Ui.GREY : Ui.AMBER;
-            List<String> text = Ui.wrap(font, full, people.width());
-            // On a small screen only what to do.
-            if (text.size() * LINE > people.height()) text = Ui.wrap(font, send, people.width());
-            middle(box, people, text, color);
-        }
-        // To read out to somebody.
-        draw(draw -> {
-            for (int i = 0; i < read.size(); i++) {
-                draw.centered(read.get(i), box.x() + box.width() / 2, box.button() - 2 - (read.size() - i) * FriendsLayout.ADDRESS_LINE, Ui.WHITE);
-            }
-        });
-        int x = box.x() + 10;
-        int y = box.button();
-        int w = box.width() - 20;
+        for (int i = 0; i < more; i++) missed(missed.get(i), people.y() + (shown + i) * FriendsLayout.ROW);
+        crowd(people.below((shown + more) * FriendsLayout.ROW), playing);
+    }
+
+    /** The one thing to do next: go online, get the address back, or send friends the invite. */
+    private void mainButton(int x, int y, String address) {
+        int w = FriendsLayout.WIDTH;
         if (!world.sharing().isShared()) {
             button(x, y, w, Words.get("friends.start"), this::goOnline);
-            return;
+        } else if (ended()) {
+            button(x, y, w, Words.get("sign_in"), this::signIn);
+        } else if (address.isEmpty() || invite().isEmpty()) {
+            button(x, y, w, copyText("friends.copy", false), () -> copy(COPIED_TICKS)).active = !address.isEmpty();
+        } else {
+            String invite = invite();
+            button(x, y, w, copyText("friends.invite", true), () -> copied(invite, COPIED_TICKS, true));
         }
-        String invite = address.isEmpty() ? "" : invite();
-        if (invite.isEmpty()) {
-            button(x, y, w, copyText("friends.copy", false), address, () -> copy(COPIED_TICKS)).active = !address.isEmpty();
-            return;
-        }
-        int half = (w - 4) / 2;
-        boolean small = Math.max(font.width(Words.get("friends.invite")), font.width(Words.get("friends.copy"))) > half - 8;
-        button(x, y, half, copyText(small ? "friends.invite.short" : "friends.invite", true), invite, () -> copied(invite, COPIED_TICKS, true));
-        button(x + w - half, y, half, copyText(small ? "friends.copy.short" : "friends.copy", false), address, () -> copy(COPIED_TICKS));
     }
 
-    /** "Copied" stays a moment on the button that was pressed. */
+    /** To read out to somebody, or to copy with a click. */
+    private void address(int y, String address, List<String> read) {
+        if (read.isEmpty()) return;
+        // The button says it where that copies the address.
+        boolean copied = copiedTicks > 0 && !copiedInvite && !invite().isEmpty();
+        List<String> text = copied ? List.of(Words.get("friends.copied")) : read;
+        int wide = read.stream().mapToInt(font::width).max().orElse(0);
+        Spot spot = addRenderableWidget(new Spot((width - wide) / 2, y - 1, wide, read.size() * LINE, Words.get(copied ? "friends.copied" : "friends.copy"), font,
+                () -> copy(COPIED_TICKS)));
+        draw(draw -> {
+            int color = spot.pointed() ? Ui.LIME : Ui.WHITE;
+            for (int i = 0; i < text.size(); i++) {
+                String line = text.get(i);
+                int x = (width - font.width(line)) / 2;
+                if (copied) draw.text(line, x, y + i * LINE, Ui.WHITE);
+                else link(draw, line, x, y + i * LINE, color);
+            }
+        });
+    }
+
+    /** "Copied" stays a moment on what was pressed. */
     private String copyText(String key, boolean invite) {
         return Words.get(copiedTicks > 0 && copiedInvite == invite ? "friends.copied" : key);
-    }
-
-    /** Lines in the middle of a box's place for people. */
-    private void middle(Box box, Box people, List<String> text, int color) {
-        int y = people.y() + (people.height() - text.size() * LINE) / 2 + 1;
-        for (String line : text) {
-            int at = y;
-            draw(draw -> draw.centered(line, box.x() + box.width() / 2, at, color));
-            y += LINE;
-        }
     }
 
     /** An address in one line, or in two from its first dot; none when there is none. */
@@ -411,111 +375,34 @@ final class FriendsPage extends Page {
         return List.of(fit(address.substring(0, dot), room), fit(address.substring(dot), room));
     }
 
-    private void share(Box box, List<Friend> can) {
-        header(box, Draw.KEY, "share.title", can.size(), "share.line", Ui.LIME, Ui.LIME);
-        Box people = box.people(sizeShown() ? SIZE_LINES : 0);
-        int middle = box.x() + box.width() / 2;
-        if (ShareSwitch.waitsForEmail()) {
-            email(box, people);
-            return;
-        }
-        if (loading()) draw(draw -> draw.centered(Words.get("shared.loading"), middle, people.y() + people.height() / 2 - 4, Ui.GREY));
-        else if (can.isEmpty()) middle(box, people, Ui.wrap(font, Words.get("share.nobody"), people.width()), Ui.GREY);
-        else crowd(people, can, false);
-        if (sizeShown()) size(box);
-        String only = onlyOwner();
-        if (!only.isEmpty()) {
-            String text = fit(only, box.width() - 8);
-            draw(draw -> draw.centered(text, middle, box.button() + 6, Ui.GREY));
-            return;
-        }
-        button(box.x() + 10, box.button(), box.width() - 20, Words.get("share.copy"), () -> {
-            problem = "";
-            ShareSwitch.press(world, null, this);
-        }).active = mayShare();
+    /** A guest's address: how long it lasts, and the way to keep it. */
+    private void guest(int y, String text, String keep, boolean oneRow) {
+        int gap = font.width("  ");
+        int x = oneRow ? (width - font.width(text) - gap - font.width(keep)) / 2 : (width - font.width(text)) / 2;
+        draw(draw -> draw.text(text, x, y, Ui.GREY));
+        if (oneRow) link(x + font.width(text) + gap, y, keep, this::signIn);
+        else link((width - font.width(keep)) / 2, y + LINE, keep, this::signIn);
     }
 
-    private static Save save() {
-        return SharedScreens.status().save();
+    private void signIn() {
+        problem = "";
+        Hosts.signIn();
     }
 
-    /** The world is shared and hosted here, and its size was measured. */
-    private boolean sizeShown() {
-        return ShareSwitch.on(world) && SharedScreens.hosted() != null && save().size() > 0 && save().limit() > 0;
-    }
-
-    /** How full the world is, over the box's button; under that what makes room. */
-    private void size(Box box) {
-        int x = box.x() + 10;
-        int room = box.width() - 20;
-        int y = box.button() - 31;
-        String title = Words.get("world_size");
-        draw(draw -> {
-            Save save = save();
-            boolean nearly = SaveLines.nearlyFull(save);
-            String of = Words.get("world_size.of", Words.size(save.size()), Words.size(save.limit()));
-            draw.text(title, x, y, Ui.GREY);
-            draw.text(of, x + room - font.width(of), y, nearly ? Ui.AMBER : Ui.WHITE);
-            draw.box(x, y + 11, room, 4, TRACK);
-            draw.box(x, y + 11, (int) (room * Math.min(save.size(), save.limit()) / Math.max(1, save.limit())), 4, nearly ? Ui.AMBER : Ui.LIME);
-        });
-        World w = SharedScreens.hosted();
-        if (w == null) return;
-        int under = y + 18;
-        int left = room;
-        if (SaveLines.nearlyFull(save()) && CleanUpPage.can(w)) {
-            String clean = Words.get("cleanup.title");
-            addRenderableWidget(Ui.link(x, under, clean, Ui.GREY, font, () -> Ui.show(new CleanUpPage(world, w, this))));
-            left -= font.width(clean) + 8;
-        }
-        if (save().limit() >= Ultra.world()) return;
-        String more = Words.size(Ultra.world());
-        if (w.role() == Role.OWNER) {
-            String text = longest(left, Words.get("ultra", more), Words.get("ultra.short", more), Words.get("ultra.shortest"));
-            addRenderableWidget(Ui.link(x + room - font.width(text), under, text, Ui.LIME, font, () -> Ui.browse(Ultra.PAGE)));
-        } else if (SaveLines.nearlyFull(save())) {
-            // Only the owner's plan counts.
-            String owner = Words.clean(w.owner(), 32);
-            String text = fit(longest(room, Words.get("ultra.owner", owner, more), Words.get("ultra.owner.short", owner)), room);
-            draw(draw -> draw.text(text, x + room - font.width(text), under, Ui.GREY));
-        }
-    }
-
-    /** The first that has room, else the last. */
-    private String longest(int room, String... texts) {
-        for (String text : texts) if (font.width(text) <= room) return text;
-        return texts[texts.length - 1];
-    }
-
-    /** What sharing still needs. It goes on by itself, and friends can join meanwhile. */
-    private void email(Box box, Box people) {
-        int middle = box.x() + box.width() / 2;
-        List<String> how = Ui.wrap(font, Words.get("share.email.line"), people.width() - 8);
-        int y = people.y() + Math.max(0, (people.height() - (how.size() + 2) * LINE - 12) / 2);
-        String title = fit(Words.get("share.email.title"), people.width());
-        draw(draw -> {
-            draw.centered(title, middle, y, Ui.WHITE);
-            for (int i = 0; i < how.size(); i++) draw.centered(how.get(i), middle, y + 15 + i * LINE, Ui.GREY);
-            String waiting = Words.get("share.email.waiting");
-            int at = y + 24 + how.size() * LINE;
-            int x = middle - (font.width(waiting) + 16) / 2;
-            // Three dots that light up in turn: something is being waited for.
-            int lit = (int) (System.currentTimeMillis() / 400 % 3);
-            for (int i = 0; i < 3; i++) draw.box(x + i * 4, at + 3, 2, 2, i == lit ? Ui.LIME : DIM);
-            draw.text(waiting, x + 16, at, Ui.GREY);
-        });
-        button(box.x() + 10, box.button(), box.width() - 20, Words.get("cancel"), ShareSwitch::stopWaiting);
+    private void goOnline() {
+        copyOnceOpen = Hosting.goOnline(world);
+        problem = copyOnceOpen ? "" : Words.get("failed");
     }
 
     /** Somebody at the door. */
-    private void waits(Person person, int x, int y, Box in) {
-        row(person, () -> Words.get("friends.asks"), () -> Words.get("friends.asks"), x, y, in, () -> world.sharing().door().letIn(person));
+    private void waits(Person person, int y) {
+        row(person, () -> Words.get("friends.asks"), () -> Words.get("friends.asks"), y, () -> world.sharing().door().letIn(person));
     }
 
     /** Somebody who was at the door, and got no answer. */
-    private void missed(Missed one, int x, int y, Box in) {
+    private void missed(Missed one, int y) {
         // Counts on without new buttons.
-        row(one.person(), () -> tried(one, ""), () -> tried(one, ".short"), x, y, in, () -> {
+        row(one.person(), () -> tried(one, ""), () -> tried(one, ".short"), y, () -> {
             failedBefore = world.tries().last();
             world.sharing().door().letIn(one.person());
             comesBack = one.person().name();
@@ -528,13 +415,13 @@ final class FriendsPage extends Page {
     }
 
     /** {@code shorter}: for {@code now} where that would run into the buttons. */
-    private void row(Person person, Supplier<String> now, Supplier<String> shorter, int x, int y, Box in, Runnable letIn) {
-        boolean narrow = in.narrow();
+    private void row(Person person, Supplier<String> now, Supplier<String> shorter, int y, Runnable letIn) {
+        int x = (width - FriendsLayout.ROW_WIDTH) / 2;
         String block = Words.get("friends.block");
         String let = Words.get("friends.let_in");
         int no = Math.max(36, font.width(block) + 8);
         int yes = Math.max(42, font.width(let) + 8);
-        int room = in.width() - 24 - (narrow ? 0 : no + yes + 6);
+        int room = FriendsLayout.ROW_WIDTH - 24 - no - yes - 6;
         String name = fit(person.name(), room);
         draw(draw -> {
             draw.head(person.id(), x, y + 1, FriendsLayout.SMALL_HEAD);
@@ -542,14 +429,9 @@ final class FriendsPage extends Page {
             String text = now.get();
             draw.text(font.width(text) <= room ? text : fit(shorter.get(), room), x + 24, y + 12, Ui.GREY);
         });
-        int buttons = narrow ? y + 22 : y + 1;
-        int right = x + in.width();
-        if (narrow) {
-            no = in.width() / 2 - 1;
-            yes = no;
-        }
-        Button letButton = button(right - no - yes - 2, buttons, yes, let, letIn);
-        Button blockButton = button(right - no, buttons, no, block, () -> world.block(person));
+        int right = x + FriendsLayout.ROW_WIDTH;
+        Button letButton = button(right - no - yes - 2, y + 1, yes, let, letIn);
+        Button blockButton = button(right - no, y + 1, no, block, () -> world.block(person));
         // Somebody else may have come under the mouse right before the click.
         behind(draw -> {
             letButton.active = System.currentTimeMillis() - rowsSince >= AskToast.SETTLE_MS;
@@ -558,92 +440,83 @@ final class FriendsPage extends Page {
     }
 
     /** People as heads, or as lines when there are many. */
-    private void crowd(Box in, List<Friend> all, boolean join) {
+    private void crowd(Box in, List<Friend> all) {
         if (all.isEmpty()) return;
         Crowd crowd = Crowd.of(in, all.size());
         int pages = crowd.pages();
         // Those who wait take all the room for a moment.
         if (pages == 0) return;
-        int page = Math.min(join ? joinPage : sharePage, pages - 1);
-        int from = page * crowd.perPage();
-        for (int i = from; i < Math.min(all.size(), from + crowd.perPage()); i++) {
-            Friend friend = all.get(i);
-            if (crowd.heads()) head(crowd.cell(i - from), friend, join);
-            else line(crowd.cell(i - from), friend, join);
+        List<Friend> shown = shown(all, crowd.perPage());
+        for (int i = 0; i < shown.size(); i++) {
+            if (crowd.heads()) head(crowd.cell(i), shown.get(i));
+            else line(crowd.cell(i), shown.get(i));
         }
         if (pages == 1) return;
         int middle = in.x() + in.width() / 2;
         String of = Words.get("page.of", page + 1, pages);
         draw(draw -> draw.centered(of, middle, crowd.pager() + 3, Ui.GREY));
-        if (page > 0) addRenderableWidget(Ui.turn(middle - 23 - 23, crowd.pager(), false, () -> turn(join, page - 1)));
-        if (page < pages - 1) addRenderableWidget(Ui.turn(middle + 23, crowd.pager(), true, () -> turn(join, page + 1)));
+        if (page > 0) addRenderableWidget(Ui.turn(middle - 23 - 23, crowd.pager(), false, () -> turn(page - 1)));
+        if (page < pages - 1) addRenderableWidget(Ui.turn(middle + 23, crowd.pager(), true, () -> turn(page + 1)));
     }
 
-    private void turn(boolean join, int page) {
-        if (join) joinPage = page;
-        else sharePage = page;
+    private void turn(int to) {
+        page = to;
         rebuild();
     }
 
-    /** What they do now, in a word; empty when there is nothing to say. */
-    private static String now(Friend friend, boolean join) {
-        if (join) return Hosts.canHost(friend.id()) == Hosts.CanHost.ASKED ? Words.get("player.asked") : "";
-        return friend.here() ? Words.get("share.playing") : "";
+    /** They were asked to be a co-host, and have not said yes; else empty. */
+    private static String now(Friend friend) {
+        return !coHost(friend) && Hosts.canHost(friend.id()) == Hosts.CanHost.ASKED ? Words.get("player.asked") : "";
     }
 
-    private void head(Box cell, Friend friend, boolean join) {
+    /** Can open the world without this computer. */
+    private static boolean coHost(Friend friend) {
+        return !friend.member().isEmpty();
+    }
+
+    /** Opens what can be done about them, and says what the key means. */
+    private Spot spot(Friend friend, int x, int y, int width, int height) {
+        Spot spot = addRenderableWidget(new Spot(x, y, width, height, friend.name(), font, () -> Ui.show(new PlayerPage(world, friend, this))));
+        spot.active = PlayerPage.has(friend);
+        if (coHost(friend)) spot.hint(Words.get("friends.cohost"));
+        return spot;
+    }
+
+    private void head(Box cell, Friend friend) {
         int size = FriendsLayout.HEAD;
         int middle = cell.x() + cell.width() / 2;
         int x = middle - size / 2;
         int y = cell.y() + 1;
         String name = fit(friend.name(), cell.width() - 2);
-        String now = now(friend, join);
-        Spot spot = PlayerPage.has(friend) ? addRenderableWidget(new Spot(middle - HEAD_SPOT / 2, y, HEAD_SPOT, cell.height() - 2, friend.name(), font,
-                () -> Ui.show(new PlayerPage(world, friend, this)))) : null;
+        String now = now(friend);
+        Spot spot = spot(friend, middle - Math.min(HEAD_SPOT, cell.width()) / 2, y, Math.min(HEAD_SPOT, cell.width()), cell.height() - 2);
         draw(draw -> {
-            draw.head(id(friend), x, y, size);
-            if (spot != null && spot.pointed()) draw.frame(x - 1, y - 1, size + 2, size + 2, Ui.WHITE);
-            draw.centered(name, middle, y + size + 2, Ui.WHITE);
+            head(draw, friend, x, y, size);
+            if (spot.active && spot.pointed()) draw.frame(x - 1, y - 1, size + 2, size + 2, Ui.WHITE);
+            if (coHost(friend)) draw.picture(Draw.KEY, x + size - 9, y + size - 11, 16);
+            draw.centered(name, middle, y + size + 2, friend.here() ? Ui.WHITE : Ui.GREY);
             if (!now.isEmpty()) draw.centered(now, middle, y + size + 11, Ui.GREY);
         });
     }
 
-    private void line(Box cell, Friend friend, boolean join) {
+    private void line(Box cell, Friend friend) {
         int size = FriendsLayout.SMALL_HEAD;
-        String now = now(friend, join);
-        String name = fit(friend.name(), cell.width() - size - 6);
-        Spot spot = PlayerPage.has(friend) ? addRenderableWidget(new Spot(cell.x(), cell.y(), cell.width(), cell.height(), friend.name(), font,
-                () -> Ui.show(new PlayerPage(world, friend, this)))) : null;
+        String now = now(friend);
+        String name = fit(friend.name(), cell.width() - size - 8);
+        Spot spot = spot(friend, cell.x(), cell.y(), cell.width(), cell.height());
         behind(draw -> {
-            if (spot != null && spot.pointed()) draw.box(cell.x(), cell.y(), cell.width(), cell.height(), POINTED);
+            if (spot.active && spot.pointed()) draw.box(cell.x(), cell.y(), cell.width(), cell.height(), POINTED);
         });
         draw(draw -> {
-            draw.head(id(friend), cell.x() + 1, cell.y() + 1, size);
-            draw.text(name, cell.x() + size + 5, cell.y() + (now.isEmpty() ? 7 : 2), Ui.WHITE);
-            if (!now.isEmpty()) draw.text(now, cell.x() + size + 5, cell.y() + 12, Ui.GREY);
+            head(draw, friend, cell.x() + 1, cell.y() + 1, size);
+            if (coHost(friend)) draw.picture(Draw.KEY, cell.x() + size - 9, cell.y() + size - 11, 12);
+            draw.text(name, cell.x() + size + 7, cell.y() + (now.isEmpty() ? 7 : 2), friend.here() ? Ui.WHITE : Ui.GREY);
+            if (!now.isEmpty()) draw.text(now, cell.x() + size + 7, cell.y() + 12, Ui.GREY);
         });
     }
 
-    private static UUID id(Friend friend) {
-        return friend.id() != null ? friend.id() : Ui.unknown(friend.name());
-    }
-
-    /** A guest's address: how long it lasts, and the way to keep it. */
-    private void guest(int y) {
-        String text = guestLine();
-        String button = Words.get(ended() ? "sign_in" : "friends.keep");
-        int buttonWidth = font.width(button) + 16;
-        int gap = text.isEmpty() ? 0 : 8;
-        int x = (width - font.width(text) - gap - buttonWidth) / 2;
-        draw(draw -> draw.text(text, x, y + 6, Ui.WHITE));
-        button(x + font.width(text) + gap, y, buttonWidth, button, () -> {
-            problem = "";
-            Hosts.signIn();
-        });
-    }
-
-    private void goOnline() {
-        copyOnceOpen = Hosting.goOnline(world);
-        problem = copyOnceOpen ? "" : Words.get("failed");
+    private static void head(Draw draw, Friend friend, int x, int y, int size) {
+        draw.head(friend.id() != null ? friend.id() : Ui.unknown(friend.name()), x, y, size);
+        if (!friend.here()) draw.box(x, y, size, size, AWAY);
     }
 }

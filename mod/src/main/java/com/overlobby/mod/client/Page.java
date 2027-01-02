@@ -1,7 +1,11 @@
 package com.overlobby.mod.client;
 
+import com.overlobby.core.Worlds.Role;
+import com.overlobby.core.Worlds.Save;
+import com.overlobby.core.Worlds.World;
 import com.overlobby.mod.Game;
 import com.overlobby.mod.WorldSide;
+import com.overlobby.shared.SaveLines;
 import com.overlobby.shared.Words;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,6 +35,9 @@ abstract class Page extends Screen {
     static final int LINE = 11;
     /** How long "Copied" stays on a button that copied something, in ticks. */
     static final int COPIED_TICKS = 30;
+    private static final int TRACK = 0xFF33333D;
+    /** Over the world behind a page. */
+    private static final int SHADE = 0x70000000;
 
     final WorldSide world;
     private final Screen back;
@@ -60,6 +67,9 @@ abstract class Page extends Screen {
     protected void init() {
         drawn.clear();
         behind.clear();
+        // Grey text would fade on snow or sky. Older games darken the world themselves.
+        //? if >=1.20.5
+        if (Ui.game().level != null) behind.add(draw -> draw.box(0, 0, width, height, SHADE));
         built = contents();
         build(width / 2 - WIDTH / 2);
         int y = titleY();
@@ -173,6 +183,13 @@ abstract class Page extends Screen {
         return y + LINE;
     }
 
+    /** How many lines {@link #wrong} takes. */
+    final int wrongLines(String text, int width) {
+        List<String> all = Ui.wrap(font, text, width);
+        boolean below = Report.unexplained(text) && font.width(all.get(all.size() - 1)) + 6 + reportWidth() > width;
+        return all.size() + (below ? 1 : 0);
+    }
+
     final int reportWidth() {
         return Draw.BUG + 4 + font.width(Words.get("report.short"));
     }
@@ -193,6 +210,11 @@ abstract class Page extends Screen {
         Ui.show(new ReportPage(this, getClass().getSimpleName() + ", " + pressed + ": " + wrong, true, null));
     }
 
+    /** Grey text that leads somewhere, for what few people need. */
+    final void link(int x, int y, String text, Runnable action) {
+        addRenderableWidget(Ui.link(x, y, text, Ui.GREY, font, action));
+    }
+
     static void link(Draw draw, String text, int x, int y, int color) {
         draw.text(text, x, y, color);
         draw.box(x, y + 9, draw.font().width(text) - 1, 1, color);
@@ -204,6 +226,55 @@ abstract class Page extends Screen {
         String text = "    " + fit(Words.get("report.button"), HALF - 24);
         button(x, y, HALF, text, action);
         draw(draw -> draw.bug(x + (HALF - font.width(text)) / 2, y + 4, Ui.WHITE));
+    }
+
+    static Save save() {
+        return SharedScreens.status().save();
+    }
+
+    /** The world has co-hosts and is hosted here, and its size was measured. */
+    final boolean sizeShown() {
+        return ShareSwitch.on(world) && SharedScreens.hosted() != null && save().size() > 0 && save().limit() > 0;
+    }
+
+    /** How full the world is, and under that what makes room; {@link com.overlobby.shared.FriendsLayout#SIZE} high. */
+    final void size(int x, int y, int room) {
+        String title = Words.get("world_size");
+        draw(draw -> {
+            Save save = save();
+            boolean nearly = SaveLines.nearlyFull(save);
+            String of = Words.get("world_size.of", Words.size(save.size()), Words.size(save.limit()));
+            draw.text(title, x, y, Ui.GREY);
+            draw.text(of, x + room - font.width(of), y, nearly ? Ui.AMBER : Ui.WHITE);
+            draw.box(x, y + 11, room, 4, TRACK);
+            draw.box(x, y + 11, (int) (room * Math.min(save.size(), save.limit()) / Math.max(1, save.limit())), 4, nearly ? Ui.AMBER : Ui.LIME);
+        });
+        World w = SharedScreens.hosted();
+        if (w == null) return;
+        int under = y + 18;
+        int left = room;
+        if (SaveLines.nearlyFull(save()) && CleanUpPage.can(w)) {
+            String clean = Words.get("cleanup.title");
+            link(x, under, clean, () -> Ui.show(new CleanUpPage(world, w, this)));
+            left -= font.width(clean) + 8;
+        }
+        if (save().limit() >= Ultra.world()) return;
+        String more = Words.size(Ultra.world());
+        if (w.role() == Role.OWNER) {
+            String text = longest(left, Words.get("ultra", more), Words.get("ultra.short", more), Words.get("ultra.shortest"));
+            addRenderableWidget(Ui.link(x + room - font.width(text), under, text, Ui.LIME, font, () -> Ui.browse(Ultra.PAGE)));
+        } else if (SaveLines.nearlyFull(save())) {
+            // Only the owner's plan counts.
+            String owner = Words.clean(w.owner(), 32);
+            String text = fit(longest(room, Words.get("ultra.owner", owner, more), Words.get("ultra.owner.short", owner)), room);
+            draw(draw -> draw.text(text, x + room - font.width(text), under, Ui.GREY));
+        }
+    }
+
+    /** The first that has room, else the last. */
+    private String longest(int room, String... texts) {
+        for (String text : texts) if (font.width(text) <= room) return text;
+        return texts[texts.length - 1];
     }
 
     /** A name the person can click, in the game's plain-text style. */

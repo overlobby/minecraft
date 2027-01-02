@@ -1401,8 +1401,6 @@ class Test:
         host.ask("pause")
         host.click("Friends")
         host.on_screen("Copy address")
-        if "co-host link" in host.ask("screen"):
-            raise Failed("a host with no co-hosts is shown two links")
         host.shot("01-friends")
         # A new account's email is not confirmed yet: it waits, and goes on by itself.
         host.ask("worlds unconfirmed")
@@ -1424,7 +1422,7 @@ class Test:
         if shares() != asked + 1:
             raise Failed("a second world was shared before the lost one was off")
         ok("a lost answer leaves no second world")
-        host.on_screen("Copy co-host link (off)", 30)
+        host.on_screen(text("status.closed"), 30)
         time.sleep(1)
         host.shot("03-getting-ready")
         print("  open: " + host.ask("worlds open"), flush=True)
@@ -1456,12 +1454,12 @@ class Test:
         host.shot("09b-stop-sharing-with")
         host.click("Cancel")
         host.click("Done")
-        host.click("Copy co-host link")
+        host.click("Settings")
+        host.click("Add a co-host")
         host.on_screen("Copy link")
         time.sleep(1)
         host.shot("10-invite")
         host.click("Done")
-        host.click("Settings")
         host.on_screen("Remove co-hosts")
         host.shot("07-settings")
         host.click("Rewind")
@@ -1502,6 +1500,9 @@ class Test:
         host.on_screen("Co-host: OFF")
         host.shot("15-player-menu")
         host.click("Co-host: OFF")
+        host.on_screen("AskPage")
+        host.shot("15b-make-co-host")
+        host.click("Make co-host")
         host.on_screen("Co-host: Asked")
         host.shot("16-asked")
         ben.on_screen("InviteAskPage", 30)
@@ -1532,6 +1533,7 @@ class Test:
         host.on_screen("Co-host: OFF", 30)
         time.sleep(11)
         host.click("Co-host: OFF")
+        host.click("Make co-host")
         host.on_screen("Co-host: Asked")
         ben.on_screen("InviteAskPage", 30)
         time.sleep(1)
@@ -1542,6 +1544,7 @@ class Test:
         wait("the invite is cancelled", lambda: "cancelInvite" in host.log.read_text(errors="replace"), 10)
         time.sleep(11)
         host.click("Co-host: OFF")
+        host.click("Make co-host")
         host.on_screen("Co-host: Asked")
         time.sleep(6)
         if "InviteAskPage" in ben.ask("screen"):
@@ -1746,7 +1749,7 @@ class Test:
         host.click("Add a co-host")
         host.on_screen("AskPage")
         host.click("Add a co-host")
-        host.on_screen("Copy co-host link (off)", 30)
+        host.on_screen(text("status.closed"), 30)
         # Only then: being asked to host it says "preparing" again.
         asked = lambda: host.log.read_text(errors="replace").count("[fake worlds] host ")
         wait("asked to host", asked, 30)
@@ -1763,6 +1766,9 @@ class Test:
         if "Free up space" in host.on_screen("FriendsPage"):
             raise Failed("it is offered with plenty of room")
         host.shot("50-size")
+        host.click("Settings")
+        host.shot("50b-size-in-settings")
+        host.click("Done")
         host.ask("worlds size 2867")
         host.on_screen("Free up space")
         host.shot("51-almost-full")
@@ -2006,7 +2012,7 @@ class Test:
         host.on_screen("AskPage")
         # Ours come last, so this is the page's own button.
         host.click("Add a co-host")
-        host.on_screen("Copy co-host link (off)")
+        host.on_screen(text("status.closed"))
         time.sleep(1)
 
     def voice(self):

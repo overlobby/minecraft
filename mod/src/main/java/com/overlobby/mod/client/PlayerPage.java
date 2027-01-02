@@ -85,8 +85,7 @@ final class PlayerPage extends Page {
         boolean owner = member != null && Hosts.owns() && member.role() != Role.OWNER;
         int x = width / 2 - W / 2;
         int rows = 1 + (share ? 1 : 0) + (owner ? 1 : 0) + (commands ? 1 : 0) + (here != null ? 1 : 0);
-        int hint = share ? Ui.wrap(font, Words.get("player.share.line", name), W).size() * LINE + 6 : 0;
-        int y = Math.max(34, (height - rows * ROW - hint) / 2);
+        int y = Math.max(34, (height - rows * ROW) / 2);
         titleY = y - 26;
         draw(draw -> {
             Guest now = here();
@@ -101,11 +100,9 @@ final class PlayerPage extends Page {
                 problem = "";
                 if (now == Hosts.CanHost.ON) remove(member, name);
                 else if (now == Hosts.CanHost.ASKED) Hosts.letHost(friend.id(), false, said -> problem = said);
-                else ShareSwitch.press(world, new Person(friend.id(), friend.name()),
-                        // Turning sharing on shows on the Friends screen.
-                        ShareSwitch.on(world) ? this : back());
+                else add(name);
             });
-            y = lines(y + ROW, Words.get("player.share.line", name), Ui.GREY, W) + 6;
+            y += ROW;
         }
         if (owner) {
             button(x, y, W, Words.get("shared.make_owner"), () -> makeOwner(member, name));
@@ -132,6 +129,22 @@ final class PlayerPage extends Page {
         }
         if (!problem.isEmpty()) y = wrong(y, problem, W) + 2;
         button(x, y, W, Words.get("friends.done"), this::onClose);
+    }
+
+    /** Asks first, with what a co-host can do; the page with the link for who lacks the mod says it itself. */
+    private void add(String name) {
+        Person person = new Person(friend.id(), friend.name());
+        if (!ShareSwitch.on(world)) {
+            // Turning sharing on shows on the Friends screen.
+            ShareSwitch.press(world, person, back());
+        } else if (Hosts.mayLetHost(friend.id())) {
+            Ui.show(new AskPage(Words.get("turn_on.title"), Words.get("player.share.line", name), Words.get("share.make"), () -> {
+                Ui.show(this);
+                ShareSwitch.press(world, person, this);
+            }, this));
+        } else {
+            ShareSwitch.press(world, person, this);
+        }
     }
 
     private void remove(Member m, String name) {

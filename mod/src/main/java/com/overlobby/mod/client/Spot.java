@@ -21,6 +21,12 @@ final class Spot extends PlainTextButton {
         setTooltip(Tooltip.create(getMessage()));
     }
 
+    /** Shows this when the mouse is on it. */
+    void hint(String text) {
+        //? if >=1.19.4
+        setTooltip(Tooltip.create(Game.text(text)));
+    }
+
     boolean pointed() {
         return Ui.pointed(this);
     }

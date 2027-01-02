@@ -62,22 +62,17 @@ final class InvitePage extends Page {
         // Who it lets in, as the link may be seen by more than the friend it is for.
         if (!link.isEmpty()) {
             if (!friend.isEmpty()) y = lines(y, Words.get("invite.no_mod", friend), Ui.WHITE, Ui.TEXT) + 4;
-            y = lines(y, Words.get("invite.line"), Ui.GREY, Ui.TEXT) + 6;
+            y = lines(y, friend.isEmpty() ? Words.get("invite.line") : Words.get("player.share.line", friend), Ui.GREY, Ui.TEXT) + 9;
         }
         if (!failed.isEmpty()) {
             centred(wrong(y, failed, Ui.TEXT) + 9, Words.get("friends.done"), this::onClose);
             return;
         }
-        String text = link.isEmpty() ? Words.get("invite.making") : fit(link, WIDTH);
-        int color = link.isEmpty() ? Ui.GREY : Ui.LIME;
-        int at = y;
-        draw(draw -> draw.centered(text, width / 2, at, color));
-        if (!link.isEmpty()) {
-            pair(left, y + 20, Words.get(copiedTicks > 0 ? "friends.copied" : "friends.copy_link"), () -> {
-                copy(COPIED_TICKS);
-            }, Words.get("friends.done"), this::onClose);
-        } else {
-            centred(y + 20, Words.get("friends.done"), this::onClose);
+        if (link.isEmpty()) {
+            centred(lines(y, Words.get("invite.making"), Ui.GREY, Ui.TEXT) + 9, Words.get("friends.done"), this::onClose);
+            return;
         }
+        pair(left, y, Words.get(copiedTicks > 0 ? "friends.copied" : "friends.copy_link"), () -> copy(COPIED_TICKS),
+                Words.get("friends.done"), this::onClose);
     }
 }

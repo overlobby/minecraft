@@ -74,25 +74,15 @@ class FriendsTest {
     void nothingOverlapsOnAnyScreen() {
         for (int width = 320; width <= 960; width += 7) {
             for (int height = 240; height <= 540; height += 7) {
-                for (boolean row : new boolean[] {false, true}) {
-                    FriendsLayout l = FriendsLayout.of(width, height, row, true);
-                    assertTrue(l.join().x() >= 6 && l.share().right() <= width - 6);
-                    assertTrue(l.join().right() < l.share().x());
-                    assertTrue(l.join().y() >= 32);
-                    assertTrue(l.join().bottom() < l.row() && l.row() <= l.bottom());
-                    assertTrue(l.bottom() + 20 <= height);
-                    for (int waiting = 0; waiting <= 5; waiting++) {
-                        Box people = l.join().people(l.join().narrow() ? 2 : 1);
-                        int shown = FriendsLayout.waitingShown(people, waiting);
-                        assertTrue(waiting == 0 || shown > 0);
-                        Box rest = people.below(shown * FriendsLayout.waitingHeight(people));
-                        for (int n = 1; n <= 40; n++) fits(rest, Crowd.of(rest, n), n);
-                        int missed = FriendsLayout.missedShown(people, shown, 10, 0);
-                        assertTrue((shown + missed) * FriendsLayout.waitingHeight(people) <= people.height());
-                        // Who got no answer never takes the place of those who play.
-                        for (int n = 1; n <= 12; n++) {
-                            missed = FriendsLayout.missedShown(people, shown, 10, n);
-                            assertTrue(missed == 0 || Crowd.of(people.below((shown + missed) * FriendsLayout.waitingHeight(people)), n).pages() > 0);
+                // A guest's address ends; a shared world's doesn't, and only that one shows its size.
+                for (int way = 0; way < 5; way++) {
+                    boolean size = way == 4;
+                    int guest = size ? 0 : way % 3;
+                    for (int lines = 0; lines <= 4; lines++) {
+                        for (int waiting = 0; waiting <= 5; waiting++) {
+                            for (int playing = 0; playing <= 12; playing += 3) {
+                                check(width, height, lines, size, guest, waiting, playing);
+                            }
                         }
                     }
                 }
@@ -100,25 +90,38 @@ class FriendsTest {
         }
     }
 
-    @Test
-    void oneBoxUntilThereAreCoHosts() {
-        for (int width = 320; width <= 960; width += 7) {
-            for (int height = 240; height <= 540; height += 7) {
-                for (boolean row : new boolean[] {false, true}) {
-                    FriendsLayout l = FriendsLayout.of(width, height, row, false);
-                    assertNull(l.share());
-                    assertTrue(l.join().x() >= 6 && l.join().right() <= width - 6 && l.join().y() >= 32);
-                    assertTrue(l.join().bottom() < l.row());
-                    assertTrue(l.row() <= l.bottom() && l.bottom() + 20 <= height);
-                    // Whoever plays still shows.
-                    Box people = l.join().people(1);
-                    for (int n = 1; n <= 8; n++) {
-                        assertTrue(Crowd.of(people, n).pages() > 0);
-                        fits(people, Crowd.of(people, n), n);
-                    }
-                }
-            }
+    private static void check(int width, int height, int lines, boolean size, int guest, int waiting, int playing) {
+        FriendsLayout l = FriendsLayout.of(width, height, lines, FriendsLayout.wanted(waiting, playing), size, 1, guest);
+        Box people = l.people();
+        assertTrue(l.title() >= 6 && l.title() + 9 < l.lines());
+        assertTrue(l.lines() + lines * FriendsLayout.LINE <= people.y());
+        assertTrue(people.x() >= 6 && people.right() <= width - 6 && people.bottom() <= l.size());
+        assertTrue(l.size() + (size ? FriendsLayout.SIZE : 0) <= l.button());
+        assertTrue(l.button() + 20 < l.address() && l.address() + FriendsLayout.LINE <= l.guest());
+        assertTrue(l.guest() + guest * FriendsLayout.LINE <= l.bottom() + 2);
+        assertTrue(l.bottom() + 20 <= height - 6, width + "x" + height + " " + l);
+        int shown = FriendsLayout.waitingShown(people, waiting);
+        assertTrue(waiting == 0 || shown > 0);
+        // Whoever plays still shows, unless others wait.
+        if (waiting == 0 && playing > 0) assertTrue(Crowd.of(people, playing).pages() > 0);
+        Box rest = people.below(shown * FriendsLayout.ROW);
+        for (int n = 1; n <= 40; n++) fits(rest, Crowd.of(rest, n), n);
+        int missed = FriendsLayout.missedShown(people, shown, 10, 0);
+        assertTrue((shown + missed) * FriendsLayout.ROW <= people.height());
+        // Who got no answer never takes the place of those who play.
+        for (int n = 1; n <= 12; n++) {
+            missed = FriendsLayout.missedShown(people, shown, 10, n);
+            assertTrue(missed == 0 || Crowd.of(people.below((shown + missed) * FriendsLayout.ROW), n).pages() > 0);
         }
+    }
+
+    @Test
+    void onlyAsTallAsWhatIsInIt() {
+        FriendsLayout nobody = FriendsLayout.of(480, 300, 0, FriendsLayout.wanted(0, 0), false, 1, 1);
+        FriendsLayout two = FriendsLayout.of(480, 300, 0, FriendsLayout.wanted(0, 2), false, 1, 1);
+        assertEquals(0, nobody.people().height());
+        assertTrue(nobody.title() > two.title() && nobody.bottom() < two.bottom());
+        assertTrue(Math.abs(nobody.title() - (300 - nobody.bottom() - 20)) <= 3, "in the middle");
     }
 
     private static void fits(Box in, Crowd crowd, int count) {
@@ -138,21 +141,16 @@ class FriendsTest {
 
     @Test
     void headsUpToSixThenPagesOfEight() {
-        Box wide = FriendsLayout.of(480, 270, true, true).join().people(1);
-        assertTrue(Crowd.of(wide, 6).heads());
-        assertEquals(3, Crowd.of(wide, 6).columns());
-        // Without a guest's row there is room for more.
-        Box more = FriendsLayout.of(480, 270, false, true).join().people(1);
-        Crowd many = Crowd.of(more, 20);
-        assertFalse(many.heads());
-        assertEquals(8, many.perPage());
-        assertEquals(3, many.pages());
-        assertEquals(1, Crowd.of(more, 7).pages());
-
-        Box small = FriendsLayout.of(320, 240, true, true).join().people(2);
-        assertTrue(Crowd.of(small, 2).heads());
-        assertEquals(1, Crowd.of(small, 7).columns());
-        assertTrue(Crowd.of(small, 7).perPage() >= 2);
+        for (int width : new int[] {320, 480}) {
+            Box six = FriendsLayout.of(width, 240, 1, FriendsLayout.wanted(0, 6), false, 1, 1).people();
+            assertTrue(Crowd.of(six, 6).heads());
+            Box seven = FriendsLayout.of(width, 270, 0, FriendsLayout.wanted(0, 7), false, 1, 1).people();
+            assertFalse(Crowd.of(seven, 7).heads());
+            assertEquals(1, Crowd.of(seven, 7).pages());
+            Box many = FriendsLayout.of(width, 270, 0, FriendsLayout.wanted(0, 20), false, 1, 1).people();
+            assertEquals(8, Crowd.of(many, 20).perPage());
+            assertEquals(3, Crowd.of(many, 20).pages());
+        }
     }
 
     @Test
