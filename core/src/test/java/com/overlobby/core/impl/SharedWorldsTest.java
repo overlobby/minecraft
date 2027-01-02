@@ -2073,9 +2073,17 @@ class SharedWorldsTest extends WholeCore {
         FakeGate.World w = setUp();
         FakePop pop = net.pops.get(0);
         pop.goneAnswer = "409 {\"error\":\"unsure\"}";
+        // Saved once: with nothing to go on from, a takeover ends by itself at once.
+        Started a = start(w, true, net.core(folder.resolve("annas")));
+        a.worlds().host(ID, a.world(), a.mods());
+        until(20, "hosted", () -> a.worlds().status().phase() == Worlds.Phase.HOSTING);
+        a.worlds().saved();
+        until(20, "saved", () -> w.lines.size() == 1 && a.worlds().status().save().savedAt() > 0);
+        a.core().close();
+        w.members.clear();
         Started b = benPlaying(w, null, UUID.randomUUID());
         b.worlds().lost();
-        until(10, "taking over", () -> b.worlds().status().phase() != Worlds.Phase.PLAYING);
+        until(20, "waiting for the lock", () -> b.worlds().status().phase() == Worlds.Phase.WAITING);
         b.worlds().left();
         until(10, "idle", () -> b.worlds().status().phase() == Worlds.Phase.IDLE);
         assertEquals("m1", w.holder());
