@@ -16,7 +16,7 @@ public final class ForgeStart {
                 () -> new IExtensionPoint.DisplayTest(
                         () -> NetworkConstants.IGNORESERVERONLY, (version, fromServer) -> true));
         Mod.start("forge");
-        Local.loader(() -> LoaderMods.of("net.minecraftforge.fml.ModList"), () -> LoaderMods.version(
+        Local.loader(() -> LoaderMods.of("net.minecraftforge.fml.ModList"), () -> LoaderMods.of("net.minecraftforge.fml.ModList"), () -> LoaderMods.version(
                 "net.minecraftforge.versions.forge.ForgeVersion getVersion"));
     }
 }

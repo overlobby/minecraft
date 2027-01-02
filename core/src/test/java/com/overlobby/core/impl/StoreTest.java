@@ -156,6 +156,22 @@ class StoreTest {
         assertEquals(LastRun.KILLED, lastRun(mark));
     }
 
+    @Test
+    void aCrashInTheModIsAskedAboutOnce() throws Exception {
+        Path home = Files.createDirectories(dir.resolve("home"));
+        PrivateFiles files = new PrivateFiles(home);
+        assertNull(LastRun.newCrash(files), "nothing ran yet");
+        Path game = dir.resolve("game");
+        Path reports = Files.createDirectories(game.resolve("crash-reports"));
+        Files.writeString(home.resolve("running"), game.toString());
+        Files.writeString(reports.resolve("crash-1-client.txt"), "java.lang.Error\n\tat net.minecraft.A.b(A.java:1)\n");
+        assertNull(LastRun.newCrash(files), "another's");
+        Path ours = Files.writeString(reports.resolve("crash-2-client.txt"), "java.lang.Error\n\tat com.overlobby.mod.Gate.a(Gate.java:1)\n");
+        assertEquals(ours, LastRun.newCrash(files));
+        assertNull(LastRun.newCrash(files), "asked already");
+        assertEquals(LastRun.CRASHED_IN_MOD, lastRun(home.resolve("running")), "it is still counted");
+    }
+
     private int lastRun(Path mark) throws Exception {
         Store.GameLock l = store().lockGame();
         assertTrue(Files.exists(mark));

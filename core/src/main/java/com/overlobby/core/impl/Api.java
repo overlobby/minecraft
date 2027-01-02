@@ -86,6 +86,10 @@ final class Api {
         if (!https && !settings.test()) throw new IllegalStateException("the API needs https");
     }
 
+    Self self() {
+        return self;
+    }
+
     Me me() throws IOException {
         return me(call("GET", "/me", null, MAX_ANSWER));
     }
@@ -97,6 +101,12 @@ final class Api {
     /** Puts these online, as far as they aren't. */
     Me extras(List<String> profiles) throws IOException {
         return me(call("POST", "/extras", Map.of("profiles", profiles), MAX_ANSWER));
+    }
+
+    /** Needs no session: a computer that gets none is worth a report too. */
+    void report(Map<String, ?> report) throws IOException {
+        // Beside the mod's calls: it is the same as the host app's.
+        send("POST", settings.api().resolve("bug-reports"), null, report, MAX_ANSWER);
     }
 
     /** @param thenDiscord the website goes on to Discord */
@@ -260,9 +270,13 @@ final class Api {
 
     /** {@code token} null: none; {@code body} null: none. */
     private Map<?, ?> send(String method, String path, String token, Map<String, ?> body, int max) throws IOException {
+        return send(method, URI.create(settings.api() + path), token, body, max);
+    }
+
+    private Map<?, ?> send(String method, URI at, String token, Map<String, ?> body, int max) throws IOException {
         Map<String, String> headers = token == null ? Map.of() : Map.of("Authorization", "Bearer " + token);
         byte[] b = body == null ? null : Json.encode(body).getBytes(StandardCharsets.UTF_8);
-        Http.Answer a = http.send(URI.create(settings.api() + path), new Http.Request(method, headers, b, null, 0), max, null, 0);
+        Http.Answer a = http.send(at, new Http.Request(method, headers, b, null, 0), max, null, 0);
         Object json;
         try {
             json = Json.parse(new String(a.body(), StandardCharsets.UTF_8));

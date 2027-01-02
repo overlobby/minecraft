@@ -96,7 +96,7 @@ public final class Channel {
         try {
             ((Wire) (Object) player.connection).overlobby$wire().send(toPlayer(message));
         } catch (RuntimeException e) {
-            Mod.LOG.warn("A message to a player could not be sent ({}).", e.getClass().getSimpleName());
+            Mod.warn("A message to a player could not be sent ({}).", e.getClass().getSimpleName());
         }
     }
 
@@ -106,7 +106,7 @@ public final class Channel {
         try {
             connection.send(toServer(WorldChannel.LISTENING));
         } catch (RuntimeException e) {
-            Mod.LOG.warn("The server could not be told about the mod ({}).", e.getClass().getSimpleName());
+            Mod.warn("The server could not be told about the mod ({}).", e.getClass().getSimpleName());
         }
     }
 

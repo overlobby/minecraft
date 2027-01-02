@@ -172,6 +172,33 @@ public interface Overlobby extends AutoCloseable {
         return Pages.NONE;
     }
 
+    /**
+     * A bug report: sent only when the person presses Send.
+     *
+     * @param page    where they were, and what they pressed last
+     * @param message what they typed, or empty
+     * @param crash   the game's crash report, or null
+     */
+    record Report(String page, String message, List<String> log, List<String> mods, Path crash) {
+        /** The longest message, in UTF-16 units, as the API counts. */
+        public static final int MAX_MESSAGE = 2000;
+    }
+
+    /** @param sent told the API's code for why it could not be sent, or empty once it was */
+    default void report(Report report, Consumer<String> sent) {
+        sent.accept("unavailable");
+    }
+
+    /**
+     * The crash report of the last game that was online, if its error passed through the mod's own code: each
+     * one once. Reads files, so not on the game's thread. Needs no core.
+     *
+     * @param folder as in {@link Setup}
+     */
+    static Optional<Path> crashed(Path folder) {
+        return com.overlobby.core.impl.Core.crashed(folder);
+    }
+
     /** Shared worlds. A core that can't have them says why in {@link Worlds#availability}. */
     default Worlds worlds() {
         return Worlds.NONE;

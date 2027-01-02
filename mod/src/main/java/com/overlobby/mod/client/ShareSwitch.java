@@ -481,7 +481,7 @@ final class ShareSwitch {
             try {
                 new WorldFolders(saves).remember(w.id(), folderName);
             } catch (IOException e) {
-                Mod.LOG.warn("The shared world's folder could not be noted ({}).", e.getClass().getSimpleName());
+                Mod.warn("The shared world's folder could not be noted ({}).", e.getClass().getSimpleName());
             }
             WorldList.reloadFolders();
             worlds.settings(w.id(), EXTRA_SAVES_S, null, ignored -> {});

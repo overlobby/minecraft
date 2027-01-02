@@ -91,7 +91,7 @@ final class SettingsPage extends Page {
             button(x, top + i / 2 * ROW, HALF, fit(e.text(), HALF - 8), e.action()).active = e.active();
         }
         int y = top + (all.size() + 1) / 2 * ROW + 6;
-        if (!problem.isEmpty()) lines(y, problem, Ui.AMBER, WIDTH);
+        if (!problem.isEmpty()) wrong(y, problem, WIDTH);
         centred(Math.min(height - 28, y + 18), Words.get("friends.done"), this::onClose);
     }
 

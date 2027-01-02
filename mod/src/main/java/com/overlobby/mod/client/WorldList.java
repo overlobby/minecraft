@@ -101,7 +101,7 @@ public final class WorldList {
                 }
             }
         } catch (IOException e) {
-            Mod.LOG.warn("A shared world could not be put in the list ({}).", e.getClass().getSimpleName());
+            Mod.warn("A shared world could not be put in the list ({}).", e.getClass().getSimpleName());
         }
         return changed;
     }
@@ -170,7 +170,7 @@ public final class WorldList {
             try {
                 WorldPlaceholder.remove(folderPath);
             } catch (IOException e) {
-                Mod.LOG.warn("A placeholder could not be taken away ({}).", e.getClass().getSimpleName());
+                Mod.warn("A placeholder could not be taken away ({}).", e.getClass().getSimpleName());
             }
             worlds.host(w.id(), folderPath, mods);
         });

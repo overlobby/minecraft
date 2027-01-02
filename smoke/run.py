@@ -2,6 +2,7 @@
 """Plays the mod in the real game, with a core that has no network.
 
     smoke/run.sh client 26.4 fabric 0.20.1 [--shots FOLDER] [--mod JAR ...]
+    smoke/run.sh bug 26.4 fabric 0.20.1 [--shots FOLDER]
     smoke/run.sh own 26.4 fabric 0.20.1      (also ownlost, ownrace)
     smoke/run.sh voice 26.4 fabric 0.20.1 --mod VOICECHAT.jar
     smoke/run.sh server 26.4 fabric 0.20.1
@@ -16,7 +17,7 @@
     smoke/run.sh waypoints 26.4 fabric 0.20.1 --mod XAEROMINIMAP.jar --mod FABRIC_API.jar [--shots FOLDER]
 
 client: one player opens a world; a second one, without any mod, joins, waits, is let in, removed and
-blocked. own: the host goes on playing from another computer, and back;
+blocked. bug: every place that offers a bug report, and the form. own: the host goes on playing from another computer, and back;
 ownlost: that one vanishes; ownrace: both want the world at once. voice: the same with the voice chat mod. server: a dedicated server starts and answers its
 command. words: the Friends screen in every language, the invite, Discord, and what a friend with another language reads
 in the server list and as they are put out. worlds: every screen of co-hosting, against sample worlds, with a second player who has the
@@ -232,6 +233,9 @@ class Test:
         wait("the game starts", lambda: host.try_ask("screen"), 240)
         host.on_screen("Singleplayer", 240)
         ok("started")
+        return self.new_world(host)
+
+    def new_world(self, host):
         host.click("Singleplayer", 30)
         self.create_world(host)
         # A world with commands, so we see that nobody is given them.
@@ -447,6 +451,116 @@ class Test:
         # The core lives as long as the game: leaving the world only takes it offline.
         wait("left", lambda: host.ask("calls").count("closeGame") == 3, 30)
         ok("leaving the world takes it offline")
+        host.end()
+
+    def bug(self):
+        """Every place that offers a bug report, the form, and that a problem with a reason offers none."""
+        # The last game crashed in the mod, as it left its files.
+        folder = self.work / "BramblePie"
+        ours = folder / ".local/share/overlobby/minecraft"
+        ours.mkdir(parents=True)
+        (ours / "running").write_text(str(folder))
+        (folder / "crash-reports").mkdir()
+        (folder / "crash-reports/crash-1-client.txt").write_text("java.lang.Error: x\n\tat com.overlobby.mod.Gate.a(Gate.java:1)\n")
+        host = Player(self, "BramblePie", self.loader, 91, remote=True)
+        wait("the game starts", lambda: host.try_ask("screen"), 240)
+        host.on_screen("CrashPage", 240)
+        time.sleep(3)
+        host.shot("bug-crash")
+        host.click("    Report bug")
+        host.on_screen("ReportPage")
+        host.shot("bug-form-crash")
+        host.click("Send")
+        host.on_screen("Ask on Discord")
+        host.shot("bug-sent")
+        if "report Minecraft crashed /  / crash crash-1-client.txt" not in host.ask("calls"):
+            raise Failed("the report was: " + host.ask("calls"))
+        host.click("Done")
+        time.sleep(2)
+        if "Singleplayer" not in host.ask("screen"):
+            raise Failed("asked twice: " + host.ask("screen"))
+        ok("a crash is asked about once, and sent")
+
+        host = self.new_world(host)
+        host.ask("back")
+        host.ask("pause")
+        host.click("Friends")
+        host.click("Go online")
+        host.on_screen("Copied")
+        port = self.port(host)
+        host.shot("bug-friends")
+        host.click("Report a bug")
+        if "Send (off)" not in host.on_screen("ReportPage"):
+            raise Failed("an empty report can be sent: " + host.ask("screen"))
+        for language in sorted(p.stem for p in TEXTS.glob("*.properties")):
+            host.ask("language " + language)
+            host.ask("back")
+            host.ask("pause")
+            time.sleep(0.5)
+            host.click(text("friends.button", language))
+            host.shot("bug-friends-" + language)
+            host.click(text("report.title", language))
+            host.shot("bug-form-" + language)
+        host.ask("language en_us")
+        host.ask("back")
+        host.ask("pause")
+        host.click("Friends")
+        host.click("Report a bug")
+        host.ask("type Ben clicked my invite but his game said “Connection lost”. The second time it worked.")
+        host.shot("bug-form")
+        host.ask("core report unreachable")
+        host.click("Send")
+        time.sleep(1.5)
+        host.shot("bug-not-sent")
+        host.ask("core report rate_limited")
+        host.click("Send")
+        time.sleep(1.5)
+        host.shot("bug-busy")
+        host.ask("core report")
+        host.click("Send")
+        host.on_screen("Ask on Discord")
+        if host.ask("calls").count("/ Ben clicked my invite") != 3:
+            raise Failed("what was typed did not stay: " + host.ask("calls"))
+        host.click("Done")
+        host.on_screen("FriendsPage")
+        ok("the form keeps what was typed until it is sent")
+
+        # One link is always there, at the bottom.
+        links = lambda: host.ask("screen").count("Report a bug")
+        host.ask("core problem BAD_CLOCK")
+        time.sleep(1)
+        if links() != 1:
+            raise Failed("a problem with a reason offers a report: " + host.ask("screen"))
+        host.ask("core problem NONE")
+        wait("Report at a problem without a reason", lambda: links() == 2, 10)
+        host.shot("bug-problem")
+        host.ask("core OPEN")
+        wait("it goes with the problem", lambda: links() == 1, 10)
+        ok("only what has no reason offers a report")
+
+        friend = Player(self, "mossy_kay", "vanilla", 92, self.join(port))
+        self.enters(host, "a friend is in")
+        host.on_screen("mossy_kay")
+        host.click("mossy_kay")
+        host.on_screen("PlayerPage")
+        host.ask("say failed")
+        host.on_screen("Report a bug")
+        host.shot("bug-player")
+        host.click("Report a bug")
+        host.click("Send")
+        host.click("Done")
+        host.on_screen("PlayerPage")
+        if "report PlayerPage, " not in host.ask("calls"):
+            raise Failed("the report does not say where: " + host.ask("calls"))
+        friend.end()
+        host.ask("notice ended.failed")
+        host.on_screen("Report bug")
+        host.shot("bug-notice")
+        host.ask("notice ended.not_shared")
+        time.sleep(1)
+        if "Report bug" in host.ask("screen"):
+            raise Failed("a message with a reason offers a report")
+        ok("a failed button and a closed world")
         host.end()
 
     def again(self):
@@ -2114,7 +2228,7 @@ class Test:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("side", choices=["client", "own", "ownlost", "ownrace", "voice", "server", "words", "worlds", "fresh", "again", "minimap", "lacks", "mapless",
+    parser.add_argument("side", choices=["client", "bug", "own", "ownlost", "ownrace", "voice", "server", "words", "worlds", "fresh", "again", "minimap", "lacks", "mapless",
                                          "waypoints", "cleanup"])
     parser.add_argument("mc")
     parser.add_argument("loader", choices=["fabric", "neoforge", "forge", "paper"])

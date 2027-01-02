@@ -152,8 +152,14 @@ final class MissingModsPage extends Page {
             mods(top + 14, x, panel, columns, more);
         }
         int y = top + inside + 6;
+        boolean unexplained = note.size() == 1 && Report.unexplained(problem);
         for (String line : note) {
             int at = y;
+            if (unexplained && font.width(line) + 6 + reportWidth() <= panel - 16) {
+                wrong(y, problem, panel - 16);
+                y += LINE;
+                continue;
+            }
             draw(draw -> draw.centered(line, width / 2, at, problem.isEmpty() && stuck.isEmpty() ? Ui.GREY : Ui.AMBER));
             y += LINE;
         }

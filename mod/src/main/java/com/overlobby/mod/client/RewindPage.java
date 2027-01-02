@@ -105,8 +105,8 @@ final class RewindPage extends Page {
         centred(bottom, Words.get("cancel"), this::onClose);
         List<Mark> all = marks;
         if (all == null || all.isEmpty() || failed) {
-            String text = all == null ? "" : Words.get(failed ? "failed" : "rewind.none");
-            draw(draw -> draw.centered(text, width / 2, 40, failed ? Ui.AMBER : Ui.GREY));
+            if (failed) wrong(40, Words.get("failed"), Ui.TEXT);
+            else if (all != null) lines(40, Words.get("rewind.none"), Ui.GREY, Ui.TEXT);
             return;
         }
         ZoneId zone = ZoneId.systemDefault();

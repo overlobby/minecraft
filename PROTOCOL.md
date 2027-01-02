@@ -310,6 +310,10 @@ Besides these, only when a person presses the button to match a world's mods (13
 | `POST /extras` | `{profiles}` | as `/me`; gives the game a port for each that has none |
 | `POST /link` | `{then?}` | `{url, expires_in}`: the mod opens it in the browser. `then: "discord"`: once signed in, the website goes on to posting the game in Discord |
 
+- A bug report is `POST https://api.overlobby.com/agent/v1/bug-reports`, beside these calls and without a
+  token, only when a person presses Send: `{public_key, agent_version, os, page, message, data, logs: [{name, text}]}`,
+  at most 1 MiB, answered `{id}`. `agent_version` is `Minecraft mod ` and the version, `message` 1 to 2000
+  UTF-16 units, `data` what we need to know of the game and its mods, `logs` at most 4.
 - Proof context: `"overlobby mod api v1"`, u16 length and bytes of the challenge id,
   the 32-byte nonce, then one SHA-256 over `kind` (`"world"` or `"server"`),
   `device_name`, `os`, `mod_version`, `game` (`"minecraft-java"`), `game_version`, `loader`,

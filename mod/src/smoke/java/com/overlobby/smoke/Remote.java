@@ -26,6 +26,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.worldselection.WorldSelectionList;
 //? if >=1.21.9
 import net.minecraft.client.input.KeyEvent;
+//? if >=1.19.2
+import net.minecraft.client.gui.components.MultiLineEditBox;
 
 /** Presses the game's own buttons by their text. One command per connection, one line back. */
 final class Remote {
@@ -125,7 +127,8 @@ final class Remote {
             case "pause" -> show(new PauseScreen(true));
             case "back" -> show(null);
             case "core" -> {
-                if (value.startsWith("newer")) FakeCore.last.newer(value.substring(6));
+                if (value.startsWith("report")) FakeCore.reportAnswer = value.substring(6).strip();
+                else if (value.startsWith("newer")) FakeCore.last.newer(value.substring(6));
                 else if (value.startsWith("powered")) FakeCore.last.poweredBy = value.endsWith("true");
                 else if (value.startsWith("account")) FakeCore.last.signedIn(value.substring(8));
                 else if (value.startsWith("problem"))
@@ -140,12 +143,35 @@ final class Remote {
             }
             case "type" -> {
                 for (AbstractWidget widget : widgets()) {
+                    //? if >=1.19.2 {
+                    if (widget instanceof MultiLineEditBox box) {
+                        box.setValue(value);
+                        return "ok";
+                    }
+                    //?}
                     if (widget instanceof net.minecraft.client.gui.components.EditBox box) {
                         box.setValue(value);
                         return "ok";
                     }
                 }
                 return "no box";
+            }
+            // The page a closed world leaves, and what a page says went wrong, by the text's name.
+            case "notice", "say" -> {
+                try {
+                    String text = com.overlobby.shared.Words.get(value);
+                    if (words[0].equals("notice")) {
+                        var make = Class.forName("com.overlobby.mod.client.NoticePage").getDeclaredConstructor(String.class, Screen.class);
+                        make.setAccessible(true);
+                        show((Screen) make.newInstance(text, screen()));
+                    } else {
+                        var say = screen().getClass().getDeclaredMethod("say", String.class);
+                        say.setAccessible(true);
+                        say.invoke(screen(), text);
+                    }
+                } catch (ReflectiveOperationException e) {
+                    return "error " + e;
+                }
             }
             case "missing" -> {
                 // A page that only a server's message opens: made here, as the game would.

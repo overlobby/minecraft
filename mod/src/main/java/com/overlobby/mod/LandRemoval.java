@@ -78,7 +78,7 @@ public final class LandRemoval {
             Set<Long> strange = !known ? Set.of() : d.regions().parallelStream()
                     .filter(r -> !stop.getAsBoolean() && !madeBySeed(level, r, odd, compared)).map(r -> key(r.x(), r.z())).collect(Collectors.toSet());
             if (stop.getAsBoolean()) throw new IOException("stopped");
-            if (!strange.isEmpty()) Mod.LOG.info("Land the seed doesn't make stays: {} of {} regions in {}, {} of {} chunks odd.", strange.size(), d.regions().size(), d.path(), odd, compared);
+            if (!strange.isEmpty()) Mod.info("Land the seed doesn't make stays: {} of {} regions in {}, {} of {} chunks odd.", strange.size(), d.regions().size(), d.path(), odd, compared);
             // Under a roof all land has one height, so there it says nothing: such a dimension goes by the main one.
             if (level == server.overworld()) {
                 mapped = strange(odd.get(), compared.get());

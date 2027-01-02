@@ -39,7 +39,7 @@ final class AwayPage extends Page {
     void build(int left) {
         String text = Words.get(world.isHostElsewhere() ? "away.playing" : "away.open");
         int y = lines(height / 2 - 50, text, Ui.WHITE, Ui.TEXT);
-        if (!problem().isEmpty()) y = lines(y + 4, problem(), Ui.AMBER, Ui.TEXT);
+        if (!problem().isEmpty()) y = wrong(y + 4, problem(), Ui.TEXT);
         y += 12;
         pair(left, y, Words.get("away.here"), () -> Away.comeBack(world),
                 Words.get("leave.button"), () -> Ui.leaveWorld(Ui.title()));

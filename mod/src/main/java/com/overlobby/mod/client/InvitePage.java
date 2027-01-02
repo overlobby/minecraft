@@ -64,8 +64,12 @@ final class InvitePage extends Page {
             if (!friend.isEmpty()) y = lines(y, Words.get("invite.no_mod", friend), Ui.WHITE, Ui.TEXT) + 4;
             y = lines(y, Words.get("invite.line"), Ui.GREY, Ui.TEXT) + 6;
         }
-        String text = !failed.isEmpty() ? failed : link.isEmpty() ? Words.get("invite.making") : fit(link, WIDTH);
-        int color = !failed.isEmpty() ? Ui.AMBER : link.isEmpty() ? Ui.GREY : Ui.LIME;
+        if (!failed.isEmpty()) {
+            centred(wrong(y, failed, Ui.TEXT) + 9, Words.get("friends.done"), this::onClose);
+            return;
+        }
+        String text = link.isEmpty() ? Words.get("invite.making") : fit(link, WIDTH);
+        int color = link.isEmpty() ? Ui.GREY : Ui.LIME;
         int at = y;
         draw(draw -> draw.centered(text, width / 2, at, color));
         if (!link.isEmpty()) {

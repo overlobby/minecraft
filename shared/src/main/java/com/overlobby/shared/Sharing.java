@@ -207,6 +207,11 @@ public final class Sharing {
         }, failed, thenDiscord);
     }
 
+    /** As {@link Overlobby#report}; makes the core. */
+    public synchronized void report(Overlobby.Report report, Consumer<String> sent) {
+        core().report(report, sent);
+    }
+
     public synchronized void chooseLocation(String site) {
         core().chooseLocation(site);
     }

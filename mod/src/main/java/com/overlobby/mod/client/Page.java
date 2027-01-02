@@ -50,6 +50,9 @@ abstract class Page extends Screen {
     /** Adds the buttons and texts. */
     abstract void build(int left);
 
+    /** What was pressed last on a page of ours, for a bug report. */
+    private static String pressed = "";
+
     /** Everything that decides which buttons there are. */
     abstract Object contents();
 
@@ -89,7 +92,10 @@ abstract class Page extends Screen {
     }
 
     final Button button(int x, int y, int width, String text, String hint, Runnable action) {
-        return addRenderableWidget(Ui.button(x, y, width, text, hint, action));
+        return addRenderableWidget(Ui.button(x, y, width, text, hint, () -> {
+            pressed = text.strip();
+            action.run();
+        }));
     }
 
     final Button button(int x, int y, int width, String text, Runnable action) {
@@ -146,6 +152,58 @@ abstract class Page extends Screen {
             y += LINE;
         }
         return y;
+    }
+
+    /** What went wrong, as {@link #lines}, with "Report" behind it if nobody knows why. */
+    final int wrong(int y, String text, int width) {
+        List<String> all = Ui.wrap(font, text, width);
+        if (!Report.unexplained(text)) return lines(y, text, Ui.AMBER, width);
+        for (int i = 0; i < all.size() - 1; i++) y = lines(y, all.get(i), Ui.AMBER, width);
+        String last = all.get(all.size() - 1);
+        int link = reportWidth();
+        if (font.width(last) + 6 + link > width) {
+            y = lines(y, last, Ui.AMBER, width) + 2;
+            report(this.width / 2 - link / 2, y, text);
+            return y + LINE;
+        }
+        int x = (this.width - font.width(last) - 6 - link) / 2;
+        int at = y;
+        draw(draw -> draw.text(last, x, at, Ui.AMBER));
+        report(x + font.width(last) + 6, y, text);
+        return y + LINE;
+    }
+
+    final int reportWidth() {
+        return Draw.BUG + 4 + font.width(Words.get("report.short"));
+    }
+
+    /** The bug and "Report", beside a line of text at {@code y}. */
+    final void report(int x, int y, String wrong) {
+        String text = Words.get("report.short");
+        Spot spot = addRenderableWidget(new Spot(x, y - 2, reportWidth(), 13, Words.get("report.title"), font, () -> reportThis(wrong)));
+        draw(draw -> {
+            int color = spot.pointed() ? Ui.LIME : Ui.WHITE;
+            draw.bug(x, y - 2, color);
+            link(draw, text, x + Draw.BUG + 4, y, color);
+        });
+    }
+
+    /** @param wrong what this page says went wrong */
+    final void reportThis(String wrong) {
+        Ui.show(new ReportPage(this, getClass().getSimpleName() + ", " + pressed + ": " + wrong, true, null));
+    }
+
+    static void link(Draw draw, String text, int x, int y, int color) {
+        draw.text(text, x, y, color);
+        draw.box(x, y + 9, draw.font().width(text) - 1, 1, color);
+    }
+
+    /** "Report bug" with the bug before it, half a page wide. */
+    final void reportButton(int x, int y, Runnable action) {
+        // The spaces are the bug's room.
+        String text = "    " + fit(Words.get("report.button"), HALF - 24);
+        button(x, y, HALF, text, action);
+        draw(draw -> draw.bug(x + (HALF - font.width(text)) / 2, y + 4, Ui.WHITE));
     }
 
     /** A name the person can click, in the game's plain-text style. */

@@ -21,7 +21,7 @@ public final class LoaderMods {
             Object list = Class.forName(modList).getMethod("get").invoke(null);
             infos = (List<?>) list.getClass().getMethod("getMods").invoke(list);
         } catch (ReflectiveOperationException | RuntimeException e) {
-            Mod.LOG.warn("The loader didn't say which mods run ({}).", e.getClass().getSimpleName());
+            Mod.warn("The loader didn't say which mods run ({}).", e.getClass().getSimpleName());
             return List.of();
         }
         List<ModFiles.Found> out = new ArrayList<>();
@@ -30,7 +30,7 @@ public final class LoaderMods {
             try {
                 out.add(found(info));
             } catch (ReflectiveOperationException | RuntimeException e) {
-                Mod.LOG.warn("The loader didn't describe a mod ({}).", e.getClass().getSimpleName());
+                Mod.warn("The loader didn't describe a mod ({}).", e.getClass().getSimpleName());
             }
         }
         return out;

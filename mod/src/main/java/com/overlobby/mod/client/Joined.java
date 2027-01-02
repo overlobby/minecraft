@@ -127,7 +127,7 @@ public final class Joined {
             WorldPlaceholder.remove(folder);
             return folder;
         } catch (IOException e) {
-            Mod.LOG.warn("No folder for the shared world ({}).", e.getClass().getSimpleName());
+            Mod.warn("No folder for the shared world ({}).", e.getClass().getSimpleName());
             return null;
         }
     }

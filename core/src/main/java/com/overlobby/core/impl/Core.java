@@ -167,6 +167,15 @@ public final class Core implements Overlobby {
         return Quiet.stamps(dimension, x, z);
     }
 
+    /** For {@link Overlobby#crashed}. */
+    public static Optional<Path> crashed(Path folder) {
+        try {
+            return Optional.ofNullable(LastRun.newCrash(new PrivateFiles(folder)));
+        } catch (IOException e) {
+            return Optional.empty();
+        }
+    }
+
     /** For {@link JsonReader#read}: the classes of {@code core.impl} are not seen outside it. */
     public static Object readJson(String text) throws JsonReader.Malformed {
         try {
@@ -446,6 +455,20 @@ public final class Core implements Overlobby {
             publish();
             failed.run();
         })));
+    }
+
+    @Override
+    public void report(Report report, Consumer<String> sent) {
+        loop.execute(() -> onceStarted(() -> {
+            State now = state;
+            away(() -> {
+                api.report(BugReport.body(report, api.self(), identity.publicKey(), now));
+                return "";
+            }, sent, e -> {
+                log.warn("The bug report could not be sent: " + reason(e));
+                sent.accept(e instanceof Api.Refused r ? r.code : "unreachable");
+            });
+        }));
     }
 
     @Override

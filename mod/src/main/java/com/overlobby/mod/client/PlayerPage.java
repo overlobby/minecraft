@@ -130,7 +130,7 @@ final class PlayerPage extends Page {
             });
             y += ROW;
         }
-        if (!problem.isEmpty()) y = lines(y, problem, Ui.AMBER, W) + 2;
+        if (!problem.isEmpty()) y = wrong(y, problem, W) + 2;
         button(x, y, W, Words.get("friends.done"), this::onClose);
     }
 

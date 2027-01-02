@@ -161,7 +161,7 @@ public final class Hosting implements WorldHooks {
             try {
                 openNow(folder, loaded);
             } catch (RuntimeException e) {
-                Mod.LOG.warn("The shared world could not be opened ({}).", e.getClass().getSimpleName());
+                Mod.warn("The shared world could not be opened ({}).", e.getClass().getSimpleName());
                 loaded.accept(0);
             }
         });
@@ -319,7 +319,7 @@ public final class Hosting implements WorldHooks {
             try {
                 closeNow(why, name);
             } catch (RuntimeException e) {
-                Mod.LOG.warn("The shared world could not be closed ({}).", e.getClass().getSimpleName());
+                Mod.warn("The shared world could not be closed ({}).", e.getClass().getSimpleName());
                 // Still running: it must not go on with every write dropped.
                 IntegratedServer server = Ui.game().getSingleplayerServer();
                 if (server != null && server.isRunning()) SharedWorld.closeFailed(server);

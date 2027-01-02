@@ -42,7 +42,7 @@ import net.minecraft.client.gui.screens.Screen;
  */
 final class FriendsPage extends Page {
     private static final URI WEBSITE = URI.create("https://overlobby.com/?utm_source=minecraft-mod");
-    private static final URI DISCORD = URI.create("https://overlobby.com/chat");
+    static final URI DISCORD = URI.create("https://overlobby.com/chat");
     private static final int INSIDE = 0xA0101018;
     private static final int JOIN_FRAME = 0xFF808080;
     private static final int POINTED = 0x40FFFFFF;
@@ -113,7 +113,7 @@ final class FriendsPage extends Page {
     Object contents() {
         return Arrays.asList(friends(), waiting(), loading(), mayShare(), coHosts(), onlyOwner(),
                 world.sharing().isShared(), open(), address(), invite(), copiedInvite, guestRow(), guestLine(), copiedTicks > 0, asked(), world.tries().last(),
-                missed(), comesBack, ShareSwitch.waitsForEmail(), sizeShown(), SaveLines.nearlyFull(save()), CleanUpPage.can(SharedScreens.hosted()));
+                missed(), comesBack, unexplained() ? state().text() : "", ShareSwitch.waitsForEmail(), sizeShown(), SaveLines.nearlyFull(save()), CleanUpPage.can(SharedScreens.hosted()));
     }
 
     private List<Person> waiting() {
@@ -223,6 +223,12 @@ final class FriendsPage extends Page {
         return new SharedScreens.Line(text, voice || !on && (world.state().phase() == Phase.PROBLEM || ended()));
     }
 
+    /** The line above the boxes says that something is wrong, and not why. */
+    private boolean unexplained() {
+        SharedScreens.Line line = state();
+        return line.wrong() && Report.unexplained(line.text());
+    }
+
     /** Whose world it is, for somebody else who hosts it: only they share it. Empty for the owner. */
     private static String onlyOwner() {
         World w = SharedScreens.hosted();
@@ -235,10 +241,16 @@ final class FriendsPage extends Page {
         titleY = at.join().y() - 24;
         int stateY = titleY + 12;
         // Drawn anew each time: "Saved 20 seconds ago" goes on without new buttons.
+        boolean unexplained = unexplained();
+        int link = unexplained ? 6 + reportWidth() : 0;
+        if (unexplained) {
+            String text = fit(state().text(), width - 24 - link);
+            report((width - font.width(text) - 11 - link) / 2 + 11 + font.width(text) + 6, stateY, state().text());
+        }
         draw(draw -> {
             SharedScreens.Line line = state();
-            String text = fit(line.text(), width - 24);
-            int x = (width - font.width(text) - 11) / 2;
+            String text = fit(line.text(), width - 24 - link);
+            int x = (width - font.width(text) - 11 - link) / 2;
             draw.box(x, stateY, 7, 7, line.wrong() ? Ui.AMBER : open() ? Ui.LIME : Ui.GREY);
             draw.text(text, x + 11, stateY, line.wrong() ? Ui.AMBER : Ui.GREY);
         });
@@ -247,42 +259,59 @@ final class FriendsPage extends Page {
         join(at.join(), friends.join(), waiting, missed());
         if (at.share() != null) share(at.share(), friends.share().stream().filter(f -> !f.me()).toList());
         if (guestRow()) guest(at.row());
-        corner(width / 2 - 101);
+        // The buttons stand beside it only on a low screen.
+        corner(at.bottom() + 20 > height - Draw.LOGO - 6 ? width / 2 - 101 : width);
         int half = 98;
         button(width / 2 - half - 3, at.bottom(), half, Words.get("friends.settings"), () -> Ui.show(new SettingsPage(world, this)));
         button(width / 2 + 3, at.bottom(), half, Words.get("friends.done"), this::onClose);
     }
 
-    /** Whose screen this is, and where to find us. {@code end}: where the buttons beside it start. */
+    /** Whose screen this is, where to find us, and where to report a bug. {@code end}: where the buttons beside it start. */
     private void corner(int end) {
         String website = Words.get("friends.website");
         String discord = Words.get("friends.discord");
+        String bug = Words.get("report.button");
         int y = height - Draw.LOGO - 6;
         int first = 6 + Draw.LOGO + 5;
-        int line = first + font.width(website) + 4;
-        int second = line + 5;
-        int right = second + font.width(discord);
-        // The game's own window, 427 wide, has just enough room. On a smaller one the logo is the link.
-        boolean room = right + 3 <= end;
-        Spot site = addRenderableWidget(new Spot(6, y, (room ? line - 4 : 6 + Draw.LOGO) - 6, Draw.LOGO,
+        int room = end - 3 - first - Draw.BUG;
+        int site = font.width(website) + 9;
+        int chat = font.width(discord) + 9;
+        int words = 4 + font.width(bug);
+        // The game's own window, 427 wide, has no room for all: the logo is the website's link there.
+        boolean all = site + chat + words <= room;
+        boolean showSite = all || site + chat <= room;
+        boolean showChat = showSite || chat <= room;
+        int line = first + site - 5;
+        Spot home = addRenderableWidget(new Spot(6, y, (showSite ? line - 4 : 6 + Draw.LOGO) - 6, Draw.LOGO,
                 Words.get("friends.website.hint"), font, () -> Ui.browse(WEBSITE)));
-        site.hint();
+        home.hint();
         draw(draw -> {
             draw.logo(6, y);
-            if (!room) return;
-            link(draw, website, first, y + 2, site);
+            if (!showSite) return;
+            pointed(draw, website, first, y + 2, home);
             draw.box(line, y + 2, 1, 8, DIM);
         });
-        if (!room) return;
-        Spot chat = addRenderableWidget(new Spot(second, y, right - second, Draw.LOGO, Words.get("friends.discord.hint"), font, () -> Ui.browse(DISCORD)));
-        chat.hint();
-        draw(draw -> link(draw, discord, second, y + 2, chat));
+        int second = showSite ? first + site : first;
+        int third = showChat ? second + chat : second;
+        if (showChat) {
+            Spot talk = addRenderableWidget(new Spot(second, y, chat - 9, Draw.LOGO, Words.get("friends.discord.hint"), font, () -> Ui.browse(DISCORD)));
+            talk.hint();
+            draw(draw -> {
+                pointed(draw, discord, second, y + 2, talk);
+                draw.box(third - 5, y + 2, 1, 8, DIM);
+            });
+        }
+        Spot report = addRenderableWidget(new Spot(third, y, Draw.BUG + (all ? words : 0), Draw.LOGO, Words.get("report.title"), font,
+                () -> Ui.show(new ReportPage(this, "FriendsPage", false, null))));
+        report.hint();
+        draw(draw -> {
+            draw.bug(third, y, report.pointed() ? Ui.WHITE : Ui.GREY);
+            if (all) pointed(draw, bug, third + Draw.BUG + 4, y + 2, report);
+        });
     }
 
-    private void link(Draw draw, String text, int x, int y, Spot spot) {
-        int color = spot.pointed() ? Ui.WHITE : Ui.GREY;
-        draw.text(text, x, y, color);
-        draw.box(x, y + 9, font.width(text) - 1, 1, color);
+    private static void pointed(Draw draw, String text, int x, int y, Spot spot) {
+        link(draw, text, x, y, spot.pointed() ? Ui.WHITE : Ui.GREY);
     }
 
     /** The longer line where there is room. */

@@ -157,6 +157,9 @@ Nothing until you go online or sign in. A world goes online when you press **Go 
   name of the game's own text.
 - When your game was online and didn't close properly: that it was killed or crashed, and whether the crash was in
   this mod. Not the crash report.
+- When you press **Send** on a bug report: what you wrote, which of our screens you were on and what you pressed there,
+  your versions, your mods, and the lines this mod wrote into the game's log. After a crash in this mod also the crash
+  report, if you say so. User names in folders, IP addresses and sign-in tokens are taken out. We delete it after 90 days.
 - Signed in: the id of the Minecraft account your game uses, each time it asks for your shared
   worlds, so that the worlds you can host know you when you're in them.
 - When a world has co-hosts: its name and size, its files as the game saves them (the players'
@@ -183,7 +186,7 @@ goes to either otherwise.
 
 In there: the key (`identity`), your address and the locations used last, the list of our
 locations, who you let in and blocked (`players.txt`), your settings, which worlds go online
-by themselves, and, while you're online, `running` with the folder of your game. Whoever has `identity` has your address, so keep it to yourself.
+by themselves, and, while you're online, `running` with the folder of your game; `asked` names the crash report we asked you about last. Whoever has `identity` has your address, so keep it to yourself.
 
 Worlds with co-hosts add these:
 

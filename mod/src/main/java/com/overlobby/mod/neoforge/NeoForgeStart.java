@@ -8,7 +8,7 @@ import com.overlobby.mod.Mod;
 public final class NeoForgeStart {
     public NeoForgeStart() {
         Mod.start("neoforge");
-        Local.loader(() -> LoaderMods.of("net.neoforged.fml.ModList"), () -> LoaderMods.version(
+        Local.loader(() -> LoaderMods.of("net.neoforged.fml.ModList"), () -> LoaderMods.of("net.neoforged.fml.ModList"), () -> LoaderMods.version(
                 "net.neoforged.fml.loading.FMLLoader versionInfo neoForgeVersion",
                 "net.neoforged.fml.loading.FMLLoader getCurrent getVersionInfo neoForgeVersion"));
     }

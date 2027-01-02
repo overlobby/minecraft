@@ -7,19 +7,56 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
 import net.minecraft.SharedConstants;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.apache.logging.log4j.message.ParameterizedMessage;
 
 /** What every part needs. A loader's start-up only says its own name. */
 public final class Mod {
-    public static final Logger LOG = LogManager.getLogger("Overlobby");
+    private static final Logger LOG = LogManager.getLogger("Overlobby");
+    private static final int KEPT_LINES = 400;
+    private static final int KEPT_LINE = 500;
+    /** The newest lines we wrote into the game's log, for a bug report. That log has the chat in it, and is never sent. */
+    private static final Deque<String> KEPT = new ArrayDeque<>();
     private static volatile String loader = "unknown";
 
     private Mod() {}
 
     public static void start(String loaderName) {
         loader = loaderName;
+    }
+
+    public static void info(String message, Object... with) {
+        String line = ParameterizedMessage.format(message, with);
+        LOG.info(line);
+        keep(line);
+    }
+
+    public static void warn(String message, Object... with) {
+        String line = ParameterizedMessage.format(message, with);
+        LOG.warn(line);
+        keep("! " + line);
+    }
+
+    private static void keep(String line) {
+        String at = LocalTime.now().truncatedTo(ChronoUnit.SECONDS).format(DateTimeFormatter.ISO_LOCAL_TIME);
+        synchronized (KEPT) {
+            if (KEPT.size() == KEPT_LINES) KEPT.removeFirst();
+            KEPT.add(at + " " + (line.length() > KEPT_LINE ? line.substring(0, KEPT_LINE) : line));
+        }
+    }
+
+    static List<String> kept() {
+        synchronized (KEPT) {
+            return List.copyOf(KEPT);
+        }
     }
 
     static String loader() {
@@ -48,12 +85,12 @@ public final class Mod {
         return new Setup(kind, folder, version(), game, loader, new Log() {
             @Override
             public void info(String message) {
-                LOG.info(message);
+                Mod.info("{}", message);
             }
 
             @Override
             public void warn(String message) {
-                LOG.warn(message);
+                Mod.warn("{}", message);
             }
         });
     }

@@ -139,6 +139,38 @@ record Draw(GuiGraphicsExtractor to, Font font) {
         box(x + 8, y + 1, 3, 3, mark);
     }
 
+    /** The side of {@link #bug}. */
+    static final int BUG = 11;
+    private static final String[] BUG_ROWS = {
+        "..#.....#..",
+        "...#...#...",
+        "...#####...",
+        "#..#####..#",
+        ".#.......#.",
+        "..###.###..",
+        "#####.#####",
+        "..###.###..",
+        ".####.####.",
+        "#..##.##..#",
+        "....#.#....",
+    };
+
+    /** A bug, with the shadow that the game's text has. */
+    void bug(int x, int y, int color) {
+        pixels(x + 1, y + 1, 0xFF000000 | (color & 0xFCFCFC) >> 2);
+        pixels(x, y, color);
+    }
+
+    private void pixels(int x, int y, int color) {
+        for (int row = 0; row < BUG_ROWS.length; row++) {
+            for (int i = 0; i < BUG; i++) {
+                int from = i;
+                while (i < BUG && BUG_ROWS[row].charAt(i) == '#') i++;
+                if (i > from) box(x + from, y + row, i - from, 1, color);
+            }
+        }
+    }
+
     /** Only the edge of a box. */
     void frame(int x, int y, int width, int height, int color) {
         box(x, y, width, 1, color);

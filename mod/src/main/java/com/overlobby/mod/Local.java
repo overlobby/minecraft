@@ -1,5 +1,6 @@
 package com.overlobby.mod;
 
+import com.overlobby.core.Overlobby;
 import com.overlobby.core.Overlobby.Kind;
 import com.overlobby.core.WorldHooks;
 import com.overlobby.core.Worlds;
@@ -12,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.server.MinecraftServer;
 
@@ -27,6 +29,8 @@ public final class Local {
     private static Sharing sharing;
     private static volatile WorldHooks hooks;
     private static volatile Supplier<List<ModFiles.Found>> loaderMods = List::of;
+    private static volatile Supplier<List<ModFiles.Found>> everyMod = List::of;
+    private static volatile Path crash;
     private static volatile Supplier<String> loaderVersion = () -> "unknown";
     private static volatile ModList mods;
     private static boolean counting;
@@ -37,9 +41,14 @@ public final class Local {
 
     private Local() {}
 
-    /** The loader says which mods there are, at its start. */
-    public static void loader(Supplier<List<ModFiles.Found>> found, Supplier<String> version) {
+    /**
+     * The loader says which mods there are, at its start.
+     *
+     * @param every also those that run only on the player's side
+     */
+    public static void loader(Supplier<List<ModFiles.Found>> found, Supplier<List<ModFiles.Found>> every, Supplier<String> version) {
         loaderMods = found;
+        everyMod = every;
         loaderVersion = version;
     }
 
@@ -112,6 +121,7 @@ public final class Local {
             // A folder from a version before shared worlds: it has a key, and nothing says whether it is signed in.
             usedBefore = Files.exists(Folders.perUser().resolve("identity"));
             neverAsked = !Files.isDirectory(worlds) && usedBefore;
+            crash = Overlobby.crashed(Folders.perUser()).orElse(null);
             used = signedInBefore || Files.exists(worlds.resolve("worlds.json"));
         });
     }
@@ -182,6 +192,26 @@ public final class Local {
                 || phase == Worlds.Phase.HANDING_OVER || phase == Worlds.Phase.LOADING;
     }
 
+    /** The crash report to ask about, the first time; then null. */
+    public static Path newCrash() {
+        Path now = crash;
+        if (now != null) crash = null;
+        return now;
+    }
+
+    /**
+     * Sends a bug report; makes the core.
+     *
+     * @param crashReport or null
+     * @param sent        as for {@link Overlobby#report}, on another thread
+     */
+    public static void report(String page, String message, Path crashReport, Consumer<String> sent) {
+        FILES.execute(() -> {
+            List<String> mods = everyMod.get().stream().map(f -> f.id() + " " + f.version()).toList();
+            sharing().report(new Overlobby.Report(page, message, Mod.kept(), mods, crashReport), sent);
+        });
+    }
+
     /** What this game runs, as a world's mod list; null while it is counted, off the game's thread. */
     public static ModList mods() {
         ModList now = mods;
@@ -196,7 +226,7 @@ public final class Local {
             try {
                 mods = ModFiles.list(Mod.gameVersion(), Mod.loader(), loaderVersion.get(), loaderMods.get());
             } catch (RuntimeException e) {
-                Mod.LOG.warn("The list of mods could not be made ({}).", e.getClass().getSimpleName());
+                Mod.warn("The list of mods could not be made ({}).", e.getClass().getSimpleName());
                 synchronized (Local.class) {
                     counting = false;
                 }

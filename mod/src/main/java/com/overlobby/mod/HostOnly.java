@@ -98,7 +98,7 @@ public final class HostOnly {
             return result;
         } catch (ReflectiveOperationException | RuntimeException e) {
             // As without us: a friend who lacks the mod is refused.
-            Mod.LOG.warn("The host's own mods could not be left out ({}).", e.getClass().getSimpleName());
+            Mod.warn("The host's own mods could not be left out ({}).", e.getClass().getSimpleName());
             return payload;
         }
     }

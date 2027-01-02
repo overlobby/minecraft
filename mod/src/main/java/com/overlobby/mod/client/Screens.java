@@ -34,6 +34,7 @@ public final class Screens {
             WorldSide.onHostMoves(left -> Ui.game().execute(() -> Away.stepOut(left)));
             WorldSide.watch(changed -> Ui.game().execute(() -> say(changed)));
         }
+        CrashPage.look();
         AskToast.look(world);
         OnlineAgain.look(world);
         FirstTip.look(world);

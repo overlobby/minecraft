@@ -142,7 +142,7 @@ public final class DedicatedSide implements ServerSide.Game {
 
     @Override
     public void print(String line) {
-        Mod.LOG.info(line);
+        Mod.info(line);
     }
 
     @Override

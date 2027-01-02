@@ -96,7 +96,7 @@ final class CleanUpPage extends Page {
             try {
                 work.run();
             } catch (Throwable e) {
-                if (!closed) Mod.LOG.warn("Freeing up space ({}) did not work: {}", what, e.toString());
+                if (!closed) Mod.warn("Freeing up space ({}) did not work: {}", what, e.toString());
                 Ui.game().execute(() -> step = otherwise);
             } finally {
                 busy = false;
@@ -151,8 +151,9 @@ final class CleanUpPage extends Page {
             case LOOKING, WORKING -> waiting();
             case FOUND -> found(left);
             case NOTHING, FAILED, STOPPED -> {
-                int y = lines(height / 2 - 24, Words.get(step == Step.NOTHING ? "cleanup.nothing" : step == Step.STOPPED ? "cleanup.stopped" : "failed"),
-                        step == Step.NOTHING ? Ui.GREY : Ui.AMBER, Ui.TEXT);
+                int top = height / 2 - 24;
+                int y = step == Step.NOTHING ? lines(top, Words.get("cleanup.nothing"), Ui.GREY, Ui.TEXT)
+                        : wrong(top, Words.get(step == Step.STOPPED ? "cleanup.stopped" : "failed"), Ui.TEXT);
                 centred(y + 12, Words.get("friends.done"), this::onClose);
             }
             case DONE -> done(left);

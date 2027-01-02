@@ -4,7 +4,7 @@ import com.overlobby.shared.Words;
 import java.util.List;
 import net.minecraft.client.gui.screens.Screen;
 
-/** One message and Done. */
+/** One message and Done, and "Report bug" if it doesn't say why. */
 final class NoticePage extends Page {
     private final String text;
 
@@ -27,6 +27,11 @@ final class NoticePage extends Page {
     void build(int left) {
         int lines = Ui.wrap(font, text, Ui.TEXT).size();
         int y = lines(Math.max(8, height / 2 - 30 - lines * LINE / 2), text, Ui.WHITE, Ui.TEXT);
-        centred(y + 12, Words.get("friends.done"), this::onClose);
+        if (!Report.unexplained(text)) {
+            centred(y + 12, Words.get("friends.done"), this::onClose);
+            return;
+        }
+        reportButton(left, y + 12, () -> reportThis(text));
+        button(left + HALF + 10, y + 12, HALF, fit(Words.get("friends.done"), HALF - 8), this::onClose);
     }
 }

@@ -144,7 +144,7 @@ public final class WorldSaving {
     static void waitForScan() {
         try {
             if (!scan.await(SCAN_WAIT_MS, TimeUnit.MILLISECONDS)) {
-                Mod.LOG.warn("The shared world stopped while its files were read, and saves now.");
+                Mod.warn("The shared world stopped while its files were read, and saves now.");
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -245,7 +245,7 @@ public final class WorldSaving {
             s.saveEverything(true, flush, flush);
             return true;
         } catch (RuntimeException e) {
-            Mod.LOG.warn("The game could not save the shared world ({}).", e.getClass().getSimpleName());
+            Mod.warn("The game could not save the shared world ({}).", e.getClass().getSimpleName());
             return false;
         } finally {
             ourSave = false;

@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -23,6 +24,8 @@ final class LastRun {
     static final int CRASHED_IN_MOD = 3;
 
     private static final String MARK = "running";
+    /** The name of the crash report the person was asked about last. */
+    private static final String ASKED = "asked";
     private static final int MAX_MARK = 4_096;
     /** The error comes first in a report. */
     private static final int MAX_REPORT = 64 * 1024;
@@ -46,6 +49,30 @@ final class LastRun {
         return last;
     }
 
+    /** The crash report that {@link #CRASHED_IN_MOD} is about, before {@link #begin}: each once, else null. */
+    static Path newCrash(PrivateFiles files) throws IOException {
+        byte[] mark = files.read(MARK, MAX_MARK);
+        if (mark == null) return null;
+        Path game;
+        try {
+            game = Path.of(new String(mark, StandardCharsets.UTF_8));
+        } catch (InvalidPathException e) {
+            return null;
+        }
+        for (Path p : crashes(game, Files.getLastModifiedTime(files.path(MARK)).toMillis())) {
+            if (!throughUs(p)) continue;
+            byte[] name = p.getFileName().toString().getBytes(StandardCharsets.UTF_8);
+            if (Arrays.equals(name, files.read(ASKED, MAX_MARK))) return null;
+            files.write(ASKED, name);
+            return p;
+        }
+        return null;
+    }
+
+    private static List<Path> crashes(Path game, long since) {
+        return newer(game.resolve("crash-reports"), "crash-*.txt", since);
+    }
+
     static void closed(PrivateFiles files) {
         try {
             Files.deleteIfExists(files.path(MARK));
@@ -56,7 +83,7 @@ final class LastRun {
 
     private static int ended(Path game, long since) {
         int how = KILLED;
-        for (Path p : newer(game.resolve("crash-reports"), "crash-*.txt", since)) {
+        for (Path p : crashes(game, since)) {
             if (throughUs(p)) return CRASHED_IN_MOD;
             how = CRASHED;
         }

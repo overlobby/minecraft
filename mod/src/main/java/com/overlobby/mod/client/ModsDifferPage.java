@@ -72,7 +72,7 @@ final class ModsDifferPage extends Page {
         int y = Math.max(8, height / 2 - 36 - lines.size() * 6);
         y = lines(y, Words.get("mods.use_new.title", Words.clean(world.name(), 64)), Ui.WHITE, Ui.TEXT) + 6;
         for (String line : lines) y = lines(y, line, Ui.GREY, Ui.TEXT);
-        if (!said.isEmpty()) y = lines(y + 4, said, Ui.AMBER, Ui.TEXT);
+        if (!said.isEmpty()) y = wrong(y + 4, said, Ui.TEXT);
         int at = y + 12;
         if (busy) return;
         pair(left, at, Words.get("mods.use_new"), this::useNew, Words.get("not_now"), this::onClose);

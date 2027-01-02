@@ -233,6 +233,6 @@ final class Minimap {
 
     private static void warn(String what, Throwable e) {
         Throwable why = e instanceof InvocationTargetException && e.getCause() != null ? e.getCause() : e;
-        Mod.LOG.warn("The minimap's waypoints could not be {} ({}).", what, why.getClass().getSimpleName());
+        Mod.warn("The minimap's waypoints could not be {} ({}).", what, why.getClass().getSimpleName());
     }
 }

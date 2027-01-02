@@ -326,7 +326,7 @@ public final class WorldSide {
             }
         } catch (RuntimeException e) {
             // The world may be stopping after a crash: the game still has to save it, and puts them out itself.
-            Mod.LOG.warn("Players could not be told that the world closed ({}).", e.getClass().getSimpleName());
+            Mod.warn("Players could not be told that the world closed ({}).", e.getClass().getSimpleName());
         }
     }
 

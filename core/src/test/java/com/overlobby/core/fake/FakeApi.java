@@ -62,6 +62,8 @@ public final class FakeApi implements AutoCloseable {
     public volatile boolean hang;
     public volatile Runnable onGuest = () -> {};
     public final List<String> calls = new CopyOnWriteArrayList<>();
+    /** Bodies of the bug reports that came. */
+    public final List<String> reports = new CopyOnWriteArrayList<>();
     public volatile String lastKey = "";
     /** What is served beside the API, for when no location can be reached. */
     public volatile byte[] popList = new byte[0];
@@ -145,6 +147,15 @@ public final class FakeApi implements AutoCloseable {
             String token = "tok." + id;
             tokens.put(token, true);
             say(x, 200, "{\"token\":\"" + token + "\",\"expires_in\":900}");
+            return;
+        }
+        if (call.equals("POST /agent/v1/bug-reports")) {
+            if (fail != null) {
+                refuse(x, fail);
+                return;
+            }
+            reports.add(body);
+            say(x, 201, "{\"id\":123456}");
             return;
         }
         String auth = x.getRequestHeaders().getFirst("Authorization");

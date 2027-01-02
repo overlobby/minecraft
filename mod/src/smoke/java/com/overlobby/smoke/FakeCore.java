@@ -20,6 +20,8 @@ final class FakeCore implements Overlobby {
     private final boolean server;
     private volatile State state;
     private volatile boolean voice;
+    /** What a bug report is answered: a code, or empty once it was taken. */
+    static volatile String reportAnswer = "";
     /** Not for a host with the paid plan. */
     volatile boolean poweredBy = true;
     /** Signed in as this account; empty: a guest. Set by the smoke test, or by "Sign in". */
@@ -104,6 +106,13 @@ final class FakeCore implements Overlobby {
     public void signIn(Consumer<URI> opener, Runnable failed, boolean thenDiscord) {
         note(thenDiscord ? "signIn for Discord" : "signIn");
         later(() -> opener.accept(URI.create("https://overlobby.com/link/example")));
+    }
+
+    @Override
+    public void report(Report r, Consumer<String> sent) {
+        note("report " + r.page() + " / " + r.message() + " / crash " + (r.crash() == null ? "none" : r.crash().getFileName())
+                + " / mods " + r.mods().size());
+        later(() -> sent.accept(reportAnswer));
     }
 
     @Override
